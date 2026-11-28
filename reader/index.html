@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=7">
+  <link rel="stylesheet" href="./styles.css?v=8">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -86,7 +86,68 @@
       <div class="reading-progress" aria-hidden="true"><span id="readingProgressBar"></span></div>
     </header>
 
-    <main class="reader-layout">
+    <section class="library-view" id="libraryView">
+      <div class="library-hero">
+        <div>
+          <p class="eyebrow">YOUR READING LIBRARY</p>
+          <h1>你的阅读文档。</h1>
+          <p>继续上次阅读，或导入新的 TXT、Markdown、PDF、DOCX 文档。</p>
+        </div>
+        <button class="primary-button" id="libraryImportButton">导入新文档</button>
+      </div>
+
+      <section class="library-stats" aria-label="阅读统计">
+        <div class="library-stat">
+          <span>文档</span>
+          <strong id="libraryDocumentCount">0</strong>
+        </div>
+        <div class="library-stat">
+          <span>总词数</span>
+          <strong id="libraryWordCount">0</strong>
+        </div>
+        <div class="library-stat">
+          <span>平均进度</span>
+          <strong id="libraryProgress">0%</strong>
+        </div>
+        <div class="library-stat">
+          <span>批注</span>
+          <strong id="libraryAnnotationCount">0</strong>
+        </div>
+        <div class="library-stat">
+          <span>今日阅读</span>
+          <strong id="libraryTodayCount">0</strong>
+        </div>
+      </section>
+
+      <div class="library-list-heading">
+        <div>
+          <h2>全部文档</h2>
+          <p id="libraryVocabularySummary">生词库 0 个 · 已掌握 0 个</p>
+        </div>
+        <label class="library-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5"></circle>
+            <path d="m16 16 4 4"></path>
+          </svg>
+          <input id="librarySearchInput" type="search" placeholder="搜索文档标题" autocomplete="off">
+        </label>
+      </div>
+
+      <div class="library-doc-grid" id="libraryDocumentGrid"></div>
+      <div class="library-empty" id="libraryEmpty" hidden>
+        <span class="qa-empty-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z"></path>
+            <path d="M8 8h8M8 12h6"></path>
+          </svg>
+        </span>
+        <h2>还没有阅读文档</h2>
+        <p>导入一篇文档后，阅读进度、批注和 AI 概览都会出现在这里。</p>
+        <button class="primary-button" id="libraryEmptyImportButton">导入第一篇文档</button>
+      </div>
+    </section>
+
+    <main class="reader-layout" id="readerLayout" hidden>
       <aside class="outline-panel" id="outlinePanel">
         <div class="outline-heading">
           <span class="eyebrow">CONTENTS</span>
@@ -553,6 +614,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=7"></script>
+  <script src="./app.js?v=8"></script>
 </body>
 </html>

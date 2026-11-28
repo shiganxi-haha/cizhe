@@ -6,6 +6,7 @@
   const READER_SETTINGS_KEY = "cizhe.reader.settings.v1";
   const LOOKUP_CACHE_KEY = "cizhe.reader.lookups.v1";
   const LAST_DOCUMENT_KEY = "cizhe.reader.last-document.v1";
+  const READING_ACTIVITY_KEY = "cizhe.reader.activity.v1";
   const DB_NAME = "cizhe-reader";
   const DB_VERSION = 5;
   const DOCUMENT_STORE = "documents";
@@ -54,7 +55,9 @@
     searchTimer: 0,
     summary: null,
     summaryRunning: false,
-    summaryAbort: null
+    summaryAbort: null,
+    libraryQuery: "",
+    libraryDocuments: []
   };
 
   let pdfjsPromise = null;
@@ -62,6 +65,19 @@
 
   const elements = {
     documentTitle: document.querySelector("#documentTitle"),
+    libraryView: document.querySelector("#libraryView"),
+    readerLayout: document.querySelector("#readerLayout"),
+    libraryImportButton: document.querySelector("#libraryImportButton"),
+    libraryEmptyImportButton: document.querySelector("#libraryEmptyImportButton"),
+    libraryDocumentCount: document.querySelector("#libraryDocumentCount"),
+    libraryWordCount: document.querySelector("#libraryWordCount"),
+    libraryProgress: document.querySelector("#libraryProgress"),
+    libraryAnnotationCount: document.querySelector("#libraryAnnotationCount"),
+    libraryTodayCount: document.querySelector("#libraryTodayCount"),
+    libraryVocabularySummary: document.querySelector("#libraryVocabularySummary"),
+    librarySearchInput: document.querySelector("#librarySearchInput"),
+    libraryDocumentGrid: document.querySelector("#libraryDocumentGrid"),
+    libraryEmpty: document.querySelector("#libraryEmpty"),
     welcomeView: document.querySelector("#welcomeView"),
     documentView: document.querySelector("#documentView"),
     articleTitle: document.querySelector("#articleTitle"),
@@ -439,6 +455,17 @@
     });
   }
 
+  async function getAllAnnotations() {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(ANNOTATION_STORE, "readonly")
+        .objectStore(ANNOTATION_STORE)
+        .getAll();
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
   async function saveAnnotation(annotation) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
@@ -471,11 +498,49 @@
     });
   }
 
+  async function getAllSummaries() {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(SUMMARY_STORE, "readonly")
+        .objectStore(SUMMARY_STORE)
+        .getAll();
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
   async function saveSummaryRecord(summary) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(SUMMARY_STORE, "readwrite");
       transaction.objectStore(SUMMARY_STORE).put(summary);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  async function deleteDocumentCascade(docId) {
+    const db = await openDatabase();
+    const stores = [
+      DOCUMENT_STORE,
+      ANNOTATION_STORE,
+      TRANSLATION_STORE,
+      QA_MESSAGES_STORE,
+      SUMMARY_STORE
+    ];
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(stores, "readwrite");
+      transaction.objectStore(DOCUMENT_STORE).delete(docId);
+      for (const storeName of stores.slice(1)) {
+        const store = transaction.objectStore(storeName);
+        const cursorRequest = store.index("docId").openCursor(IDBKeyRange.only(docId));
+        cursorRequest.onsuccess = () => {
+          const cursor = cursorRequest.result;
+          if (!cursor) return;
+          cursor.delete();
+          cursor.continue();
+        };
+      }
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error);
     });
@@ -1921,6 +1986,7 @@
   }
 
   async function showDocument(record) {
+    showReaderWorkspace();
     if (state.translationAbort) state.translationAbort.abort();
     if (state.qaAbort) state.qaAbort.abort();
     if (state.summaryAbort) state.summaryAbort.abort();
@@ -1933,6 +1999,9 @@
     state.qaMessages = [];
     state.qaSelection = null;
     state.document = record;
+    record.lastOpenedAt = Date.now();
+    saveDocument(record).catch(() => {});
+    recordReadingActivity(record.id);
     state.blocks = parseBlocks(record.text, record.id);
     state.translations = new Map();
     state.annotations = new Map();
@@ -1973,6 +2042,7 @@
   }
 
   function showWelcome() {
+    showReaderWorkspace();
     if (state.translationAbort) state.translationAbort.abort();
     if (state.qaAbort) state.qaAbort.abort();
     if (state.summaryAbort) state.summaryAbort.abort();
@@ -2012,15 +2082,15 @@
   async function restoreLastDocument() {
     const id = localStorage.getItem(LAST_DOCUMENT_KEY);
     if (!id) {
-      showWelcome();
+      await showLibraryView();
       return;
     }
     try {
       const record = await getDocument(id);
       if (record) await showDocument(record);
-      else showWelcome();
+      else await showLibraryView();
     } catch {
-      showWelcome();
+      await showLibraryView();
     }
   }
 
@@ -2690,24 +2760,193 @@
     elements.documentTitleInput.value = "";
   }
 
-  async function openDocumentLibrary() {
-    let docs = [];
+  function todayKey() {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  }
+
+  function recordReadingActivity(docId) {
+    const activity = loadJson(READING_ACTIVITY_KEY, {});
+    const key = todayKey();
+    const day = activity[key] && typeof activity[key] === "object" ? activity[key] : {};
+    const docIds = new Set(Array.isArray(day.docIds) ? day.docIds : []);
+    docIds.add(docId);
+    activity[key] = { docIds: [...docIds] };
+    const recentKeys = Object.keys(activity).sort().slice(-90);
+    const trimmed = Object.fromEntries(recentKeys.map((date) => [date, activity[date]]));
+    localStorage.setItem(READING_ACTIVITY_KEY, JSON.stringify(trimmed));
+  }
+
+  function showReaderWorkspace() {
+    elements.libraryView.hidden = true;
+    elements.readerLayout.hidden = false;
+  }
+
+  async function showLibraryView() {
+    if (state.translationAbort) state.translationAbort.abort();
+    if (state.qaAbort) state.qaAbort.abort();
+    if (state.summaryAbort) state.summaryAbort.abort();
+    state.translationRunning = false;
+    state.qaStreaming = false;
+    state.summaryRunning = false;
+    elements.readerLayout.hidden = true;
+    elements.libraryView.hidden = false;
+    elements.documentTitle.textContent = "阅读文档库";
+    elements.lookupPanel.classList.remove("is-open");
+    elements.outlinePanel.classList.remove("is-open");
+    window.scrollTo({ top: 0 });
+    await renderLibrary();
+  }
+
+  function getWordLibraryStats() {
     try {
-      docs = await listDocuments();
+      const words = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
+      if (!Array.isArray(words)) return { total: 0, known: 0 };
+      return {
+        total: words.filter((word) => word.status !== "deleted").length,
+        known: words.filter((word) => word.status === "known").length
+      };
     } catch {
-      docs = [];
+      return { total: 0, known: 0 };
     }
-    elements.documentLibrary.innerHTML = docs.length
-      ? docs.map((doc) => `
-          <div class="library-row" data-doc-id="${escapeHtml(doc.id)}">
-            <button type="button" data-open-doc>
-              <strong>${escapeHtml(doc.title)}</strong>
-              <span>${formatLabel(doc.format)} · ${countWords(doc.text).toLocaleString("en-US")} words</span>
-            </button>
+  }
+
+  async function renderLibrary() {
+    let documents = [];
+    let annotations = [];
+    let summaries = [];
+    try {
+      [documents, annotations, summaries] = await Promise.all([
+        listDocuments(),
+        getAllAnnotations(),
+        getAllSummaries()
+      ]);
+    } catch {
+      // Keep the library usable even when one aggregate query fails.
+    }
+    const annotationCounts = new Map();
+    for (const annotation of annotations) {
+      annotationCounts.set(annotation.docId, (annotationCounts.get(annotation.docId) || 0) + 1);
+    }
+    const summaryDocIds = new Set(summaries.map((summary) => summary.docId));
+    state.libraryDocuments = documents.map((document) => ({
+      ...document,
+      wordCount: countWords(document.text),
+      annotationCount: annotationCounts.get(document.id) || 0,
+      hasSummary: summaryDocIds.has(document.id),
+      progress: Math.max(0, Math.min(1, Number(document.progress || 0)))
+    })).sort((a, b) =>
+      (b.lastOpenedAt || b.updatedAt) - (a.lastOpenedAt || a.updatedAt)
+    );
+
+    const totalWords = state.libraryDocuments.reduce((sum, document) => sum + document.wordCount, 0);
+    const averageProgress = state.libraryDocuments.length
+      ? state.libraryDocuments.reduce((sum, document) => sum + document.progress, 0) / state.libraryDocuments.length
+      : 0;
+    const activity = loadJson(READING_ACTIVITY_KEY, {});
+    const today = activity[todayKey()];
+    const wordStats = getWordLibraryStats();
+    elements.libraryDocumentCount.textContent = state.libraryDocuments.length.toLocaleString("zh-CN");
+    elements.libraryWordCount.textContent = totalWords.toLocaleString("en-US");
+    elements.libraryProgress.textContent = `${Math.round(averageProgress * 100)}%`;
+    elements.libraryAnnotationCount.textContent = annotations.length.toLocaleString("zh-CN");
+    elements.libraryTodayCount.textContent = String(new Set(today?.docIds || []).size);
+    elements.libraryVocabularySummary.textContent = `生词库 ${wordStats.total} 个 · 已掌握 ${wordStats.known} 个`;
+    renderLibraryDocuments();
+  }
+
+  function renderLibraryDocuments() {
+    const query = state.libraryQuery.trim().toLowerCase();
+    const documents = query
+      ? state.libraryDocuments.filter((document) => document.title.toLowerCase().includes(query))
+      : state.libraryDocuments;
+    elements.libraryDocumentGrid.innerHTML = documents.map((document) => {
+      const progress = Math.round(document.progress * 100);
+      const date = new Intl.DateTimeFormat("zh-CN", {
+        month: "short",
+        day: "numeric"
+      }).format(new Date(document.lastOpenedAt || document.updatedAt));
+      return `
+        <article class="library-document-card" data-library-doc="${escapeHtml(document.id)}">
+          <div class="library-card-top">
+            <span class="format-badge">${formatLabel(document.format)}</span>
+            <div class="library-card-menu">
+              <button type="button" data-rename-library-doc="${escapeHtml(document.id)}">重命名</button>
+              <button type="button" data-delete-library-doc="${escapeHtml(document.id)}">删除</button>
+            </div>
           </div>
-        `).join("")
-      : `<p class="library-empty">还没有阅读记录。</p>`;
-    elements.documentsDialog.showModal();
+          <h3>${escapeHtml(document.title)}</h3>
+          <div class="library-card-meta">
+            <span>${document.wordCount.toLocaleString("en-US")} words</span>
+            <span>${document.annotationCount} 条批注</span>
+            <span>${document.hasSummary ? "已有 AI 概览" : "暂无概览"}</span>
+          </div>
+          <div class="library-card-progress">
+            <div class="library-card-progress-heading">
+              <span>阅读进度</span>
+              <strong>${progress}%</strong>
+            </div>
+            <div class="library-progress-track"><span style="width:${progress}%"></span></div>
+          </div>
+          <div class="library-card-actions">
+            <span>最近阅读 ${date}</span>
+            <button class="library-continue-button" type="button" data-open-library-doc="${escapeHtml(document.id)}">继续阅读</button>
+          </div>
+        </article>
+      `;
+    }).join("");
+    elements.libraryEmpty.hidden = documents.length > 0 || Boolean(query);
+    elements.libraryEmpty.querySelector(".primary-button").hidden = Boolean(query);
+    if (query && !documents.length) {
+      elements.libraryEmpty.hidden = false;
+      elements.libraryEmpty.querySelector("h2").textContent = "没有匹配的文档";
+      elements.libraryEmpty.querySelector("p").textContent = "换一个标题关键词试试。";
+    } else {
+      elements.libraryEmpty.querySelector("h2").textContent = "还没有阅读文档";
+      elements.libraryEmpty.querySelector("p").textContent = "导入一篇文档后，阅读进度、批注和 AI 概览都会出现在这里。";
+    }
+  }
+
+  async function openLibraryDocument(docId) {
+    try {
+      const doc = await getDocument(docId);
+      if (!doc) throw new Error();
+      await showDocument(doc);
+    } catch {
+      showToast("无法打开这篇文档");
+    }
+  }
+
+  async function deleteLibraryDocument(docId) {
+    const doc = state.libraryDocuments.find((document) => document.id === docId);
+    if (!doc || !window.confirm(`删除“${doc.title}”及其批注、译文和问答记录？`)) return;
+    await deleteDocumentCascade(docId).catch(() => {});
+    if (localStorage.getItem(LAST_DOCUMENT_KEY) === docId) {
+      localStorage.removeItem(LAST_DOCUMENT_KEY);
+    }
+    if (state.document?.id === docId) {
+      state.document = null;
+      elements.documentTitle.textContent = "阅读文档库";
+    }
+    showToast("文档已删除");
+    await renderLibrary();
+  }
+
+  async function renameLibraryDocument(docId) {
+    const doc = await getDocument(docId);
+    if (!doc) return;
+    const title = window.prompt("输入新的文档标题", doc.title);
+    if (!title?.trim() || title.trim() === doc.title) return;
+    doc.title = title.trim();
+    doc.updatedAt = Date.now();
+    await saveDocument(doc);
+    if (state.document?.id === docId) {
+      state.document.title = doc.title;
+      elements.documentTitle.textContent = doc.title;
+      elements.articleTitle.textContent = doc.title;
+    }
+    showToast("文档已重命名");
+    await renderLibrary();
   }
 
   function updateSelectionToolbar(event) {
@@ -2787,7 +3026,33 @@
     elements.endImportButton.addEventListener("click", showWelcome);
     elements.newDocumentButton.addEventListener("click", () => {
       elements.documentsDialog.close();
+      showReaderWorkspace();
       showWelcome();
+    });
+    [elements.libraryImportButton, elements.libraryEmptyImportButton].forEach((button) => {
+      button.addEventListener("click", () => {
+        showReaderWorkspace();
+        showWelcome();
+        window.setTimeout(() => elements.fileInput.click(), 80);
+      });
+    });
+    elements.librarySearchInput.addEventListener("input", () => {
+      state.libraryQuery = elements.librarySearchInput.value;
+      renderLibraryDocuments();
+    });
+    elements.libraryDocumentGrid.addEventListener("click", (event) => {
+      const renameButton = event.target.closest("[data-rename-library-doc]");
+      if (renameButton) {
+        renameLibraryDocument(renameButton.dataset.renameLibraryDoc);
+        return;
+      }
+      const deleteButton = event.target.closest("[data-delete-library-doc]");
+      if (deleteButton) {
+        deleteLibraryDocument(deleteButton.dataset.deleteLibraryDoc);
+        return;
+      }
+      const card = event.target.closest("[data-library-doc]");
+      if (card) openLibraryDocument(card.dataset.libraryDoc);
     });
 
     elements.documentBlocks.addEventListener("click", (event) => {
@@ -2966,7 +3231,7 @@
       });
     });
 
-    elements.documentsButton.addEventListener("click", openDocumentLibrary);
+    elements.documentsButton.addEventListener("click", showLibraryView);
     elements.documentLibrary.addEventListener("click", async (event) => {
       const button = event.target.closest("[data-open-doc]");
       if (!button) return;

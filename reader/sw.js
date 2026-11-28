@@ -1,4 +1,4 @@
-const CACHE_NAME = "cizhe-reader-v7";
+const CACHE_NAME = "cizhe-reader-v8";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -9,6 +9,7 @@ const APP_SHELL = [
   "./styles.css?v=5",
   "./styles.css?v=6",
   "./styles.css?v=7",
+  "./styles.css?v=8",
   "./app.js",
   "./app.js?v=2",
   "./app.js?v=3",
@@ -16,6 +17,7 @@ const APP_SHELL = [
   "./app.js?v=5",
   "./app.js?v=6",
   "./app.js?v=7",
+  "./app.js?v=8",
   "./manifest.webmanifest",
   "../icon.svg",
   "../icon-180.png",
