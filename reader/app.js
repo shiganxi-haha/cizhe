@@ -7,9 +7,10 @@
   const LOOKUP_CACHE_KEY = "cizhe.reader.lookups.v1";
   const LAST_DOCUMENT_KEY = "cizhe.reader.last-document.v1";
   const DB_NAME = "cizhe-reader";
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   const DOCUMENT_STORE = "documents";
   const TRANSLATION_STORE = "translations";
+  const QA_MESSAGES_STORE = "qaMessages";
   const MAX_TEXT_BYTES = 1.5 * 1024 * 1024;
   const MAX_PDF_BYTES = 40 * 1024 * 1024;
   const MAX_DOCX_BYTES = 20 * 1024 * 1024;
@@ -31,6 +32,8 @@
     blocks: [],
     outline: [],
     translations: new Map(),
+    qaMessages: [],
+    qaSelection: null,
     selected: null,
     result: null,
     lookupBusy: false,
@@ -39,7 +42,9 @@
     toastTimer: 0,
     progressFrame: 0,
     translationRunning: false,
-    translationAbort: null
+    translationAbort: null,
+    qaStreaming: false,
+    qaAbort: null
   };
 
   let pdfjsPromise = null;
@@ -62,6 +67,7 @@
     outlinePanel: document.querySelector("#outlinePanel"),
     outlineList: document.querySelector("#outlineList"),
     outlineButton: document.querySelector("#outlineButton"),
+    qaButton: document.querySelector("#qaButton"),
     closeOutlineButton: document.querySelector("#closeOutlineButton"),
     fileInput: document.querySelector("#fileInput"),
     dropZone: document.querySelector("#dropZone"),
@@ -93,6 +99,9 @@
     lookupSheetHandle: document.querySelector("#lookupSheetHandle"),
     lookupEmpty: document.querySelector("#lookupEmpty"),
     lookupContent: document.querySelector("#lookupContent"),
+    readerPanelTabs: document.querySelector("#readerPanelTabs"),
+    lookupPane: document.querySelector("#lookupPane"),
+    qaPane: document.querySelector("#qaPane"),
     lookupTerm: document.querySelector("#lookupTerm"),
     lookupContext: document.querySelector("#lookupContext"),
     closeLookupButton: document.querySelector("#closeLookupButton"),
@@ -108,8 +117,20 @@
     resultExampleZh: document.querySelector("#resultExampleZh"),
     regenerateButton: document.querySelector("#regenerateButton"),
     addWordButton: document.querySelector("#addWordButton"),
+    qaMessages: document.querySelector("#qaMessages"),
+    qaEmpty: document.querySelector("#qaEmpty"),
+    qaSelectionChip: document.querySelector("#qaSelectionChip"),
+    qaSelectionText: document.querySelector("#qaSelectionText"),
+    clearQaSelectionButton: document.querySelector("#clearQaSelectionButton"),
+    qaForm: document.querySelector("#qaForm"),
+    qaInput: document.querySelector("#qaInput"),
+    qaModelHint: document.querySelector("#qaModelHint"),
+    askQaButton: document.querySelector("#askQaButton"),
+    stopQaButton: document.querySelector("#stopQaButton"),
+    clearQaHistoryButton: document.querySelector("#clearQaHistoryButton"),
     selectionToolbar: document.querySelector("#selectionToolbar"),
     lookupSelectionButton: document.querySelector("#lookupSelectionButton"),
+    askSelectionButton: document.querySelector("#askSelectionButton"),
     apiDialog: document.querySelector("#apiDialog"),
     apiForm: document.querySelector("#apiForm"),
     apiPreset: document.querySelector("#apiPreset"),
@@ -240,6 +261,11 @@
           translations.createIndex("docId", "docId");
           translations.createIndex("updatedAt", "updatedAt");
         }
+        if (!db.objectStoreNames.contains(QA_MESSAGES_STORE)) {
+          const messages = db.createObjectStore(QA_MESSAGES_STORE, { keyPath: "id" });
+          messages.createIndex("docId", "docId");
+          messages.createIndex("createdAt", "createdAt");
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -298,6 +324,48 @@
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(TRANSLATION_STORE, "readwrite");
       transaction.objectStore(TRANSLATION_STORE).put(translation);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  async function getQaMessages(docId) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(QA_MESSAGES_STORE, "readonly")
+        .objectStore(QA_MESSAGES_STORE)
+        .index("docId")
+        .getAll(docId);
+      request.onsuccess = () => resolve(
+        (request.result || []).sort((a, b) => a.createdAt - b.createdAt)
+      );
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function saveQaMessage(message) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(QA_MESSAGES_STORE, "readwrite");
+      transaction.objectStore(QA_MESSAGES_STORE).put(message);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  async function clearQaMessages(docId) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(QA_MESSAGES_STORE, "readwrite");
+      const store = transaction.objectStore(QA_MESSAGES_STORE);
+      const request = store.index("docId").openCursor(IDBKeyRange.only(docId));
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        cursor.delete();
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error);
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error);
     });
@@ -668,6 +736,379 @@
     }
   }
 
+  function switchReaderPanel(tab, openPanel = false) {
+    const target = tab === "qa" ? "qa" : "lookup";
+    elements.readerPanelTabs.querySelectorAll("[data-reader-panel]").forEach((button) => {
+      button.classList.toggle("is-selected", button.dataset.readerPanel === target);
+    });
+    elements.lookupPane.hidden = target !== "lookup";
+    elements.qaPane.hidden = target !== "qa";
+    if (openPanel) elements.lookupPanel.classList.add("is-open");
+    if (target === "qa") {
+      elements.qaModelHint.textContent = isApiConfigured()
+        ? state.api.model
+        : "DeepSeek 尚未配置";
+      window.setTimeout(() => elements.qaInput.focus(), 120);
+    }
+  }
+
+  function openQaPanel() {
+    if (!state.document) {
+      showToast("先导入一篇文档");
+      return;
+    }
+    switchReaderPanel("qa", true);
+  }
+
+  function renderQaSelection() {
+    const selection = state.qaSelection;
+    elements.qaSelectionChip.hidden = !selection;
+    elements.qaSelectionText.textContent = selection?.text || "";
+  }
+
+  function formatAnswerHtml(content, citations = []) {
+    const citationMap = new Map(citations.map((citation) => [String(citation.number), citation]));
+    const pattern = /\[(\d+)\]/g;
+    let cursor = 0;
+    let html = "";
+    let match;
+    const formatText = (text) => escapeHtml(text).replace(/\n/g, "<br>");
+    while ((match = pattern.exec(content)) !== null) {
+      html += formatText(content.slice(cursor, match.index));
+      const citation = citationMap.get(match[1]);
+      if (citation) {
+        html += `<button class="citation-badge" type="button" data-citation-block="${escapeHtml(citation.blockId)}" title="${escapeHtml(citation.label)}">[${match[1]}]</button>`;
+      } else {
+        html += escapeHtml(match[0]);
+      }
+      cursor = match.index + match[0].length;
+    }
+    html += formatText(content.slice(cursor));
+    return html;
+  }
+
+  function renderQaMessages() {
+    elements.qaMessages.querySelectorAll(".qa-message").forEach((message) => message.remove());
+    elements.qaEmpty.hidden = state.qaMessages.length > 0;
+    const fragment = document.createDocumentFragment();
+    for (const message of state.qaMessages) {
+      const article = document.createElement("article");
+      article.className = `qa-message ${message.role === "user" ? "is-user" : "is-assistant"}`;
+      article.dataset.messageId = message.id;
+      const role = document.createElement("span");
+      role.className = "qa-role";
+      role.textContent = message.role === "user" ? "YOU" : "DEEPSEEK";
+      const answer = document.createElement("div");
+      answer.className = "qa-answer";
+      answer.innerHTML = message.content
+        ? formatAnswerHtml(message.content, message.citations || [])
+        : "正在检索相关段落…";
+      article.append(role, answer);
+      if (message.streaming) article.classList.add("is-streaming");
+      fragment.appendChild(article);
+    }
+    elements.qaMessages.appendChild(fragment);
+    elements.qaMessages.scrollTop = elements.qaMessages.scrollHeight;
+  }
+
+  function syncQaControls() {
+    elements.askQaButton.disabled = state.qaStreaming || !state.document;
+    elements.stopQaButton.hidden = !state.qaStreaming;
+    elements.qaInput.disabled = state.qaStreaming;
+    elements.qaModelHint.textContent = isApiConfigured()
+      ? state.api.model
+      : "DeepSeek 尚未配置";
+  }
+
+  async function loadQaHistory() {
+    if (!state.document) {
+      state.qaMessages = [];
+      renderQaMessages();
+      return;
+    }
+    try {
+      state.qaMessages = await getQaMessages(state.document.id);
+    } catch {
+      state.qaMessages = [];
+    }
+    renderQaMessages();
+    syncQaControls();
+  }
+
+  function tokenizeQuery(text) {
+    const stop = new Set([
+      "the", "and", "for", "that", "this", "with", "what", "which", "from",
+      "are", "was", "were", "has", "have", "does", "did", "how", "why",
+      "about", "into", "can", "could", "would", "should", "document", "article"
+    ]);
+    const tokens = new Set(
+      (String(text).toLowerCase().match(/[a-z][a-z'-]{2,}/g) || [])
+        .filter((term) => !stop.has(term))
+    );
+    const chineseSegments = String(text).match(/[\u3400-\u9fff]{2,}/g) || [];
+    for (const segment of chineseSegments) {
+      for (let index = 0; index < segment.length - 1; index += 1) {
+        tokens.add(segment.slice(index, index + 2));
+      }
+    }
+    return [...tokens];
+  }
+
+  function retrieveRelevantBlocks(question, excludedIds = new Set()) {
+    const candidates = state.blocks.filter(
+      (block) => block.type !== "code" && block.text.trim() && !excludedIds.has(block.blockId)
+    );
+    const queryTerms = tokenizeQuery(question);
+    const isSummaryRequest = /总结|概括|摘要|主要结论|summar|overview|main point/i.test(question);
+    if (!queryTerms.length || isSummaryRequest) {
+      if (isSummaryRequest) {
+        return candidates
+          .filter((block, index) =>
+            block.type === "heading" ||
+            index === 0 ||
+            index === Math.floor(candidates.length / 2) ||
+            index === candidates.length - 1
+          )
+          .slice(0, 8);
+      }
+      return candidates.slice(0, 4);
+    }
+
+    const lowerTexts = candidates.map((block) => block.text.toLowerCase());
+    const documentFrequency = new Map();
+    for (const term of queryTerms) {
+      documentFrequency.set(
+        term,
+        lowerTexts.reduce((count, text) => count + (text.includes(term) ? 1 : 0), 0)
+      );
+    }
+    const scored = candidates.map((block, index) => {
+      const text = lowerTexts[index];
+      let score = 0;
+      for (const term of queryTerms) {
+        const occurrences = text.split(term).length - 1;
+        if (!occurrences) continue;
+        const idf = Math.log(1 + candidates.length / (1 + documentFrequency.get(term)));
+        score += (1 + Math.log(occurrences)) * idf;
+      }
+      if (block.type === "heading") score += 0.2;
+      return { block, score };
+    }).filter((item) => item.score > 0);
+
+    return scored
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 7)
+      .map((item) => item.block);
+  }
+
+  function buildQaContext(question) {
+    const selectedIndex = state.qaSelection?.blockId
+      ? state.blocks.findIndex((block) => block.blockId === state.qaSelection.blockId)
+      : -1;
+    const selectedBlocks = [];
+    if (selectedIndex >= 0) {
+      for (const offset of [-1, 0, 1]) {
+        const block = state.blocks[selectedIndex + offset];
+        if (block && block.type !== "code") selectedBlocks.push(block);
+      }
+    }
+    const excluded = new Set(selectedBlocks.map((block) => block.blockId));
+    const retrieved = retrieveRelevantBlocks(question, excluded);
+    const contextBlocks = [...selectedBlocks, ...retrieved].slice(0, 10);
+    const citations = contextBlocks.map((block, index) => ({
+      number: index + 1,
+      blockId: block.blockId,
+      label: `第 ${block.index + 1} 段${block.type === "heading" ? "（标题）" : ""}`,
+      text: block.text
+    }));
+    return {
+      citations,
+      contextText: citations.map(
+        (citation) => `[${citation.number}]（${citation.label}）\n${citation.text}`
+      ).join("\n\n")
+    };
+  }
+
+  async function streamChatCompletion(messages, maxTokens, signal, onDelta) {
+    const endpoint = getChatEndpoint(state.api.baseUrl);
+    const headers = {
+      "Content-Type": "application/json"
+    };
+    if (state.api.apiKey) headers.Authorization = `Bearer ${state.api.apiKey}`;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      signal,
+      body: JSON.stringify({
+        model: state.api.model,
+        messages,
+        temperature: 0.2,
+        max_tokens: maxTokens,
+        stream: true
+      })
+    });
+    if (!response.ok) {
+      const raw = await response.text();
+      let data = {};
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        data = {};
+      }
+      throw new Error(`API 请求失败：${data?.error?.message || raw.slice(0, 180) || response.status}`);
+    }
+    if (!response.body) {
+      const fallback = await response.json();
+      const content = fallback?.choices?.[0]?.message?.content || "";
+      onDelta(content);
+      return content;
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let content = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let boundaryMatch;
+      while ((boundaryMatch = buffer.match(/\r?\n\r?\n/))) {
+        const boundary = boundaryMatch.index;
+        const event = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + boundaryMatch[0].length);
+        for (const line of event.split(/\r?\n/)) {
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === "[DONE]") continue;
+          try {
+            const data = JSON.parse(payload);
+            const delta = data?.choices?.[0]?.delta?.content;
+            if (delta) {
+              content += delta;
+              onDelta(content);
+            }
+          } catch {
+            // Ignore keep-alive or malformed partial events.
+          }
+        }
+      }
+    }
+    return content;
+  }
+
+  async function askDocumentQuestion() {
+    if (state.qaStreaming || !state.document) return;
+    const question = elements.qaInput.value.trim();
+    if (!question) {
+      elements.qaInput.focus();
+      showToast("先输入一个问题");
+      return;
+    }
+    if (!isApiConfigured()) {
+      openApiDialog();
+      showToast("先配置 DeepSeek API");
+      return;
+    }
+
+    const context = buildQaContext(question);
+    if (!context.citations.length) {
+      showToast("文档中没有找到可用的回答内容");
+      return;
+    }
+    const userMessage = {
+      id: makeId(),
+      docId: state.document.id,
+      role: "user",
+      content: question,
+      createdAt: Date.now(),
+      citations: []
+    };
+    const assistantMessage = {
+      id: makeId(),
+      docId: state.document.id,
+      role: "assistant",
+      content: "",
+      createdAt: Date.now() + 1,
+      citations: context.citations,
+      streaming: true
+    };
+    state.qaMessages.push(userMessage, assistantMessage);
+    state.qaStreaming = true;
+    state.qaAbort = new AbortController();
+    elements.qaInput.value = "";
+    renderQaMessages();
+    syncQaControls();
+    saveQaMessage(userMessage).catch(() => {});
+
+    const system = `你是严谨的文档阅读助手。只能依据提供的文档片段回答，不要引入外部知识。
+如果片段不足以回答，直接说“文档中未提及”，不要猜测。
+引用规则：
+1. 每个结论后使用 [n] 标注来源。
+2. n 只能来自下方片段编号，多个来源可写 [1][3]。
+3. 不要在回答中列出或复制片段编号以外的虚假来源。
+4. 使用简体中文，回答清晰、简洁。`;
+    const selectionText = state.qaSelection?.text
+      ? `\n\n【用户选中的原文】\n${state.qaSelection.text}`
+      : "";
+    const userPrompt = `【文档片段】\n${context.contextText}${selectionText}\n\n【问题】\n${question}`;
+    let renderFrame = 0;
+    let content = "";
+    try {
+      content = await streamChatCompletion(
+        [
+          { role: "system", content: system },
+          { role: "user", content: userPrompt }
+        ],
+        1800,
+        state.qaAbort.signal,
+        (nextContent) => {
+          assistantMessage.content = nextContent;
+          if (renderFrame) return;
+          renderFrame = requestAnimationFrame(() => {
+            renderFrame = 0;
+            renderQaMessages();
+          });
+        }
+      );
+      if (!content.trim()) throw new Error("模型没有返回内容");
+      assistantMessage.content = content.trim();
+      assistantMessage.streaming = false;
+      await saveQaMessage(assistantMessage);
+      state.qaSelection = null;
+      renderQaSelection();
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        assistantMessage.content = `${content.trim() || "回答已停止。"}\n\n（已停止）`;
+        assistantMessage.streaming = false;
+        await saveQaMessage(assistantMessage).catch(() => {});
+      } else {
+        state.qaMessages = state.qaMessages.filter((message) => message.id !== assistantMessage.id);
+        showToast(formatApiError(error), 5000);
+      }
+    } finally {
+      if (renderFrame) cancelAnimationFrame(renderFrame);
+      state.qaStreaming = false;
+      state.qaAbort = null;
+      renderQaMessages();
+      syncQaControls();
+    }
+  }
+
+  function jumpToCitation(blockId) {
+    const block = elements.documentBlocks.querySelector(
+      `[data-block-id="${CSS.escape(blockId)}"]`
+    );
+    if (!block) return;
+    if (state.settings.translationMode === "translated") setTranslationMode("paired");
+    block.scrollIntoView({ behavior: "smooth", block: "center" });
+    block.classList.remove("block-flash");
+    requestAnimationFrame(() => block.classList.add("block-flash"));
+    if (window.matchMedia("(max-width: 980px)").matches) {
+      elements.lookupPanel.classList.remove("is-open");
+    }
+  }
+
   async function openDocumentText({ title, text, format, existingId = null, progress = 0 }) {
     const bytes = new Blob([text]).size;
     if (bytes > MAX_TEXT_BYTES) {
@@ -703,8 +1144,13 @@
 
   async function showDocument(record) {
     if (state.translationAbort) state.translationAbort.abort();
+    if (state.qaAbort) state.qaAbort.abort();
     state.translationRunning = false;
     state.translationAbort = null;
+    state.qaStreaming = false;
+    state.qaAbort = null;
+    state.qaMessages = [];
+    state.qaSelection = null;
     state.document = record;
     state.blocks = parseBlocks(record.text, record.id);
     state.translations = new Map();
@@ -726,7 +1172,12 @@
     updateApiState();
     renderTranslations();
     syncTranslationControls();
+    renderQaSelection();
+    renderQaMessages();
+    syncQaControls();
+    switchReaderPanel("lookup");
     loadCachedTranslations().catch(() => {});
+    loadQaHistory().catch(() => {});
     window.scrollTo({ top: 0 });
     requestAnimationFrame(() => {
       restoreProgress(record.progress || 0);
@@ -735,12 +1186,17 @@
 
   function showWelcome() {
     if (state.translationAbort) state.translationAbort.abort();
+    if (state.qaAbort) state.qaAbort.abort();
     state.translationRunning = false;
     state.translationAbort = null;
+    state.qaStreaming = false;
+    state.qaAbort = null;
     state.document = null;
     state.blocks = [];
     state.outline = [];
     state.translations = new Map();
+    state.qaMessages = [];
+    state.qaSelection = null;
     elements.documentTitle.textContent = "轻读模式";
     elements.documentView.hidden = true;
     elements.welcomeView.hidden = false;
@@ -749,6 +1205,9 @@
     elements.dropZone.hidden = false;
     elements.importProgress.hidden = true;
     closeLookup();
+    renderQaSelection();
+    renderQaMessages();
+    syncQaControls();
     syncTranslationControls();
     window.scrollTo({ top: 0 });
   }
@@ -814,6 +1273,7 @@
     }
     state.selected = { term: clean, context: context || "", blockId: "" };
     state.result = null;
+    switchReaderPanel("lookup");
     elements.lookupTerm.textContent = clean;
     elements.lookupContext.innerHTML = context
       ? highlightTermInContext(context, clean)
@@ -855,6 +1315,9 @@
       : "配置 API 后，可以直接生成释义与例句。";
     elements.configureApiButton.textContent = configured ? "修改" : "去配置";
     elements.generateWordButton.disabled = state.lookupBusy;
+    if (elements.qaModelHint) {
+      elements.qaModelHint.textContent = configured ? state.api.model : "DeepSeek 尚未配置";
+    }
   }
 
   function fillResult(result) {
@@ -1457,7 +1920,7 @@
         !selection ||
         selection.isCollapsed ||
         !text ||
-        text.length > 120 ||
+        text.length > 800 ||
         !/[A-Za-z]/.test(text) ||
         !selection.rangeCount ||
         !elements.documentBlocks.contains(selection.anchorNode)
@@ -1476,6 +1939,8 @@
         context: block?.textContent?.trim() || text,
         blockId: block?.dataset.blockId || ""
       };
+      elements.lookupSelectionButton.hidden = text.length > 120;
+      elements.askSelectionButton.hidden = false;
       elements.selectionToolbar.hidden = false;
       const top = Math.max(76, rect.top - 50);
       const left = Math.min(window.innerWidth - 150, Math.max(10, rect.left + rect.width / 2 - 60));
@@ -1534,6 +1999,17 @@
       window.getSelection()?.removeAllRanges();
       openLookup(state.selected.term, state.selected.context);
     });
+    elements.askSelectionButton.addEventListener("click", () => {
+      if (!state.selected) return;
+      state.qaSelection = {
+        text: state.selected.term,
+        blockId: state.selected.blockId
+      };
+      renderQaSelection();
+      elements.selectionToolbar.hidden = true;
+      window.getSelection()?.removeAllRanges();
+      switchReaderPanel("qa", true);
+    });
 
     elements.generateWordButton.addEventListener("click", generateLookup);
     elements.regenerateButton.addEventListener("click", generateLookup);
@@ -1548,6 +2024,40 @@
     elements.translateDocumentButton.addEventListener("click", translateDocument);
     elements.stopTranslationButton.addEventListener("click", () => {
       if (state.translationAbort) state.translationAbort.abort();
+    });
+
+    elements.qaButton.addEventListener("click", openQaPanel);
+    elements.readerPanelTabs.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-reader-panel]");
+      if (button) switchReaderPanel(button.dataset.readerPanel);
+    });
+    elements.qaForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      askDocumentQuestion();
+    });
+    elements.qaInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        askDocumentQuestion();
+      }
+    });
+    elements.stopQaButton.addEventListener("click", () => {
+      if (state.qaAbort) state.qaAbort.abort();
+    });
+    elements.clearQaSelectionButton.addEventListener("click", () => {
+      state.qaSelection = null;
+      renderQaSelection();
+    });
+    elements.clearQaHistoryButton.addEventListener("click", async () => {
+      if (!state.document || !state.qaMessages.length) return;
+      if (!window.confirm("清空这篇文档的全部问答记录？")) return;
+      await clearQaMessages(state.document.id).catch(() => {});
+      state.qaMessages = [];
+      renderQaMessages();
+    });
+    elements.qaMessages.addEventListener("click", (event) => {
+      const citation = event.target.closest("[data-citation-block]");
+      if (citation) jumpToCitation(citation.dataset.citationBlock);
     });
 
     [elements.openApiFromEmptyButton, elements.configureApiButton].forEach((button) => {
@@ -1660,6 +2170,7 @@
   elements.outlineList.innerHTML = `<p class="outline-empty">导入文档后，这里会显示标题目录。</p>`;
   bindEvents();
   syncTranslationControls();
+  syncQaControls();
   restoreLastDocument();
   registerServiceWorker();
 })();
