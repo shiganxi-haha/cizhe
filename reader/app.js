@@ -68,6 +68,13 @@
     pdfLoadingPromise: null,
     pdfBlockImageCache: new Map(),
     pdfPreviewObserver: null,
+    pdfSourceScroll: null,
+    pdfTranslationScroll: null,
+    pdfSyncFrame: 0,
+    pdfReadingAnchor: null,
+    pdfScrollOrigin: "source",
+    pdfProgrammatic: { side: null, until: 0 },
+    pdfPendingSourceBlock: null,
     splitOriginalDocId: null,
     pdfUnavailable: false,
     splitSyncGuard: 0,
@@ -1402,6 +1409,8 @@
     if (!["original", "paired", "split", "translated"].includes(mode)) return;
     clearLinkedSentence();
     state.splitSyncGuard = 0;
+    state.pdfProgrammatic = { side: null, until: 0 };
+    state.pdfPendingSourceBlock = null;
     state.settings.translationMode = mode;
     saveReaderSettings();
     renderTranslations();
@@ -1493,6 +1502,7 @@
       translation ? "" : "split-translation-missing"
     ].filter(Boolean).join(" ");
     element.dataset.splitBlockId = block.blockId;
+    element.dataset.sourceText = block.text.slice(0, 180);
     if (block.type === "code") {
       element.textContent = block.text;
     } else if (translation) {
@@ -1587,38 +1597,64 @@
     if (elements.pdfPairedView.hidden) return;
     const groups = getPdfPageGroups();
     const pageCount = state.pdfDocument?.numPages || Math.max(1, ...groups.keys());
-    const fragment = document.createDocumentFragment();
-    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-      const pair = document.createElement("section");
-      pair.className = "pdf-page-pair";
-      pair.dataset.pdfPairPage = String(pageNumber);
+    const shell = document.createElement("div");
+    shell.className = "pdf-synced-reader";
 
-      const sourceColumn = document.createElement("div");
-      sourceColumn.className = "pdf-pair-source";
+    const sourcePane = document.createElement("section");
+    sourcePane.className = "pdf-synced-pane pdf-synced-source";
+    const sourceHeader = document.createElement("header");
+    sourceHeader.className = "pdf-synced-header";
+    sourceHeader.innerHTML = "<span>ORIGINAL PDF</span><strong>原文</strong>";
+    const sourceScroll = document.createElement("div");
+    sourceScroll.className = "pdf-synced-scroll";
+    sourceScroll.dataset.pdfScroll = "source";
+    sourceScroll.addEventListener(
+      "scroll",
+      () => syncPdfScroll("source"),
+      { passive: true }
+    );
+    sourcePane.append(sourceHeader, sourceScroll);
+
+    const translationPane = document.createElement("section");
+    translationPane.className = "pdf-synced-pane pdf-synced-translation";
+    const translationHeader = document.createElement("header");
+    translationHeader.className = "pdf-synced-header";
+    translationHeader.innerHTML = "<span>TRANSLATION</span><strong>中文译文</strong>";
+    const translationScroll = document.createElement("div");
+    translationScroll.className = "pdf-synced-scroll";
+    translationScroll.dataset.pdfScroll = "translation";
+    translationScroll.addEventListener(
+      "scroll",
+      () => syncPdfScroll("translation"),
+      { passive: true }
+    );
+    translationPane.append(translationHeader, translationScroll);
+
+    shell.append(sourcePane, translationPane);
+    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+      const sourcePage = document.createElement("section");
+      sourcePage.className = "pdf-synced-source-page";
+      sourcePage.dataset.pdfPage = String(pageNumber);
       const sourceLabel = document.createElement("span");
       sourceLabel.className = "pdf-pair-page-label";
       sourceLabel.textContent = `ORIGINAL · PAGE ${pageNumber}`;
-      sourceColumn.appendChild(sourceLabel);
       const preview = document.createElement("div");
       preview.className = "pdf-preview-page";
       preview.dataset.pdfPage = String(pageNumber);
-      sourceColumn.appendChild(preview);
-      if (!state.blocks.some((block) => block.pdfLayout)) {
-        sourceColumn.appendChild(createSplitNotice(
-          "重新导入这份 PDF 后，可启用原页点词、句级定位和双向滚动。"
-        ));
-      }
+      sourcePage.append(sourceLabel, preview);
+      sourceScroll.appendChild(sourcePage);
 
-      const translationColumn = document.createElement("div");
-      translationColumn.className = "pdf-pair-translation";
+      const translationPage = document.createElement("section");
+      translationPage.className = "pdf-synced-translation-page";
+      translationPage.dataset.translationPage = String(pageNumber);
       const translationLabel = document.createElement("span");
       translationLabel.className = "pdf-pair-page-label";
       translationLabel.textContent = `TRANSLATION · PAGE ${pageNumber}`;
-      translationColumn.appendChild(translationLabel);
+      translationPage.appendChild(translationLabel);
       const pageBlocks = groups.get(pageNumber) || [];
       if (pageBlocks.length) {
         for (const block of pageBlocks) {
-          translationColumn.appendChild(
+          translationPage.appendChild(
             createSplitTranslationElement(block, getCachedTranslationEntry(block))
           );
         }
@@ -1626,16 +1662,25 @@
         const empty = document.createElement("p");
         empty.className = "split-translation-block split-translation-missing";
         empty.textContent = "这一页没有可翻译文字。";
-        translationColumn.appendChild(empty);
+        translationPage.appendChild(empty);
       }
-
-      pair.append(sourceColumn, translationColumn);
-      fragment.appendChild(pair);
+      translationScroll.appendChild(translationPage);
     }
-    elements.pdfPairedView.replaceChildren(fragment);
+    if (!state.blocks.some((block) => block.pdfLayout)) {
+      translationScroll.prepend(createSplitNotice(
+        "重新导入这份 PDF 后，可启用原页点词、句级定位和双向滚动。"
+      ));
+    }
+    elements.pdfPairedView.replaceChildren(shell);
+    state.pdfSourceScroll = sourceScroll;
+    state.pdfTranslationScroll = translationScroll;
 
     if (state.pdfDocument) {
       setupPdfPreviewObserver();
+      requestAnimationFrame(() => {
+        const blockId = state.pdfReadingAnchor?.blockId;
+        if (blockId) revealPdfSourceBlock(blockId, false);
+      });
     } else if (!state.pdfUnavailable) {
       elements.pdfPairedView.querySelectorAll(".pdf-preview-page").forEach((preview) => {
         preview.replaceChildren(createSplitNotice("正在准备原始 PDF 页面…"));
@@ -1648,7 +1693,7 @@
         renderPdfPairedView();
       });
     } else {
-      elements.pdfPairedView.querySelectorAll(".pdf-pair-source").forEach((source) => {
+      elements.pdfPairedView.querySelectorAll(".pdf-synced-source-page").forEach((source) => {
         source.replaceChildren(createSplitNotice("未找到原版 PDF 文件。旧版导入的文档需要重新导入一次。"));
       });
     }
@@ -1661,8 +1706,8 @@
         if (entry.isIntersecting) renderPdfPreviewPage(entry.target);
       }
     }, {
-      root: null,
-      rootMargin: "600px 0px"
+      root: state.pdfSourceScroll,
+      rootMargin: "420px 0px"
     });
     elements.pdfPairedView.querySelectorAll(".pdf-preview-page")
       .forEach((page) => state.pdfPreviewObserver.observe(page));
@@ -1764,6 +1809,7 @@
         const hit = document.createElement("div");
         hit.className = "pdf-block-hit";
         hit.dataset.pdfBlockId = block.blockId;
+        hit.dataset.pdfBlockText = block.text.slice(0, 180);
         hit.style.left = `${Math.min(x1, x2)}px`;
         hit.style.top = `${Math.min(y1, y2)}px`;
         hit.style.width = `${Math.max(2, Math.abs(x2 - x1))}px`;
@@ -1780,6 +1826,24 @@
       container.classList.add("is-rendered");
       state.pdfPreviewObserver?.unobserve(container);
       renderPdfSentenceHighlight();
+      const pendingBlockId = state.pdfPendingSourceBlock;
+      const pendingBlock = pendingBlockId
+        ? state.blocks.find((item) => item.blockId === pendingBlockId)
+        : null;
+      if (
+        pendingBlock?.pdfLayout?.page === pageNumber &&
+        state.pdfSourceScroll?.contains(container)
+      ) {
+        requestAnimationFrame(() => {
+          void revealPdfSourceBlock(pendingBlockId, false);
+        });
+      }
+      if (state.pdfScrollOrigin === "source" && !elements.pdfPairedView.hidden) {
+        const delay = Math.max(0, state.pdfProgrammatic.until - performance.now() + 30);
+        window.setTimeout(() => {
+          if (state.pdfScrollOrigin === "source") syncPdfScroll("source");
+        }, delay);
+      }
     } finally {
       delete container.dataset.rendering;
     }
@@ -1929,13 +1993,136 @@
     requestAnimationFrame(() => element.classList.add("block-flash"));
   }
 
-  function scrollWithin(root, target) {
+  function scrollWithin(root, target, ratio = 0.28, behavior = "smooth") {
     if (!root || !target) return;
     const rootRect = root.getBoundingClientRect();
     const targetRect = target.getBoundingClientRect();
     const top = root.scrollTop + targetRect.top - rootRect.top -
-      Math.max(20, (root.clientHeight - targetRect.height) * 0.28);
-    root.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+      Math.max(20, (root.clientHeight - targetRect.height) * ratio);
+    root.scrollTo({ top: Math.max(0, top), behavior });
+  }
+
+  function pdfTranslationElement(blockId) {
+    return state.pdfTranslationScroll?.querySelector(
+      `[data-split-block-id="${CSS.escape(blockId)}"]`
+    ) || null;
+  }
+
+  function pdfSourceHit(blockId) {
+    return state.pdfSourceScroll?.querySelector(
+      `[data-pdf-block-id="${CSS.escape(blockId)}"]`
+    ) || null;
+  }
+
+  function clearPdfSyncHighlights() {
+    elements.pdfPairedView.querySelectorAll(".is-sync-anchor")
+      .forEach((element) => element.classList.remove("is-sync-anchor"));
+  }
+
+  function markPdfSyncPair(blockId) {
+    clearPdfSyncHighlights();
+    pdfSourceHit(blockId)?.classList.add("is-sync-anchor");
+    pdfTranslationElement(blockId)?.classList.add("is-sync-anchor");
+  }
+
+  async function revealPdfSourceBlock(blockId, smooth = true) {
+    const block = state.blocks.find((item) => item.blockId === blockId);
+    if (!block || !state.pdfSourceScroll) return;
+    let hit = pdfSourceHit(blockId);
+    if (!hit && block.pdfLayout) {
+      state.pdfPendingSourceBlock = blockId;
+      const page = state.pdfSourceScroll.querySelector(
+        `.pdf-synced-source-page[data-pdf-page="${block.pdfLayout.page}"]`
+      );
+      if (page) {
+        scrollWithin(state.pdfSourceScroll, page, 0.08, smooth ? "smooth" : "auto");
+        const preview = page.querySelector(".pdf-preview-page");
+        if (preview) await renderPdfPreviewPage(preview);
+        for (let attempt = 0; attempt < 8 && !hit; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 35));
+          hit = pdfSourceHit(blockId);
+        }
+      }
+    }
+    if (!hit) return;
+    if (state.pdfPendingSourceBlock === blockId) {
+      state.pdfPendingSourceBlock = null;
+    }
+    scrollWithin(state.pdfSourceScroll, hit, 0.5, smooth ? "smooth" : "auto");
+    hit.classList.add("is-sync-anchor");
+    hit.classList.add("is-sentence-focus");
+    window.setTimeout(() => hit.classList.remove("is-sentence-focus"), 1200);
+  }
+
+  function revealPdfTranslationBlock(blockId, smooth = true) {
+    const translated = pdfTranslationElement(blockId);
+    if (!translated || !state.pdfTranslationScroll) return;
+    scrollWithin(
+      state.pdfTranslationScroll,
+      translated,
+      0.5,
+      smooth ? "smooth" : "auto"
+    );
+    translated.classList.add("is-sync-anchor");
+    flashReaderBlock(translated);
+  }
+
+  function pdfPaneAnchor(root, origin) {
+    if (!root) return "";
+    const selector = origin === "source"
+      ? ".pdf-block-hit[data-pdf-block-id]"
+      : "[data-split-block-id]";
+    const rootRect = root.getBoundingClientRect();
+    const top = rootRect.top + 12;
+    const bottom = rootRect.bottom - 12;
+    const focusY = rootRect.top + rootRect.height * 0.5;
+    const nodes = Array.from(root.querySelectorAll(selector))
+      .filter((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.bottom > top && rect.top < bottom;
+      });
+    const node = nodes.sort((left, right) => {
+      const leftRect = left.getBoundingClientRect();
+      const rightRect = right.getBoundingClientRect();
+      return Math.abs((leftRect.top + leftRect.bottom) / 2 - focusY) -
+        Math.abs((rightRect.top + rightRect.bottom) / 2 - focusY);
+    })[0];
+    if (!node) return "";
+    return origin === "source"
+      ? node.dataset.pdfBlockId
+      : node.dataset.splitBlockId;
+  }
+
+  function syncPdfScroll(origin) {
+    const now = performance.now();
+    if (
+      elements.pdfPairedView.hidden ||
+      !state.pdfSourceScroll ||
+      !state.pdfTranslationScroll ||
+      (
+        now < state.pdfProgrammatic.until &&
+        ["both", origin].includes(state.pdfProgrammatic.side)
+      )
+    ) {
+      return;
+    }
+    state.pdfScrollOrigin = origin;
+    cancelAnimationFrame(state.pdfSyncFrame);
+    state.pdfSyncFrame = requestAnimationFrame(() => {
+      const blockId = pdfPaneAnchor(
+        origin === "source" ? state.pdfSourceScroll : state.pdfTranslationScroll,
+        origin
+      );
+      if (!blockId) return;
+      state.pdfReadingAnchor = { blockId };
+      markPdfSyncPair(blockId);
+      state.pdfProgrammatic = {
+        side: origin === "source" ? "translation" : "source",
+        until: performance.now() + 520
+      };
+      if (origin === "source") revealPdfTranslationBlock(blockId);
+      else void revealPdfSourceBlock(blockId);
+    });
   }
 
   function focusReaderBlock(blockId) {
@@ -1943,16 +2130,11 @@
     if (state.document?.format === "pdf" && state.settings.translationMode === "split") {
       elements.pdfPairedView.querySelectorAll(".pdf-block-hit.is-sentence-focus")
         .forEach((element) => element.classList.remove("is-sentence-focus"));
-      const hit = elements.pdfPairedView.querySelector(
-        `[data-pdf-block-id="${CSS.escape(blockId)}"]`
-      );
-      const translated = elements.pdfPairedView.querySelector(
-        `[data-split-block-id="${CSS.escape(blockId)}"]`
-      );
-      hit?.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
-      hit?.classList.add("is-sentence-focus");
-      flashReaderBlock(translated);
-      window.setTimeout(() => hit?.classList.remove("is-sentence-focus"), 1200);
+      state.pdfReadingAnchor = { blockId };
+      markPdfSyncPair(blockId);
+      state.pdfProgrammatic = { side: "both", until: performance.now() + 800 };
+      void revealPdfSourceBlock(blockId);
+      revealPdfTranslationBlock(blockId);
       return;
     }
     const translated = elements.splitTranslationContent.querySelector(
@@ -3013,6 +3195,12 @@
     state.pdfDocument = null;
     state.pdfLoadingPromise = null;
     state.pdfBlockImageCache = new Map();
+    state.pdfSourceScroll = null;
+    state.pdfTranslationScroll = null;
+    state.pdfReadingAnchor = null;
+    state.pdfScrollOrigin = "source";
+    state.pdfProgrammatic = { side: null, until: 0 };
+    state.pdfPendingSourceBlock = null;
     state.splitOriginalDocId = null;
     state.pdfUnavailable = false;
     state.splitSyncGuard = 0;
@@ -3079,6 +3267,12 @@
     state.pdfDocument = null;
     state.pdfLoadingPromise = null;
     state.pdfBlockImageCache = new Map();
+    state.pdfSourceScroll = null;
+    state.pdfTranslationScroll = null;
+    state.pdfReadingAnchor = null;
+    state.pdfScrollOrigin = "source";
+    state.pdfProgrammatic = { side: null, until: 0 };
+    state.pdfPendingSourceBlock = null;
     state.splitOriginalDocId = null;
     state.pdfUnavailable = false;
     state.splitSyncGuard = 0;
