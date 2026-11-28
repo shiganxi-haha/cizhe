@@ -3,7 +3,27 @@
 
   const WORDS_KEY = "cizhe.words.v1";
   const SETTINGS_KEY = "cizhe.settings.v1";
+  const API_CONFIG_KEY = "cizhe.deepseek.v1";
   const OCR_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+
+  const API_PRESETS = {
+    deepseek: {
+      baseUrl: "https://api.deepseek.com",
+      model: "deepseek-chat"
+    },
+    openai: {
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-4.1-mini"
+    },
+    moonshot: {
+      baseUrl: "https://api.moonshot.cn/v1",
+      model: "moonshot-v1-8k"
+    },
+    custom: {
+      baseUrl: "",
+      model: ""
+    }
+  };
 
   const STOP_WORDS = new Set(`
     a about above after again against all am an and any are aren't as at be because been before
@@ -122,24 +142,32 @@
       term: "resilient",
       meaning: "有韧性的；能迅速恢复的",
       context: "A resilient reader does not abandon a difficult book after the first confusing page.",
+      example: "The team remained resilient after its first attempt failed.",
+      exampleZh: "团队在第一次尝试失败后仍然保持韧性。",
       source: "示例卡"
     },
     {
       term: "retain",
       meaning: "保留；记住",
       context: "We retain more when a new word appears inside a meaningful sentence.",
+      example: "Writing the word in context helps you retain it longer.",
+      exampleZh: "把单词写在语境中能帮助你记得更久。",
       source: "示例卡"
     },
     {
       term: "deliberate",
       meaning: "深思熟虑的；故意的",
       context: "Her reading habit is not accidental; it is a deliberate daily practice.",
+      example: "He made a deliberate choice to read for twenty minutes every morning.",
+      exampleZh: "他刻意选择每天早上阅读二十分钟。",
       source: "示例卡"
     },
     {
       term: "subtle",
       meaning: "微妙的；不易察觉的",
       context: "The difference between the two expressions is subtle but important.",
+      example: "There is a subtle difference between being confident and being arrogant.",
+      exampleZh: "自信与傲慢之间存在微妙的区别。",
       source: "示例卡"
     }
   ];
@@ -149,6 +177,7 @@
   const state = {
     words: loadWords(),
     settings: loadSettings(),
+    api: loadApiConfig(),
     currentView: "study",
     search: "",
     candidates: [],
@@ -156,7 +185,9 @@
     archiveFilter: "known",
     photoUrl: "",
     ocrWorker: null,
-    ocrRunning: false
+    ocrRunning: false,
+    aiBusy: false,
+    generatingWordIds: new Set()
   };
 
   const elements = {
@@ -183,6 +214,8 @@
     candidateSummary: document.querySelector("#candidateSummary"),
     toggleAllCandidatesButton: document.querySelector("#toggleAllCandidatesButton"),
     addCandidatesButton: document.querySelector("#addCandidatesButton"),
+    generateCandidatesAIButton: document.querySelector("#generateCandidatesAIButton"),
+    candidateAiStatus: document.querySelector("#candidateAiStatus"),
     cameraInput: document.querySelector("#cameraInput"),
     photoInput: document.querySelector("#photoInput"),
     photoDrop: document.querySelector("#photoDrop"),
@@ -209,7 +242,21 @@
     editTerm: document.querySelector("#editTerm"),
     editMeaning: document.querySelector("#editMeaning"),
     editContext: document.querySelector("#editContext"),
+    editExample: document.querySelector("#editExample"),
+    editExampleZh: document.querySelector("#editExampleZh"),
     editSource: document.querySelector("#editSource"),
+    apiSettingsButton: document.querySelector("#apiSettingsButton"),
+    apiStatusDot: document.querySelector("#apiStatusDot"),
+    apiDialog: document.querySelector("#apiDialog"),
+    apiSettingsForm: document.querySelector("#apiSettingsForm"),
+    apiPreset: document.querySelector("#apiPreset"),
+    apiBaseUrl: document.querySelector("#apiBaseUrl"),
+    apiModel: document.querySelector("#apiModel"),
+    apiKey: document.querySelector("#apiKey"),
+    apiSaveKey: document.querySelector("#apiSaveKey"),
+    apiTestStatus: document.querySelector("#apiTestStatus"),
+    testApiButton: document.querySelector("#testApiButton"),
+    closeApiDialogButton: document.querySelector("#closeApiDialogButton"),
     toast: document.querySelector("#toast"),
     toastMessage: document.querySelector("#toastMessage"),
     toastAction: document.querySelector("#toastAction")
@@ -237,6 +284,21 @@
     }
   }
 
+  function loadApiConfig() {
+    const defaults = {
+      preset: "deepseek",
+      baseUrl: API_PRESETS.deepseek.baseUrl,
+      model: API_PRESETS.deepseek.model,
+      apiKey: "",
+      saveKey: true
+    };
+    try {
+      return { ...defaults, ...JSON.parse(localStorage.getItem(API_CONFIG_KEY) || "{}") };
+    } catch {
+      return defaults;
+    }
+  }
+
   function isValidWord(word) {
     return word && typeof word.term === "string" && word.term.trim();
   }
@@ -247,6 +309,8 @@
       term: String(word.term || "").trim(),
       meaning: String(word.meaning || "").trim(),
       context: String(word.context || "").trim(),
+      example: String(word.example || "").trim(),
+      exampleZh: String(word.exampleZh || "").trim(),
       source: String(word.source || "未注明来源").trim(),
       status: ["active", "known", "deleted"].includes(word.status) ? word.status : "active",
       createdAt: word.createdAt || new Date().toISOString(),
@@ -260,6 +324,35 @@
 
   function saveSettings() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+  }
+
+  function saveApiConfig() {
+    const persisted = {
+      preset: state.api.preset,
+      baseUrl: state.api.baseUrl,
+      model: state.api.model,
+      saveKey: Boolean(state.api.saveKey),
+      apiKey: state.api.saveKey ? state.api.apiKey : ""
+    };
+    localStorage.setItem(API_CONFIG_KEY, JSON.stringify(persisted));
+  }
+
+  function isApiConfigured() {
+    const hasConnection = Boolean(state.api.baseUrl?.trim() && state.api.model?.trim());
+    if (!hasConnection) return false;
+    return state.api.preset === "custom" || Boolean(state.api.apiKey?.trim());
+  }
+
+  function updateApiUi() {
+    const configured = isApiConfigured();
+    elements.apiStatusDot.classList.toggle("is-configured", configured);
+    elements.apiSettingsButton.title = configured
+      ? `${state.api.model || "AI"} 已配置，点击修改`
+      : "配置 DeepSeek API";
+    elements.apiSettingsButton.setAttribute(
+      "aria-label",
+      configured ? "修改 AI 接口设置" : "配置 DeepSeek API"
+    );
   }
 
   function makeId() {
@@ -298,6 +391,7 @@
     renderStudy();
     renderArchive();
     applyMaskModeToButtons();
+    updateApiUi();
   }
 
   function updateCounts() {
@@ -320,7 +414,13 @@
 
     const query = state.search.trim().toLowerCase();
     const visible = query
-      ? allActive.filter((word) => [word.term, word.meaning, word.context].join(" ").toLowerCase().includes(query))
+      ? allActive.filter((word) => [
+        word.term,
+        word.meaning,
+        word.context,
+        word.example,
+        word.exampleZh
+      ].join(" ").toLowerCase().includes(query))
       : allActive;
 
     elements.wordGrid.innerHTML = visible.map(renderWordCard).join("");
@@ -335,17 +435,40 @@
     const context = word.context
       ? `<p class="context-text">${highlightTerm(word.context, word.term)}</p>`
       : `<p class="context-text">还没有保存原句。点右上角编辑，把遇见它的那句话补上。</p>`;
+    const example = word.example
+      ? `
+        <div class="example-panel">
+          <span class="example-label">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
+            </svg>
+            AI EXAMPLE
+          </span>
+          <p class="example-text">${highlightTerm(word.example, word.term)}</p>
+          ${word.exampleZh ? `<p class="example-translation">${escapeHtml(word.exampleZh)}</p>` : ""}
+        </div>
+      `
+      : "";
+    const aiLoading = state.generatingWordIds.has(word.id);
 
     return `
       <article class="word-card" data-word-id="${escapeHtml(word.id)}">
         <div class="card-top">
           <span class="source-chip">${escapeHtml(word.source || "未注明来源")}</span>
-          <button class="icon-button" data-action="edit" aria-label="编辑 ${escapeHtml(word.term)}" title="编辑单词卡">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m4 16-.5 4.5L8 20 19 9l-4-4L4 16Z"></path>
-              <path d="m13.5 6.5 4 4"></path>
-            </svg>
-          </button>
+          <div class="card-top-actions">
+            <button class="icon-button ai-enrich-button ${aiLoading ? "is-loading" : ""}" data-action="ai-enrich" aria-label="用 AI 生成 ${escapeHtml(word.term)} 的释义和例句" title="AI 生成释义和例句" ${aiLoading ? "disabled" : ""}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
+                <path d="m18.5 15 .9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6Z"></path>
+              </svg>
+            </button>
+            <button class="icon-button" data-action="edit" aria-label="编辑 ${escapeHtml(word.term)}" title="编辑单词卡">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m4 16-.5 4.5L8 20 19 9l-4-4L4 16Z"></path>
+                <path d="m13.5 6.5 4 4"></path>
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div class="word-stage">
@@ -391,6 +514,7 @@
           </svg>
           ${context}
         </div>
+        ${example}
 
         <div class="card-actions">
           <button class="known-button" data-action="known">
@@ -618,6 +742,8 @@
         count: 1,
         meaning: BUILT_IN_MEANINGS[key] || "",
         context: getContextSentence(text, match.index, match[0].length),
+        example: "",
+        exampleZh: "",
         selected: true,
         existing: false
       });
@@ -662,6 +788,13 @@
           </div>
           <p class="candidate-context">${highlightTerm(candidate.context, candidate.term)}</p>
           <input class="meaning-input" data-candidate-meaning value="${escapeHtml(candidate.meaning)}" placeholder="待补充中文释义" aria-label="${escapeHtml(candidate.term)} 的中文释义">
+          ${candidate.example ? `
+            <div class="candidate-example">
+              <span>AI EXAMPLE</span>
+              <p>${highlightTerm(candidate.example, candidate.term)}</p>
+              ${candidate.exampleZh ? `<p class="candidate-example-zh">${escapeHtml(candidate.exampleZh)}</p>` : ""}
+            </div>
+          ` : ""}
         </div>
       </div>
     `).join("");
@@ -671,7 +804,9 @@
   function updateCandidateSummary() {
     const selected = state.candidates.filter((candidate) => candidate.selected).length;
     elements.candidateSummary.textContent = `发现 ${state.candidates.length} 个词，已选 ${selected} 个`;
-    elements.addCandidatesButton.disabled = selected === 0;
+    elements.addCandidatesButton.disabled = selected === 0 || state.aiBusy;
+    elements.generateCandidatesAIButton.disabled = selected === 0 || state.aiBusy;
+    elements.toggleAllCandidatesButton.disabled = state.aiBusy;
     elements.toggleAllCandidatesButton.textContent = selected === state.candidates.length ? "全不选" : "全选";
   }
 
@@ -687,7 +822,7 @@
         const candidate = missing[cursor++];
         const meaning = await translateWord(candidate.term);
         if (!meaning) continue;
-        candidate.meaning = meaning;
+        if (!candidate.meaning) candidate.meaning = meaning;
         const row = elements.candidateList.querySelector(`[data-candidate-key="${cssEscape(candidate.key)}"]`);
         const input = row?.querySelector("[data-candidate-meaning]");
         if (input && !input.value.trim()) input.value = meaning;
@@ -729,6 +864,299 @@
     return textarea.value;
   }
 
+  function getChatEndpoint(baseUrl) {
+    const trimmed = String(baseUrl || "").trim().replace(/\/+$/, "");
+    if (!trimmed) return "";
+    return /\/chat\/completions$/i.test(trimmed)
+      ? trimmed
+      : `${trimmed}/chat/completions`;
+  }
+
+  function openApiDialog() {
+    elements.apiPreset.value = state.api.preset || "deepseek";
+    elements.apiBaseUrl.value = state.api.baseUrl || API_PRESETS.deepseek.baseUrl;
+    elements.apiModel.value = state.api.model || API_PRESETS.deepseek.model;
+    elements.apiKey.value = state.api.apiKey || "";
+    elements.apiSaveKey.checked = state.api.saveKey !== false;
+    setApiTestStatus("");
+    elements.apiDialog.showModal();
+  }
+
+  function applyApiPreset(presetName) {
+    const preset = API_PRESETS[presetName];
+    if (!preset || presetName === "custom") return;
+    elements.apiBaseUrl.value = preset.baseUrl;
+    elements.apiModel.value = preset.model;
+    setApiTestStatus("");
+  }
+
+  function readApiForm() {
+    return {
+      preset: elements.apiPreset.value,
+      baseUrl: elements.apiBaseUrl.value.trim(),
+      model: elements.apiModel.value.trim(),
+      apiKey: elements.apiKey.value.trim(),
+      saveKey: elements.apiSaveKey.checked
+    };
+  }
+
+  function validateApiConfig(config) {
+    if (!config.baseUrl) throw new Error("请填写 API 地址");
+    if (!config.model) throw new Error("请填写模型名称");
+    try {
+      const url = new URL(config.baseUrl);
+      if (!["https:", "http:"].includes(url.protocol)) throw new Error();
+    } catch {
+      throw new Error("API 地址格式不正确");
+    }
+  }
+
+  function setApiTestStatus(message, type = "") {
+    elements.apiTestStatus.textContent = message;
+    elements.apiTestStatus.classList.toggle("is-success", type === "success");
+    elements.apiTestStatus.classList.toggle("is-error", type === "error");
+  }
+
+  function saveApiSettings(event) {
+    event.preventDefault();
+    const config = readApiForm();
+    try {
+      validateApiConfig(config);
+    } catch (error) {
+      setApiTestStatus(error.message, "error");
+      return;
+    }
+
+    state.api = config;
+    saveApiConfig();
+    updateApiUi();
+    elements.apiDialog.close();
+    showToast(`${config.preset === "deepseek" ? "DeepSeek" : "AI"} 接口设置已保存`);
+  }
+
+  async function testApiConnection() {
+    const config = readApiForm();
+    try {
+      validateApiConfig(config);
+    } catch (error) {
+      setApiTestStatus(error.message, "error");
+      return;
+    }
+    if (config.preset === "deepseek" && !config.apiKey) {
+      setApiTestStatus("DeepSeek 需要填写 API 密钥。", "error");
+      return;
+    }
+
+    elements.testApiButton.disabled = true;
+    elements.testApiButton.textContent = "测试中…";
+    setApiTestStatus("正在连接模型…");
+    try {
+      const reply = await requestChatCompletion(config, [
+        { role: "system", content: "You are a connection test. Reply with only: OK" },
+        { role: "user", content: "ping" }
+      ], 12);
+      if (!reply) throw new Error("接口返回了空内容");
+      setApiTestStatus(`连接成功，${config.model} 已响应。`, "success");
+    } catch (error) {
+      setApiTestStatus(formatApiError(error), "error");
+    } finally {
+      elements.testApiButton.disabled = false;
+      elements.testApiButton.textContent = "测试连接";
+    }
+  }
+
+  function formatApiError(error) {
+    const message = String(error?.message || "未知错误");
+    if (error?.name === "AbortError") return "请求超时，请检查网络或缩短批量单词数量。";
+    if (/failed to fetch|networkerror|load failed/i.test(message)) {
+      return "无法连接接口。请检查网络、API 地址，以及接口是否允许浏览器跨域调用。";
+    }
+    return message;
+  }
+
+  async function requestChatCompletion(config, messages, maxTokens = 2000) {
+    const endpoint = getChatEndpoint(config.baseUrl);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 120000);
+    try {
+      const headers = {
+        "Content-Type": "application/json"
+      };
+      if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: config.model,
+          messages,
+          temperature: 0.2,
+          max_tokens: maxTokens,
+          stream: false
+        })
+      });
+      const raw = await response.text();
+      let data = {};
+      try {
+        data = raw ? JSON.parse(raw) : {};
+      } catch {
+        data = {};
+      }
+      if (!response.ok) {
+        const detail = data?.error?.message || raw.slice(0, 180) || `HTTP ${response.status}`;
+        throw new Error(`API 请求失败：${detail}`);
+      }
+      const content = data?.choices?.[0]?.message?.content;
+      if (typeof content === "string") return content.trim();
+      if (Array.isArray(content)) {
+        return content.map((part) => part?.text || "").join("").trim();
+      }
+      throw new Error("接口响应中没有找到模型输出");
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  function parseModelJson(content) {
+    const cleaned = String(content || "")
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    const candidates = [cleaned];
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      candidates.push(cleaned.slice(firstBrace, lastBrace + 1));
+    }
+    for (const candidate of candidates) {
+      try {
+        return JSON.parse(candidate);
+      } catch {
+        // Try the next possible JSON fragment.
+      }
+    }
+    throw new Error("模型没有返回有效 JSON，请重试或更换模型");
+  }
+
+  async function generateVocabularyDetails(config, words) {
+    const system = `你是一名面向中文母语英语学习者的专业词典编辑。
+请根据单词以及提供的阅读语境，判断最合适的词义，并生成学习卡片内容。
+
+只返回合法 JSON，不要使用 Markdown 代码块，不要添加解释。格式必须是：
+{"items":[
+  {
+    "term":"原单词",
+    "meaning":"简洁中文释义，含词性，保留最相关的1-2个义项",
+    "example":"自然、实用的英文例句，必须包含该词或其正确词形，不超过22个单词",
+    "exampleZh":"英文例句的准确自然中文翻译"
+  }
+]}
+
+要求：
+1. 每个输入单词都必须返回，term 与输入保持相同。
+2. 优先结合 context 判断词义，不要凭空添加与语境冲突的含义。
+3. 释义面向中文学习者，简洁明确，不要写成长篇词典。
+4. 例句难度适中，不要重复 context 原句。`;
+
+    const user = JSON.stringify({
+      words: words.map((word) => ({
+        term: word.term,
+        context: word.context || ""
+      }))
+    });
+    const content = await requestChatCompletion(config, [
+      { role: "system", content: system },
+      { role: "user", content: user }
+    ], Math.max(1200, words.length * 260));
+    const parsed = parseModelJson(content);
+    if (!Array.isArray(parsed.items)) throw new Error("模型返回的数据缺少 items 数组");
+    return parsed.items;
+  }
+
+  function applyGeneratedDetails(target, details) {
+    if (!details || typeof details !== "object") return false;
+    const meaning = String(details.meaning || "").trim();
+    const example = String(details.example || "").trim();
+    const exampleZh = String(details.exampleZh || "").trim();
+    if (!meaning && !example && !exampleZh) return false;
+    if (meaning) target.meaning = meaning;
+    if (example) target.example = example;
+    if (exampleZh) target.exampleZh = exampleZh;
+    return true;
+  }
+
+  async function aiEnrichSelectedCandidates() {
+    if (state.aiBusy) return;
+    const selected = state.candidates.filter((candidate) => candidate.selected);
+    if (!selected.length) return;
+    if (!isApiConfigured()) {
+      openApiDialog();
+      showToast("先配置 DeepSeek API，再生成释义和例句");
+      return;
+    }
+
+    state.aiBusy = true;
+    updateCandidateSummary();
+    elements.generateCandidatesAIButton.textContent = "生成中…";
+    elements.candidateAiStatus.textContent = `正在生成 ${selected.length} 个单词…`;
+    let completed = 0;
+
+    try {
+      for (let index = 0; index < selected.length; index += 8) {
+        const batch = selected.slice(index, index + 8);
+        elements.candidateAiStatus.textContent = `正在生成 ${Math.min(index + batch.length, selected.length)} / ${selected.length}…`;
+        const items = await generateVocabularyDetails(state.api, batch);
+        const byTerm = new Map(
+          items.map((item) => [String(item.term || "").trim().toLowerCase(), item])
+        );
+        for (const candidate of batch) {
+          if (applyGeneratedDetails(candidate, byTerm.get(candidate.key))) completed += 1;
+        }
+        renderCandidates();
+      }
+      elements.candidateAiStatus.textContent = `已生成 ${completed} 个单词，请检查后加入词库。`;
+      showToast("AI 释义和例句已生成");
+    } catch (error) {
+      elements.candidateAiStatus.textContent = "生成失败，可以重试或手动填写。";
+      showToast(formatApiError(error));
+    } finally {
+      state.aiBusy = false;
+      elements.generateCandidatesAIButton.disabled = false;
+      elements.generateCandidatesAIButton.textContent = "生成所选单词";
+      updateCandidateSummary();
+    }
+  }
+
+  async function aiEnrichWord(word) {
+    if (!isApiConfigured()) {
+      openApiDialog();
+      showToast("先配置 DeepSeek API，再生成释义和例句");
+      return;
+    }
+    if (state.generatingWordIds.has(word.id)) return;
+
+    state.generatingWordIds.add(word.id);
+    renderStudy();
+    showToast(`正在为“${word.term}”生成释义和例句`);
+    try {
+      const items = await generateVocabularyDetails(state.api, [word]);
+      const details = items.find(
+        (item) => String(item.term || "").trim().toLowerCase() === word.term.toLowerCase()
+      ) || items[0];
+      const target = getWordById(word.id);
+      if (!target || !applyGeneratedDetails(target, details)) {
+        throw new Error("模型没有返回可用的单词内容");
+      }
+      saveWords();
+      showToast(`“${word.term}”已生成释义和例句`);
+    } catch (error) {
+      showToast(formatApiError(error));
+    } finally {
+      state.generatingWordIds.delete(word.id);
+      if (state.currentView === "study") renderStudy();
+    }
+  }
+
   function addSelectedCandidates() {
     const selected = state.candidates.filter((candidate) => candidate.selected);
     if (!selected.length) return;
@@ -739,6 +1167,8 @@
       term: candidate.term,
       meaning: candidate.meaning || BUILT_IN_MEANINGS[candidate.key] || "",
       context: candidate.context,
+      example: candidate.example || "",
+      exampleZh: candidate.exampleZh || "",
       source: state.candidateSource,
       status: "active",
       createdAt: new Date(now + index).toISOString()
@@ -865,6 +1295,8 @@
     elements.editTerm.value = word.term;
     elements.editMeaning.value = word.meaning;
     elements.editContext.value = word.context;
+    elements.editExample.value = word.example;
+    elements.editExampleZh.value = word.exampleZh;
     elements.editSource.value = word.source;
     elements.editDialog.showModal();
   }
@@ -880,6 +1312,8 @@
     word.term = term;
     word.meaning = elements.editMeaning.value.trim();
     word.context = elements.editContext.value.trim();
+    word.example = elements.editExample.value.trim();
+    word.exampleZh = elements.editExampleZh.value.trim();
     word.source = elements.editSource.value.trim() || "未注明来源";
     saveWords();
     renderAll();
@@ -985,6 +1419,7 @@
       if (actionButton.dataset.action === "known") markKnown(word);
       if (actionButton.dataset.action === "delete") removeWord(word);
       if (actionButton.dataset.action === "edit") openEditDialog(word);
+      if (actionButton.dataset.action === "ai-enrich") aiEnrichWord(word);
     });
 
     elements.wordGrid.addEventListener("keydown", (event) => {
@@ -1045,6 +1480,16 @@
     });
 
     elements.addCandidatesButton.addEventListener("click", addSelectedCandidates);
+    elements.generateCandidatesAIButton.addEventListener("click", aiEnrichSelectedCandidates);
+
+    elements.apiSettingsButton.addEventListener("click", openApiDialog);
+    elements.closeApiDialogButton.addEventListener("click", () => elements.apiDialog.close());
+    elements.apiPreset.addEventListener("change", () => applyApiPreset(elements.apiPreset.value));
+    elements.testApiButton.addEventListener("click", testApiConnection);
+    elements.apiSettingsForm.addEventListener("submit", saveApiSettings);
+    elements.apiDialog.addEventListener("click", (event) => {
+      if (event.target === elements.apiDialog) elements.apiDialog.close();
+    });
 
     document.querySelector("#takePhotoButton").addEventListener("click", () => elements.cameraInput.click());
     document.querySelector("#choosePhotoButton").addEventListener("click", () => elements.photoInput.click());
