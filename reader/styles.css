@@ -2483,6 +2483,46 @@ html[data-theme="dark"] .moon-icon {
   line-height: 1.65;
 }
 
+.api-platform-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 13px;
+  padding: 12px 14px;
+  border: 1px solid rgba(46, 95, 77, 0.22);
+  border-radius: 12px;
+  background: rgba(220, 232, 223, 0.52);
+  color: var(--green-deep);
+  text-decoration: none;
+}
+
+.api-platform-link:hover {
+  border-color: var(--green);
+  background: var(--green-soft);
+}
+
+.api-platform-link strong,
+.api-platform-link small {
+  display: block;
+}
+
+.api-platform-link strong {
+  font-size: 10px;
+}
+
+.api-platform-link small {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.api-platform-link svg {
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+}
+
 .annotation-quote {
   max-height: 130px;
   margin: 0 0 17px;

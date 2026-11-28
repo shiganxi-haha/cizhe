@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=3">
+  <link rel="stylesheet" href="./styles.css?v=4">
   <title>遮词 · 阅读生词卡</title>
 </head>
 <body>
@@ -385,9 +385,21 @@
         <option value="custom">自定义兼容接口</option>
       </select>
 
-      <label class="field-label" for="apiBaseUrl">API 地址</label>
-      <input class="text-field" id="apiBaseUrl" type="url" placeholder="https://api.deepseek.com" autocomplete="url">
-      <p class="field-hint">可填写 <code>https://api.deepseek.com</code> 或带 <code>/v1</code> 的地址；应用会自动补上 <code>/chat/completions</code>。</p>
+      <a class="api-platform-link" id="deepseekPlatformLink" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">
+        <span>
+          <strong>打开 DeepSeek API 开放平台</strong>
+          <small>登录后创建或管理 API Key</small>
+        </span>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 12h14M14 7l5 5-5 5"></path>
+        </svg>
+      </a>
+
+      <div id="apiBaseUrlGroup">
+        <label class="field-label" for="apiBaseUrl">API 地址</label>
+        <input class="text-field" id="apiBaseUrl" type="url" placeholder="https://api.deepseek.com" autocomplete="url">
+        <p class="field-hint">可填写 API 基础地址或带 <code>/v1</code> 的地址；应用会自动补上 <code>/chat/completions</code>。</p>
+      </div>
 
       <label class="field-label" for="apiModel">模型名称</label>
       <input class="text-field" id="apiModel" type="text" placeholder="deepseek-chat">
@@ -419,6 +431,6 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./app.js?v=4"></script>
+  <script src="./app.js?v=5"></script>
 </body>
 </html>

@@ -1675,6 +1675,46 @@ main {
   line-height: 1.7;
 }
 
+.api-platform-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 13px;
+  padding: 13px 15px;
+  border: 1px solid rgba(46, 95, 77, 0.22);
+  border-radius: 13px;
+  background: rgba(220, 232, 223, 0.52);
+  color: var(--green-deep);
+  text-decoration: none;
+}
+
+.api-platform-link:hover {
+  border-color: var(--green);
+  background: var(--green-soft);
+}
+
+.api-platform-link strong,
+.api-platform-link small {
+  display: block;
+}
+
+.api-platform-link strong {
+  font-size: 11px;
+}
+
+.api-platform-link small {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.api-platform-link svg {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+}
+
 .api-dialog select.text-field {
   appearance: none;
   background-image:

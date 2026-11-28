@@ -206,6 +206,8 @@
     apiForm: document.querySelector("#apiForm"),
     apiPreset: document.querySelector("#apiPreset"),
     apiBaseUrl: document.querySelector("#apiBaseUrl"),
+    apiBaseUrlGroup: document.querySelector("#apiBaseUrlGroup"),
+    deepseekPlatformLink: document.querySelector("#deepseekPlatformLink"),
     apiModel: document.querySelector("#apiModel"),
     apiKey: document.querySelector("#apiKey"),
     apiSaveKey: document.querySelector("#apiSaveKey"),
@@ -2413,18 +2415,28 @@
     elements.apiModel.value = state.api.model || API_PRESETS.deepseek.model;
     elements.apiKey.value = state.api.apiKey || "";
     elements.apiSaveKey.checked = state.api.saveKey !== false;
+    syncApiPresetFields();
     setApiStatus("");
     elements.apiDialog.showModal();
   }
 
   function readApiForm() {
+    const preset = elements.apiPreset.value;
     return {
-      preset: elements.apiPreset.value,
-      baseUrl: elements.apiBaseUrl.value.trim(),
+      preset,
+      baseUrl: preset === "deepseek"
+        ? API_PRESETS.deepseek.baseUrl
+        : elements.apiBaseUrl.value.trim(),
       model: elements.apiModel.value.trim(),
       apiKey: elements.apiKey.value.trim(),
       saveKey: elements.apiSaveKey.checked
     };
+  }
+
+  function syncApiPresetFields() {
+    const isDeepSeek = elements.apiPreset.value === "deepseek";
+    elements.apiBaseUrlGroup.hidden = isDeepSeek;
+    elements.deepseekPlatformLink.hidden = !isDeepSeek;
   }
 
   function validateApiConfig(config) {
@@ -3520,6 +3532,7 @@
         elements.apiBaseUrl.value = preset.baseUrl;
         elements.apiModel.value = preset.model;
       }
+      syncApiPresetFields();
     });
 
     document.querySelectorAll("[data-close-dialog]").forEach((button) => {

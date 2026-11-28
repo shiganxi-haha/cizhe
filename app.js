@@ -251,6 +251,8 @@
     apiSettingsForm: document.querySelector("#apiSettingsForm"),
     apiPreset: document.querySelector("#apiPreset"),
     apiBaseUrl: document.querySelector("#apiBaseUrl"),
+    apiBaseUrlGroup: document.querySelector("#apiBaseUrlGroup"),
+    deepseekPlatformLink: document.querySelector("#deepseekPlatformLink"),
     apiModel: document.querySelector("#apiModel"),
     apiKey: document.querySelector("#apiKey"),
     apiSaveKey: document.querySelector("#apiSaveKey"),
@@ -878,22 +880,34 @@
     elements.apiModel.value = state.api.model || API_PRESETS.deepseek.model;
     elements.apiKey.value = state.api.apiKey || "";
     elements.apiSaveKey.checked = state.api.saveKey !== false;
+    syncApiPresetFields();
     setApiTestStatus("");
     elements.apiDialog.showModal();
   }
 
   function applyApiPreset(presetName) {
     const preset = API_PRESETS[presetName];
-    if (!preset || presetName === "custom") return;
-    elements.apiBaseUrl.value = preset.baseUrl;
-    elements.apiModel.value = preset.model;
+    if (preset && presetName !== "custom") {
+      elements.apiBaseUrl.value = preset.baseUrl;
+      elements.apiModel.value = preset.model;
+    }
+    syncApiPresetFields();
     setApiTestStatus("");
   }
 
+  function syncApiPresetFields() {
+    const isDeepSeek = elements.apiPreset.value === "deepseek";
+    elements.apiBaseUrlGroup.hidden = isDeepSeek;
+    elements.deepseekPlatformLink.hidden = !isDeepSeek;
+  }
+
   function readApiForm() {
+    const preset = elements.apiPreset.value;
     return {
-      preset: elements.apiPreset.value,
-      baseUrl: elements.apiBaseUrl.value.trim(),
+      preset,
+      baseUrl: preset === "deepseek"
+        ? API_PRESETS.deepseek.baseUrl
+        : elements.apiBaseUrl.value.trim(),
       model: elements.apiModel.value.trim(),
       apiKey: elements.apiKey.value.trim(),
       saveKey: elements.apiSaveKey.checked
