@@ -41,6 +41,8 @@
     selected: null,
     result: null,
     lookupBusy: false,
+    lookupAbort: null,
+    lookupRequestId: 0,
     dbPromise: null,
     saveTimer: 0,
     toastTimer: 0,
@@ -2164,6 +2166,11 @@
       showToast("请选择一个英文单词或短语");
       return;
     }
+    state.lookupRequestId += 1;
+    const lookupToken = state.lookupRequestId;
+    if (state.lookupAbort) state.lookupAbort.abort();
+    state.lookupAbort = null;
+    state.lookupBusy = false;
     state.selected = { term: clean, context: context || "", blockId: "" };
     state.result = null;
     switchReaderPanel("lookup");
@@ -2184,10 +2191,20 @@
     if (cached) {
       state.result = { ...cached };
       fillResult(cached);
+    } else if (isApiConfigured()) {
+      window.setTimeout(() => {
+        if (state.lookupRequestId === lookupToken && state.selected?.term === clean) {
+          generateLookup(false);
+        }
+      }, 40);
     }
   }
 
   function closeLookup() {
+    state.lookupRequestId += 1;
+    if (state.lookupAbort) state.lookupAbort.abort();
+    state.lookupAbort = null;
+    state.lookupBusy = false;
     state.selected = null;
     state.result = null;
     elements.lookupPanel.classList.remove("is-open");
@@ -2231,7 +2248,7 @@
     };
   }
 
-  async function generateLookup() {
+  async function generateLookup(showSuccessToast = true) {
     if (!state.selected || state.lookupBusy) return;
     if (!isApiConfigured()) {
       openApiDialog();
@@ -2239,7 +2256,10 @@
       return;
     }
 
+    const requestId = ++state.lookupRequestId;
+    const selected = { ...state.selected };
     state.lookupBusy = true;
+    state.lookupAbort = new AbortController();
     elements.generateWordButton.disabled = true;
     elements.generateWordButton.textContent = "正在生成…";
     try {
@@ -2259,10 +2279,11 @@
             context: state.selected.context
           })
         }
-      ], 700);
+      ], 700, state.api, state.lookupAbort.signal);
+      if (requestId !== state.lookupRequestId || state.selected?.term !== selected.term) return;
       const parsed = parseModelJson(content);
       const result = {
-        term: state.selected.term,
+        term: selected.term,
         meaning: String(parsed.meaning || "").trim(),
         example: String(parsed.example || "").trim(),
         exampleZh: String(parsed.exampleZh || "").trim(),
@@ -2273,13 +2294,18 @@
       state.lookups[result.term.toLowerCase()] = result;
       saveLookupCache();
       fillResult(result);
-      showToast("释义和例句已生成");
+      if (showSuccessToast) showToast("释义和例句已生成");
     } catch (error) {
-      showToast(formatApiError(error), 5000);
+      if (requestId === state.lookupRequestId && error?.name !== "AbortError") {
+        showToast(formatApiError(error), 5000);
+      }
     } finally {
-      state.lookupBusy = false;
-      elements.generateWordButton.disabled = false;
-      elements.generateWordButton.textContent = "重新生成释义与例句";
+      if (requestId === state.lookupRequestId) {
+        state.lookupBusy = false;
+        state.lookupAbort = null;
+        elements.generateWordButton.disabled = false;
+        elements.generateWordButton.textContent = "重新生成释义与例句";
+      }
     }
   }
 
