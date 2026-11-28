@@ -9,6 +9,11 @@
   const DB_NAME = "cizhe-reader";
   const DOCUMENT_STORE = "documents";
   const MAX_TEXT_BYTES = 1.5 * 1024 * 1024;
+  const MAX_PDF_BYTES = 40 * 1024 * 1024;
+  const MAX_DOCX_BYTES = 20 * 1024 * 1024;
+  const PDFJS_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
+  const PDF_WORKER_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+  const MAMMOTH_URL = "https://cdn.jsdelivr.net/npm/mammoth@1.9.0/mammoth.browser.min.js";
 
   const API_PRESETS = {
     deepseek: { baseUrl: "https://api.deepseek.com", model: "deepseek-chat" },
@@ -32,6 +37,9 @@
     progressFrame: 0
   };
 
+  let pdfjsPromise = null;
+  let mammothPromise = null;
+
   const elements = {
     documentTitle: document.querySelector("#documentTitle"),
     welcomeView: document.querySelector("#welcomeView"),
@@ -49,6 +57,11 @@
     fileInput: document.querySelector("#fileInput"),
     dropZone: document.querySelector("#dropZone"),
     chooseFileButton: document.querySelector("#chooseFileButton"),
+    importProgress: document.querySelector("#importProgress"),
+    importProgressTitle: document.querySelector("#importProgressTitle"),
+    importProgressValue: document.querySelector("#importProgressValue"),
+    importProgressBar: document.querySelector("#importProgressBar"),
+    importProgressDetail: document.querySelector("#importProgressDetail"),
     documentTitleInput: document.querySelector("#documentTitleInput"),
     pasteInput: document.querySelector("#pasteInput"),
     openPasteButton: document.querySelector("#openPasteButton"),
@@ -256,7 +269,18 @@
   function detectFormat(fileName, text) {
     if (/\.(md|markdown)$/i.test(fileName)) return "md";
     if (/\.txt$/i.test(fileName)) return "txt";
+    if (/\.pdf$/i.test(fileName)) return "pdf";
+    if (/\.docx$/i.test(fileName)) return "docx";
     return /^(#{1,6}\s|[-*+]\s|\d+\.\s|>\s|```)/m.test(text) ? "md" : "txt";
+  }
+
+  function formatLabel(format) {
+    return {
+      pdf: "PDF",
+      docx: "DOCX",
+      md: "MARKDOWN",
+      txt: "TEXT"
+    }[format] || "TEXT";
   }
 
   function hashText(text) {
@@ -453,7 +477,7 @@
     state.result = null;
     elements.documentTitle.textContent = record.title;
     elements.articleTitle.textContent = record.title;
-    elements.articleFormat.textContent = record.format === "md" ? "MARKDOWN" : "TEXT";
+    elements.articleFormat.textContent = formatLabel(record.format);
     elements.articleWordCount.textContent = `${countWords(record.text).toLocaleString("en-US")} words`;
     elements.articleSavedAt.textContent = new Intl.DateTimeFormat("zh-CN", {
       month: "short",
@@ -480,6 +504,8 @@
     elements.welcomeView.hidden = false;
     elements.outlineList.innerHTML = `<p class="outline-empty">导入文档后，这里会显示标题目录。</p>`;
     elements.readingProgressBar.style.width = "0%";
+    elements.dropZone.hidden = false;
+    elements.importProgress.hidden = true;
     closeLookup();
     window.scrollTo({ top: 0 });
   }
@@ -861,24 +887,282 @@
     }
   }
 
+  function setImportProgress(progress, title, detail) {
+    const percent = Math.max(0, Math.min(100, Math.round(progress * 100)));
+    elements.importProgress.hidden = false;
+    elements.importProgressTitle.textContent = title;
+    elements.importProgressValue.textContent = `${percent}%`;
+    elements.importProgressBar.style.width = `${percent}%`;
+    elements.importProgressDetail.textContent = detail;
+  }
+
+  function hideImportProgress(delay = 0) {
+    window.setTimeout(() => {
+      elements.importProgress.hidden = true;
+      elements.importProgressBar.style.width = "0%";
+    }, delay);
+  }
+
+  async function loadPdfJs() {
+    if (pdfjsPromise) return pdfjsPromise;
+    pdfjsPromise = import(PDFJS_URL).then((pdfjs) => {
+      pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
+      return pdfjs;
+    }).catch((error) => {
+      pdfjsPromise = null;
+      throw new Error(`PDF 引擎加载失败：${error.message}`);
+    });
+    return pdfjsPromise;
+  }
+
+  function median(values) {
+    const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+    if (!sorted.length) return 0;
+    return sorted[Math.floor(sorted.length / 2)];
+  }
+
+  function groupPdfLines(items) {
+    const usable = items
+      .filter((item) => typeof item.str === "string" && item.str.trim())
+      .map((item) => ({
+        text: item.str,
+        x: Number(item.transform?.[4] || 0),
+        y: Number(item.transform?.[5] || 0),
+        width: Number(item.width || 0),
+        height: Math.max(1, Math.abs(Number(item.height || item.transform?.[3] || 10)))
+      }))
+      .sort((a, b) => b.y - a.y || a.x - b.x);
+    if (!usable.length) return [];
+
+    const tolerance = Math.max(2.2, median(usable.map((item) => item.height)) * 0.42);
+    const lines = [];
+    for (const item of usable) {
+      let line = lines[lines.length - 1];
+      if (!line || Math.abs(line.y - item.y) > tolerance) {
+        line = { y: item.y, height: item.height, items: [] };
+        lines.push(line);
+      }
+      line.items.push(item);
+      line.height = Math.max(line.height, item.height);
+    }
+
+    return lines.map((line) => {
+      line.items.sort((a, b) => a.x - b.x);
+      let text = "";
+      let previousEnd = null;
+      for (const item of line.items) {
+        const value = item.text;
+        if (!text) {
+          text = value.trimEnd();
+        } else if (
+          previousEnd !== null &&
+          item.x - previousEnd > Math.max(1.5, line.height * 0.12) &&
+          !/[\s\u3000-\u9fff]$/.test(text) &&
+          !/^[\s\u3000-\u9fff]/.test(value)
+        ) {
+          text += ` ${value.trimEnd()}`;
+        } else {
+          text += value.trimEnd();
+        }
+        previousEnd = item.x + item.width;
+      }
+      return { ...line, text: text.replace(/\s+/g, " ").trim() };
+    }).filter((line) => line.text);
+  }
+
+  function pdfLinesToMarkdown(lines) {
+    if (!lines.length) return "";
+    const bodyHeight = median(lines.map((line) => line.height)) || 10;
+    const paragraphThreshold = Math.max(bodyHeight * 1.55, 6);
+    const paragraphs = [];
+    let current = [];
+    let previousLine = null;
+
+    const flush = () => {
+      if (current.length) paragraphs.push(current.join(" "));
+      current = [];
+    };
+
+    for (const line of lines) {
+      const isHeading = line.height > bodyHeight * 1.28 && line.text.length < 110;
+      const isList = /^[•·▪◦\-–]\s+/.test(line.text) || /^\d+[.)]\s+/.test(line.text);
+      const gap = previousLine ? previousLine.y - line.y : 0;
+      if (isHeading || isList || (previousLine && gap > paragraphThreshold)) {
+        flush();
+        if (isHeading) {
+          paragraphs.push(`## ${line.text}`);
+        } else if (isList) {
+          paragraphs.push(`- ${line.text.replace(/^[•·▪◦\-–]\s+|^\d+[.)]\s+/, "")}`);
+        } else {
+          current.push(line.text);
+        }
+      } else {
+        current.push(line.text);
+      }
+      previousLine = line;
+    }
+    flush();
+    return paragraphs.join("\n\n");
+  }
+
+  async function parsePdfFile(file) {
+    setImportProgress(0.04, "正在加载 PDF 引擎", "首次使用需要下载解析组件。");
+    const pdfjs = await loadPdfJs();
+    setImportProgress(0.1, "正在读取 PDF", "正在检查文档与页面。");
+    let pdf;
+    try {
+      pdf = await pdfjs.getDocument({
+        data: new Uint8Array(await file.arrayBuffer()),
+        isEvalSupported: false
+      }).promise;
+    } catch (error) {
+      if (/password/i.test(error?.message || "")) {
+        throw new Error("暂不支持带密码的 PDF");
+      }
+      throw new Error(`无法打开 PDF：${error?.message || "文件可能已损坏"}`);
+    }
+
+    const pageTexts = [];
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      const page = await pdf.getPage(pageNumber);
+      const content = await page.getTextContent();
+      const lines = groupPdfLines(content.items);
+      const pageText = pdfLinesToMarkdown(lines);
+      if (pageText) pageTexts.push(pageText);
+      const ratio = 0.12 + (pageNumber / pdf.numPages) * 0.86;
+      setImportProgress(
+        ratio,
+        `正在解析第 ${pageNumber} / ${pdf.numPages} 页`,
+        "长文档可能需要一些时间，请保持页面开启。"
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    const text = pageTexts.join("\n\n").trim();
+    if (text.length < 80) {
+      throw new Error("没有提取到有效文字；扫描版 PDF 暂不支持");
+    }
+    return { text, pageCount: pdf.numPages };
+  }
+
+  function loadMammoth() {
+    if (window.mammoth) return Promise.resolve(window.mammoth);
+    if (mammothPromise) return mammothPromise;
+    mammothPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = MAMMOTH_URL;
+      script.async = true;
+      script.onload = () => window.mammoth ? resolve(window.mammoth) : reject(new Error("DOCX 引擎加载失败"));
+      script.onerror = () => reject(new Error("无法下载 DOCX 解析组件"));
+      document.head.appendChild(script);
+    });
+    return mammothPromise;
+  }
+
+  function docxHtmlToText(html) {
+    const dom = new DOMParser().parseFromString(html, "text/html");
+    const output = [];
+    const clean = (value) => String(value || "").replace(/\s+/g, " ").trim();
+
+    for (const node of dom.body.children) {
+      const tag = node.tagName.toLowerCase();
+      if (/^h[1-6]$/.test(tag)) {
+        const text = clean(node.textContent);
+        if (text) output.push(`${"#".repeat(Number(tag[1]))} ${text}`);
+        continue;
+      }
+      if (tag === "p") {
+        const text = clean(node.textContent);
+        if (text) output.push(text);
+        continue;
+      }
+      if (tag === "ul" || tag === "ol") {
+        for (const item of node.querySelectorAll(":scope > li")) {
+          const text = clean(item.textContent);
+          if (text) output.push(`- ${text}`);
+        }
+        continue;
+      }
+      if (tag === "blockquote") {
+        const text = clean(node.textContent);
+        if (text) output.push(`> ${text}`);
+        continue;
+      }
+      if (tag === "pre") {
+        const text = node.textContent.trim();
+        if (text) output.push(`\`\`\`\n${text}\n\`\`\``);
+        continue;
+      }
+      if (tag === "table") {
+        for (const row of node.querySelectorAll("tr")) {
+          const cells = [...row.querySelectorAll(":scope > th, :scope > td")]
+            .map((cell) => clean(cell.textContent))
+            .filter(Boolean);
+          if (cells.length) output.push(cells.join(" | "));
+        }
+        continue;
+      }
+      const text = clean(node.textContent);
+      if (text) output.push(text);
+    }
+    return output.join("\n\n").trim();
+  }
+
+  async function parseDocxFile(file) {
+    setImportProgress(0.08, "正在加载 DOCX 引擎", "首次使用需要下载文档解析组件。");
+    const mammoth = await loadMammoth();
+    setImportProgress(0.38, "正在读取 DOCX", "正在提取标题、段落和表格。");
+    const result = await mammoth.convertToHtml({ arrayBuffer: file });
+    setImportProgress(0.82, "正在整理阅读段落", "图片和复杂浮动排版暂不显示。");
+    const text = docxHtmlToText(result.value);
+    if (!text) throw new Error("DOCX 中没有提取到可阅读文字");
+    return { text, warnings: result.messages || [] };
+  }
+
   async function handleFile(file) {
     if (!file) return;
-    if (!/\.(txt|md|markdown)$/i.test(file.name)) {
-      showToast("第一版支持 TXT 和 Markdown 文件");
+    const format = detectFormat(file.name, "");
+    if (!/\.(txt|md|markdown|pdf|docx)$/i.test(file.name)) {
+      showToast("支持 TXT、Markdown、PDF 和 DOCX 文件");
       return;
     }
-    if (file.size > MAX_TEXT_BYTES) {
+    if (format === "pdf" && file.size > MAX_PDF_BYTES) {
+      showToast("PDF 超过 40 MB，请先压缩或拆分");
+      return;
+    }
+    if (format === "docx" && file.size > MAX_DOCX_BYTES) {
+      showToast("DOCX 超过 20 MB，请先压缩或拆分");
+      return;
+    }
+    if (["txt", "md"].includes(format) && file.size > MAX_TEXT_BYTES) {
       showToast("文件超过 1.5 MB，请先拆分后再导入");
       return;
     }
     try {
-      const text = await file.text();
-      const format = detectFormat(file.name, text);
-      const title = file.name.replace(/\.(txt|md|markdown)$/i, "");
+      elements.dropZone.hidden = true;
+      let text = "";
+      if (format === "pdf") {
+        const parsed = await parsePdfFile(file);
+        text = parsed.text;
+      } else if (format === "docx") {
+        const parsed = await parseDocxFile(file);
+        text = parsed.text;
+      } else {
+        setImportProgress(0.3, "正在读取文本", "正在准备阅读段落。");
+        text = await file.text();
+      }
+      const title = file.name.replace(/\.(txt|md|markdown|pdf|docx)$/i, "");
       await openDocumentText({ title, text, format });
       showToast("文档已导入");
-    } catch {
-      showToast("无法读取这个文件");
+      hideImportProgress(350);
+    } catch (error) {
+      setImportProgress(0, "导入失败", error?.message || "无法读取这个文件");
+      showToast(error?.message || "无法读取这个文件", 5000);
+      elements.dropZone.hidden = false;
+      elements.importProgress.hidden = false;
+    } finally {
+      if (!elements.documentView.hidden) {
+        elements.dropZone.hidden = false;
+      }
     }
   }
 
@@ -910,7 +1194,7 @@
           <div class="library-row" data-doc-id="${escapeHtml(doc.id)}">
             <button type="button" data-open-doc>
               <strong>${escapeHtml(doc.title)}</strong>
-              <span>${doc.format === "md" ? "Markdown" : "Text"} · ${countWords(doc.text).toLocaleString("en-US")} words</span>
+              <span>${formatLabel(doc.format)} · ${countWords(doc.text).toLocaleString("en-US")} words</span>
             </button>
           </div>
         `).join("")
