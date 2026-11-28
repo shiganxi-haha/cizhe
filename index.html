@@ -39,11 +39,21 @@
         <button class="nav-button" data-view-target="archive">已掌握</button>
       </nav>
 
-      <button class="topbar-add" data-view-target="import" aria-label="导入新单词">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 5v14M5 12h14"></path>
-        </svg>
-      </button>
+      <div class="topbar-actions">
+        <button class="topbar-api" id="apiSettingsButton" aria-label="配置 AI 接口" title="配置 AI 接口">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
+            <path d="m18.5 15 .9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6Z"></path>
+          </svg>
+          <span>AI</span>
+          <i class="api-status-dot" id="apiStatusDot" aria-hidden="true"></i>
+        </button>
+        <button class="topbar-add" data-view-target="import" aria-label="导入新单词">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+        </button>
+      </div>
     </header>
 
     <main>
@@ -220,7 +230,25 @@
               <button class="primary-button" id="addCandidatesButton" disabled>加入词库</button>
             </div>
           </div>
+          <div class="ai-generate-bar">
+            <div class="ai-generate-copy">
+              <span class="ai-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
+                  <path d="m18.5 15 .9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6Z"></path>
+                </svg>
+              </span>
+              <div>
+                <strong>AI 生成释义与例句</strong>
+                <p id="candidateAiStatus">为所选单词补充中文释义、英文例句和中文翻译。</p>
+              </div>
+            </div>
+            <button class="secondary-button" id="generateCandidatesAIButton" disabled>
+              生成所选单词
+            </button>
+          </div>
           <div class="candidate-list" id="candidateList"></div>
+          <p class="candidate-footnote">AI 生成的内容会先显示在预览中，加入词库后仍可手动修改。</p>
         </section>
       </section>
 
@@ -310,11 +338,70 @@
       <input class="text-field" id="editMeaning" type="text" placeholder="补充或修正释义">
       <label class="field-label" for="editContext">原句</label>
       <textarea class="text-area compact" id="editContext" rows="4"></textarea>
+      <label class="field-label" for="editExample">例句</label>
+      <textarea class="text-area compact" id="editExample" rows="3" placeholder="AI 生成或手动补充的英文例句"></textarea>
+      <label class="field-label" for="editExampleZh">例句翻译</label>
+      <textarea class="text-area compact" id="editExampleZh" rows="2" placeholder="例句的中文翻译"></textarea>
       <label class="field-label" for="editSource">来源</label>
       <input class="text-field" id="editSource" type="text">
       <div class="dialog-actions">
         <button class="secondary-button" value="cancel">取消</button>
         <button class="primary-button" value="default" id="saveEditButton">保存修改</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="edit-dialog api-dialog" id="apiDialog">
+    <form id="apiSettingsForm">
+      <div class="dialog-heading">
+        <div>
+          <p class="eyebrow">AI CONNECTION</p>
+          <h2>连接 AI 接口</h2>
+        </div>
+        <button class="icon-button" type="button" id="closeApiDialogButton" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18"></path>
+          </svg>
+        </button>
+      </div>
+
+      <p class="api-intro">
+        默认使用 DeepSeek，也支持 OpenAI 兼容接口。配置后，可以为单词生成准确中文释义、例句和例句翻译。
+      </p>
+
+      <label class="field-label" for="apiPreset">接口预设</label>
+      <select class="text-field" id="apiPreset">
+        <option value="deepseek">DeepSeek（推荐）</option>
+        <option value="openai">OpenAI</option>
+        <option value="moonshot">Moonshot</option>
+        <option value="custom">自定义兼容接口</option>
+      </select>
+
+      <label class="field-label" for="apiBaseUrl">API 地址</label>
+      <input class="text-field" id="apiBaseUrl" type="url" placeholder="https://api.deepseek.com" autocomplete="url">
+      <p class="field-hint">可填写 <code>https://api.deepseek.com</code> 或带 <code>/v1</code> 的地址；应用会自动补上 <code>/chat/completions</code>。</p>
+
+      <label class="field-label" for="apiModel">模型名称</label>
+      <input class="text-field" id="apiModel" type="text" placeholder="deepseek-chat">
+
+      <label class="field-label" for="apiKey">API 密钥 <span>代理接口可留空</span></label>
+      <input class="text-field" id="apiKey" type="password" placeholder="sk-..." autocomplete="off">
+
+      <label class="api-save-key">
+        <input id="apiSaveKey" type="checkbox" checked>
+        <span>在此设备保存密钥</span>
+      </label>
+
+      <div class="api-security-note">
+        <strong>密钥只保存在当前浏览器</strong>
+        <p>网页会直接从 iPad 请求你配置的接口，不经过遮词服务器。请使用设置了额度限制的密钥，不要在共享设备上保存。</p>
+      </div>
+
+      <p class="api-test-status" id="apiTestStatus" role="status"></p>
+
+      <div class="dialog-actions api-dialog-actions">
+        <button class="secondary-button" type="button" id="testApiButton">测试连接</button>
+        <button class="primary-button" type="submit" id="saveApiButton">保存设置</button>
       </div>
     </form>
   </dialog>
