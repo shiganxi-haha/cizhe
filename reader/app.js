@@ -1383,6 +1383,12 @@
     elements.documentView.classList.toggle("is-split-mode", mode === "split");
     elements.documentBlocks.hidden = mode === "split";
     const usePdfPairs = mode === "split" && state.document.format === "pdf";
+    const wasPdfSplit = document.documentElement.classList.contains("is-pdf-split");
+    document.documentElement.classList.toggle("is-pdf-split", usePdfPairs);
+    if (usePdfPairs && !wasPdfSplit) {
+      setLeftPanelVisible(false);
+      setRightPanelVisible(false);
+    }
     elements.splitReader.hidden = mode !== "split" || usePdfPairs;
     elements.pdfPairedView.hidden = !usePdfPairs;
     elements.translationModeControl.querySelectorAll("button").forEach((button) => {
@@ -3376,6 +3382,7 @@
     state.qaMessages = [];
     state.qaSelection = null;
     elements.documentTitle.textContent = "轻读模式";
+    document.documentElement.classList.remove("is-pdf-split");
     elements.reparsePdfButton.hidden = true;
     elements.reparsePdfButton.disabled = false;
     elements.reparsePdfButton.textContent = "重新解析 PDF";
@@ -4470,6 +4477,7 @@
     state.translationRunning = false;
     state.qaStreaming = false;
     state.summaryRunning = false;
+    document.documentElement.classList.remove("is-pdf-split");
     elements.readerLayout.hidden = true;
     elements.libraryView.hidden = false;
     elements.documentTitle.textContent = "阅读文档库";
