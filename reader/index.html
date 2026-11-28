@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=4">
+  <link rel="stylesheet" href="./styles.css?v=5">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -89,8 +89,21 @@
             </svg>
           </button>
         </div>
-        <h2>文章目录</h2>
-        <nav class="outline-list" id="outlineList"></nav>
+        <div class="sidebar-tabs" id="sidebarTabs">
+          <button class="is-selected" data-sidebar-tab="outline">目录</button>
+          <button data-sidebar-tab="annotations">批注 <span id="annotationTabCount">0</span></button>
+        </div>
+        <section class="sidebar-pane" id="outlineTabPane">
+          <h2>文章目录</h2>
+          <nav class="outline-list" id="outlineList"></nav>
+        </section>
+        <section class="sidebar-pane" id="annotationsTabPane" hidden>
+          <div class="annotation-pane-heading">
+            <h2>我的批注</h2>
+            <span id="annotationCount">0</span>
+          </div>
+          <div class="annotation-list" id="annotationList"></div>
+        </section>
       </aside>
 
       <section class="reader-main" id="readerMain">
@@ -305,6 +318,20 @@
       </svg>
       问 AI
     </button>
+    <button id="highlightSelectionButton" class="selection-highlight-button">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m4 15 10-10 5 5-10 10H4v-5Z"></path>
+        <path d="m13 7 3 3"></path>
+      </svg>
+      高亮
+    </button>
+    <button id="noteSelectionButton" class="selection-note-button">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5 4h14v16H5z"></path>
+        <path d="M8 8h8M8 12h6"></path>
+      </svg>
+      批注
+    </button>
   </div>
 
   <dialog class="app-dialog" id="apiDialog">
@@ -405,8 +432,44 @@
     </form>
   </dialog>
 
+  <dialog class="app-dialog compact-dialog" id="annotationDialog">
+    <form id="annotationForm">
+      <div class="dialog-heading">
+        <div>
+          <p class="eyebrow">ANNOTATION</p>
+          <h2 id="annotationDialogTitle">添加批注</h2>
+        </div>
+        <button class="icon-button" type="button" data-close-dialog="annotationDialog" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18"></path>
+          </svg>
+        </button>
+      </div>
+
+      <blockquote class="annotation-quote" id="annotationQuote"></blockquote>
+
+      <label class="field-label">颜色</label>
+      <div class="annotation-colors" id="annotationColors">
+        <button type="button" class="is-selected" data-annotation-color="yellow" aria-label="黄色"></button>
+        <button type="button" data-annotation-color="green" aria-label="绿色"></button>
+        <button type="button" data-annotation-color="blue" aria-label="蓝色"></button>
+        <button type="button" data-annotation-color="pink" aria-label="粉色"></button>
+      </div>
+
+      <label class="field-label" for="annotationNote">备注 <span>可选</span></label>
+      <textarea class="result-area" id="annotationNote" rows="4" placeholder="写下你的想法或提醒……"></textarea>
+
+      <div class="dialog-actions annotation-dialog-actions">
+        <button class="text-button danger-button" type="button" id="deleteAnnotationButton" hidden>删除标注</button>
+        <span></span>
+        <button class="secondary-button" type="button" data-close-dialog="annotationDialog">取消</button>
+        <button class="primary-button" type="submit">保存</button>
+      </div>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=4"></script>
+  <script src="./app.js?v=5"></script>
 </body>
 </html>

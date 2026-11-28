@@ -7,10 +7,11 @@
   const LOOKUP_CACHE_KEY = "cizhe.reader.lookups.v1";
   const LAST_DOCUMENT_KEY = "cizhe.reader.last-document.v1";
   const DB_NAME = "cizhe-reader";
-  const DB_VERSION = 3;
+  const DB_VERSION = 4;
   const DOCUMENT_STORE = "documents";
   const TRANSLATION_STORE = "translations";
   const QA_MESSAGES_STORE = "qaMessages";
+  const ANNOTATION_STORE = "annotations";
   const MAX_TEXT_BYTES = 1.5 * 1024 * 1024;
   const MAX_PDF_BYTES = 40 * 1024 * 1024;
   const MAX_DOCX_BYTES = 20 * 1024 * 1024;
@@ -32,6 +33,7 @@
     blocks: [],
     outline: [],
     translations: new Map(),
+    annotations: new Map(),
     qaMessages: [],
     qaSelection: null,
     selected: null,
@@ -44,7 +46,10 @@
     translationRunning: false,
     translationAbort: null,
     qaStreaming: false,
-    qaAbort: null
+    qaAbort: null,
+    pendingAnnotationSelection: null,
+    editingAnnotation: null,
+    annotationColor: "yellow"
   };
 
   let pdfjsPromise = null;
@@ -65,6 +70,12 @@
     translationStatus: document.querySelector("#translationStatus"),
     readingProgressBar: document.querySelector("#readingProgressBar"),
     outlinePanel: document.querySelector("#outlinePanel"),
+    sidebarTabs: document.querySelector("#sidebarTabs"),
+    outlineTabPane: document.querySelector("#outlineTabPane"),
+    annotationsTabPane: document.querySelector("#annotationsTabPane"),
+    annotationTabCount: document.querySelector("#annotationTabCount"),
+    annotationCount: document.querySelector("#annotationCount"),
+    annotationList: document.querySelector("#annotationList"),
     outlineList: document.querySelector("#outlineList"),
     outlineButton: document.querySelector("#outlineButton"),
     qaButton: document.querySelector("#qaButton"),
@@ -131,6 +142,15 @@
     selectionToolbar: document.querySelector("#selectionToolbar"),
     lookupSelectionButton: document.querySelector("#lookupSelectionButton"),
     askSelectionButton: document.querySelector("#askSelectionButton"),
+    highlightSelectionButton: document.querySelector("#highlightSelectionButton"),
+    noteSelectionButton: document.querySelector("#noteSelectionButton"),
+    annotationDialog: document.querySelector("#annotationDialog"),
+    annotationForm: document.querySelector("#annotationForm"),
+    annotationDialogTitle: document.querySelector("#annotationDialogTitle"),
+    annotationQuote: document.querySelector("#annotationQuote"),
+    annotationColors: document.querySelector("#annotationColors"),
+    annotationNote: document.querySelector("#annotationNote"),
+    deleteAnnotationButton: document.querySelector("#deleteAnnotationButton"),
     apiDialog: document.querySelector("#apiDialog"),
     apiForm: document.querySelector("#apiForm"),
     apiPreset: document.querySelector("#apiPreset"),
@@ -266,6 +286,12 @@
           messages.createIndex("docId", "docId");
           messages.createIndex("createdAt", "createdAt");
         }
+        if (!db.objectStoreNames.contains(ANNOTATION_STORE)) {
+          const annotations = db.createObjectStore(ANNOTATION_STORE, { keyPath: "id" });
+          annotations.createIndex("docId", "docId");
+          annotations.createIndex("blockId", "blockId");
+          annotations.createIndex("createdAt", "createdAt");
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -366,6 +392,38 @@
         cursor.continue();
       };
       request.onerror = () => reject(request.error);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  async function getAnnotations(docId) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(ANNOTATION_STORE, "readonly")
+        .objectStore(ANNOTATION_STORE)
+        .index("docId")
+        .getAll(docId);
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function saveAnnotation(annotation) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(ANNOTATION_STORE, "readwrite");
+      transaction.objectStore(ANNOTATION_STORE).put(annotation);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  async function deleteAnnotationRecord(id) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(ANNOTATION_STORE, "readwrite");
+      transaction.objectStore(ANNOTATION_STORE).delete(id);
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error);
     });
@@ -537,6 +595,255 @@
         ${escapeHtml(item.title)}
       </button>
     `).join("");
+  }
+
+  function switchSidebarTab(tab) {
+    const target = tab === "annotations" ? "annotations" : "outline";
+    elements.sidebarTabs.querySelectorAll("[data-sidebar-tab]").forEach((button) => {
+      button.classList.toggle("is-selected", button.dataset.sidebarTab === target);
+    });
+    elements.outlineTabPane.hidden = target !== "outline";
+    elements.annotationsTabPane.hidden = target !== "annotations";
+  }
+
+  function renderAnnotations() {
+    const annotations = [...state.annotations.values()]
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const count = annotations.length;
+    elements.annotationTabCount.textContent = String(count);
+    elements.annotationCount.textContent = String(count);
+    if (!count) {
+      elements.annotationList.innerHTML = `<p class="annotation-empty">选中正文中的文字后，可以添加高亮或批注。批注会保存在当前设备。</p>`;
+      return;
+    }
+    elements.annotationList.innerHTML = annotations.map((annotation) => `
+      <article class="annotation-item" data-annotation-id="${escapeHtml(annotation.id)}" data-color="${escapeHtml(annotation.color)}">
+        <p class="annotation-item-quote">${escapeHtml(annotation.quote)}</p>
+        ${annotation.note ? `<p class="annotation-item-note">${escapeHtml(annotation.note)}</p>` : ""}
+        <div class="annotation-item-meta">
+          <span>${new Intl.DateTimeFormat("zh-CN", { month: "short", day: "numeric" }).format(new Date(annotation.createdAt))}</span>
+          <button class="annotation-delete-mini" type="button" data-delete-annotation="${escapeHtml(annotation.id)}">删除</button>
+        </div>
+      </article>
+    `).join("");
+  }
+
+  function getAnnotationBlockElement(annotation) {
+    return elements.documentBlocks.querySelector(
+      `[data-block-id="${CSS.escape(annotation.blockId)}"]`
+    );
+  }
+
+  function applyAnnotationHighlight(annotation) {
+    const block = getAnnotationBlockElement(annotation);
+    if (!block) return;
+    const start = Math.max(0, annotation.range.start);
+    const end = Math.max(start, annotation.range.end);
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const targets = [];
+    let position = 0;
+    let node;
+    while ((node = walker.nextNode())) {
+      const length = node.nodeValue.length;
+      const nodeStart = position;
+      const nodeEnd = position + length;
+      if (end > nodeStart && start < nodeEnd) {
+        targets.push({
+          node,
+          localStart: Math.max(0, start - nodeStart),
+          localEnd: Math.min(length, end - nodeStart)
+        });
+      }
+      position = nodeEnd;
+    }
+
+    for (const target of targets) {
+      let targetNode = target.node;
+      let localStart = target.localStart;
+      let localEnd = target.localEnd;
+      if (localStart > 0) {
+        targetNode = targetNode.splitText(localStart);
+        localEnd -= localStart;
+      }
+      if (localEnd < targetNode.nodeValue.length) {
+        targetNode.splitText(localEnd);
+      }
+      const mark = document.createElement("mark");
+      mark.className = `annotation-highlight color-${annotation.color}`;
+      mark.dataset.annotationId = annotation.id;
+      targetNode.parentNode.insertBefore(mark, targetNode);
+      mark.appendChild(targetNode);
+    }
+  }
+
+  function updateAnnotationMark(annotation) {
+    elements.documentBlocks.querySelectorAll(
+      `[data-annotation-id="${CSS.escape(annotation.id)}"]`
+    ).forEach((mark) => {
+      mark.className = `annotation-highlight color-${annotation.color}`;
+    });
+  }
+
+  function removeAnnotationMarks(annotationId) {
+    elements.documentBlocks.querySelectorAll(
+      `[data-annotation-id="${CSS.escape(annotationId)}"]`
+    ).forEach((mark) => {
+      mark.replaceWith(...mark.childNodes);
+    });
+  }
+
+  async function loadAnnotations() {
+    state.annotations = new Map();
+    if (!state.document) {
+      renderAnnotations();
+      return;
+    }
+    try {
+      const annotations = await getAnnotations(state.document.id);
+      for (const annotation of annotations) {
+        state.annotations.set(annotation.id, annotation);
+      }
+      for (const annotation of annotations) {
+        applyAnnotationHighlight(annotation);
+      }
+    } catch {
+      state.annotations = new Map();
+    }
+    renderAnnotations();
+  }
+
+  function annotationsOverlap(selection) {
+    return [...state.annotations.values()].some(
+      (annotation) =>
+        annotation.blockId === selection.blockId &&
+        selection.range.start < annotation.range.end &&
+        selection.range.end > annotation.range.start
+    );
+  }
+
+  function setAnnotationDialogColor(color) {
+    state.annotationColor = color;
+    elements.annotationColors.querySelectorAll("[data-annotation-color]").forEach((button) => {
+      button.classList.toggle("is-selected", button.dataset.annotationColor === color);
+    });
+  }
+
+  function openAnnotationDialog(annotation = null) {
+    state.editingAnnotation = annotation;
+    if (annotation) {
+      elements.annotationDialogTitle.textContent = "编辑批注";
+      elements.annotationQuote.textContent = annotation.quote;
+      elements.annotationNote.value = annotation.note || "";
+      elements.deleteAnnotationButton.hidden = false;
+      setAnnotationDialogColor(annotation.color);
+    } else {
+      const selection = state.pendingAnnotationSelection;
+      if (!selection) {
+        showToast("先在正文中选中一段文字");
+        return;
+      }
+      elements.annotationDialogTitle.textContent = "添加批注";
+      elements.annotationQuote.textContent = selection.text;
+      elements.annotationNote.value = "";
+      elements.deleteAnnotationButton.hidden = true;
+      setAnnotationDialogColor(state.annotationColor || "yellow");
+    }
+    elements.annotationDialog.showModal();
+  }
+
+  async function saveAnnotationFromDialog() {
+    if (state.editingAnnotation) {
+      const annotation = state.editingAnnotation;
+      annotation.note = elements.annotationNote.value.trim();
+      annotation.color = state.annotationColor;
+      await saveAnnotation(annotation);
+      updateAnnotationMark(annotation);
+      renderAnnotations();
+      elements.annotationDialog.close();
+      showToast("批注已更新");
+      return;
+    }
+
+    const selection = state.pendingAnnotationSelection;
+    if (!selection) return;
+    if (annotationsOverlap(selection)) {
+      showToast("这段文字已有标注，请先编辑或删除原标注");
+      return;
+    }
+    const annotation = {
+      id: makeId(),
+      docId: state.document.id,
+      blockId: selection.blockId,
+      range: { start: selection.start, end: selection.end },
+      color: state.annotationColor,
+      note: elements.annotationNote.value.trim(),
+      quote: selection.text,
+      createdAt: Date.now()
+    };
+    state.annotations.set(annotation.id, annotation);
+    await saveAnnotation(annotation);
+    applyAnnotationHighlight(annotation);
+    renderAnnotations();
+    elements.annotationDialog.close();
+    state.pendingAnnotationSelection = null;
+    showToast(annotation.note ? "批注已保存" : "高亮已保存");
+  }
+
+  async function quickHighlightSelection() {
+    const selection = state.pendingAnnotationSelection;
+    if (!selection) {
+      showToast("先在正文中选中一段文字");
+      return;
+    }
+    if (annotationsOverlap(selection)) {
+      showToast("这段文字已有标注");
+      return;
+    }
+    const annotation = {
+      id: makeId(),
+      docId: state.document.id,
+      blockId: selection.blockId,
+      range: { start: selection.start, end: selection.end },
+      color: "yellow",
+      note: "",
+      quote: selection.text,
+      createdAt: Date.now()
+    };
+    state.annotations.set(annotation.id, annotation);
+    await saveAnnotation(annotation);
+    applyAnnotationHighlight(annotation);
+    renderAnnotations();
+    elements.selectionToolbar.hidden = true;
+    window.getSelection()?.removeAllRanges();
+    state.pendingAnnotationSelection = null;
+    showToast("已添加高亮");
+  }
+
+  async function deleteAnnotationById(id) {
+    if (!window.confirm("删除这个标注？")) return;
+    await deleteAnnotationRecord(id).catch(() => {});
+    state.annotations.delete(id);
+    removeAnnotationMarks(id);
+    renderAnnotations();
+    elements.annotationDialog.close();
+    showToast("标注已删除");
+  }
+
+  function jumpToAnnotation(annotation) {
+    if (state.settings.translationMode === "translated") setTranslationMode("paired");
+    const marks = [...elements.documentBlocks.querySelectorAll(
+      `[data-annotation-id="${CSS.escape(annotation.id)}"]`
+    )];
+    const target = marks[0] || getAnnotationBlockElement(annotation);
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    marks.forEach((mark) => mark.classList.add("is-focused"));
+    window.setTimeout(() => {
+      marks.forEach((mark) => mark.classList.remove("is-focused"));
+    }, 1600);
+    if (window.matchMedia("(max-width: 1199px)").matches) {
+      elements.outlinePanel.classList.remove("is-open");
+    }
   }
 
   function countWords(text) {
@@ -1154,6 +1461,8 @@
     state.document = record;
     state.blocks = parseBlocks(record.text, record.id);
     state.translations = new Map();
+    state.annotations = new Map();
+    state.pendingAnnotationSelection = null;
     state.selected = null;
     state.result = null;
     elements.documentTitle.textContent = record.title;
@@ -1175,9 +1484,11 @@
     renderQaSelection();
     renderQaMessages();
     syncQaControls();
+    renderAnnotations();
     switchReaderPanel("lookup");
     loadCachedTranslations().catch(() => {});
     loadQaHistory().catch(() => {});
+    loadAnnotations().catch(() => {});
     window.scrollTo({ top: 0 });
     requestAnimationFrame(() => {
       restoreProgress(record.progress || 0);
@@ -1195,6 +1506,8 @@
     state.blocks = [];
     state.outline = [];
     state.translations = new Map();
+    state.annotations = new Map();
+    state.pendingAnnotationSelection = null;
     state.qaMessages = [];
     state.qaSelection = null;
     elements.documentTitle.textContent = "轻读模式";
@@ -1208,6 +1521,7 @@
     renderQaSelection();
     renderQaMessages();
     syncQaControls();
+    renderAnnotations();
     syncTranslationControls();
     window.scrollTo({ top: 0 });
   }
@@ -1939,6 +2253,21 @@
         context: block?.textContent?.trim() || text,
         blockId: block?.dataset.blockId || ""
       };
+      if (block) {
+        const prefixRange = document.createRange();
+        prefixRange.selectNodeContents(block);
+        prefixRange.setEnd(range.startContainer, range.startOffset);
+        const start = prefixRange.toString().length;
+        state.pendingAnnotationSelection = {
+          blockId: block.dataset.blockId,
+          text,
+          start,
+          end: start + range.toString().length,
+          context: block.textContent.trim()
+        };
+      } else {
+        state.pendingAnnotationSelection = null;
+      }
       elements.lookupSelectionButton.hidden = text.length > 120;
       elements.askSelectionButton.hidden = false;
       elements.selectionToolbar.hidden = false;
@@ -1980,6 +2309,12 @@
     elements.documentBlocks.addEventListener("click", (event) => {
       const selectedText = window.getSelection()?.toString().trim();
       if (selectedText) return;
+      const annotationMark = event.target.closest("[data-annotation-id]");
+      if (annotationMark) {
+        const annotation = state.annotations.get(annotationMark.dataset.annotationId);
+        if (annotation) openAnnotationDialog(annotation);
+        return;
+      }
       const word = event.target.closest("[data-term]");
       if (!word) return;
       const block = word.closest("[data-block-id]");
@@ -2009,6 +2344,14 @@
       elements.selectionToolbar.hidden = true;
       window.getSelection()?.removeAllRanges();
       switchReaderPanel("qa", true);
+    });
+    elements.highlightSelectionButton.addEventListener("click", quickHighlightSelection);
+    elements.noteSelectionButton.addEventListener("click", () => {
+      if (!state.pendingAnnotationSelection) {
+        showToast("先在正文中选中一段文字");
+        return;
+      }
+      openAnnotationDialog();
     });
 
     elements.generateWordButton.addEventListener("click", generateLookup);
@@ -2058,6 +2401,34 @@
     elements.qaMessages.addEventListener("click", (event) => {
       const citation = event.target.closest("[data-citation-block]");
       if (citation) jumpToCitation(citation.dataset.citationBlock);
+    });
+
+    elements.sidebarTabs.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-sidebar-tab]");
+      if (button) switchSidebarTab(button.dataset.sidebarTab);
+    });
+    elements.annotationList.addEventListener("click", (event) => {
+      const deleteButton = event.target.closest("[data-delete-annotation]");
+      if (deleteButton) {
+        event.stopPropagation();
+        deleteAnnotationById(deleteButton.dataset.deleteAnnotation);
+        return;
+      }
+      const item = event.target.closest("[data-annotation-id]");
+      if (!item) return;
+      const annotation = state.annotations.get(item.dataset.annotationId);
+      if (annotation) jumpToAnnotation(annotation);
+    });
+    elements.annotationForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveAnnotationFromDialog().catch((error) => showToast(error.message || "无法保存批注"));
+    });
+    elements.annotationColors.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-annotation-color]");
+      if (button) setAnnotationDialogColor(button.dataset.annotationColor);
+    });
+    elements.deleteAnnotationButton.addEventListener("click", () => {
+      if (state.editingAnnotation) deleteAnnotationById(state.editingAnnotation.id);
     });
 
     [elements.openApiFromEmptyButton, elements.configureApiButton].forEach((button) => {

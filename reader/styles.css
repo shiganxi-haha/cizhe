@@ -344,6 +344,165 @@ html[data-theme="dark"] .moon-icon {
   font-weight: 500;
 }
 
+.sidebar-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  margin-bottom: 22px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-soft);
+}
+
+.sidebar-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 33px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.sidebar-tabs button.is-selected {
+  background: var(--surface);
+  box-shadow: 0 2px 7px rgba(55, 47, 36, 0.08);
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.sidebar-tabs span {
+  color: var(--coral-deep);
+  font-size: 8px;
+}
+
+.sidebar-pane h2 {
+  margin-top: 0;
+}
+
+.annotation-pane-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.annotation-pane-heading > span {
+  color: var(--faint);
+  font-family: var(--serif);
+  font-size: 18px;
+}
+
+.annotation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.annotation-item {
+  position: relative;
+  padding: 11px 11px 10px 15px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-soft);
+  cursor: pointer;
+}
+
+.annotation-item::before {
+  position: absolute;
+  top: 11px;
+  bottom: 11px;
+  left: 6px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--annotation-color);
+  content: "";
+}
+
+.annotation-item[data-color="yellow"],
+.annotation-highlight.color-yellow {
+  --annotation-color: #e8c95d;
+}
+
+.annotation-item[data-color="green"],
+.annotation-highlight.color-green {
+  --annotation-color: #81b996;
+}
+
+.annotation-item[data-color="blue"],
+.annotation-highlight.color-blue {
+  --annotation-color: #86b6d7;
+}
+
+.annotation-item[data-color="pink"],
+.annotation-highlight.color-pink {
+  --annotation-color: #e5a0b5;
+}
+
+.annotation-item:hover {
+  border-color: var(--line-strong);
+}
+
+.annotation-item-quote {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 10px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.annotation-item-note {
+  display: -webkit-box;
+  margin: 6px 0 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.annotation-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 7px;
+  color: var(--faint);
+  font-size: 8px;
+}
+
+.annotation-delete-mini {
+  min-height: 24px;
+  padding: 0 5px;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: 8px;
+  cursor: pointer;
+}
+
+.annotation-delete-mini:hover {
+  color: var(--coral-deep);
+}
+
+.annotation-empty {
+  margin: 0;
+  padding: 20px 4px;
+  color: var(--faint);
+  font-size: 10px;
+  line-height: 1.65;
+}
+
 .panel-close {
   display: none;
   place-items: center;
@@ -912,6 +1071,19 @@ html[data-theme="dark"] .moon-icon {
   color: var(--ink);
 }
 
+.annotation-highlight {
+  padding: 0.03em 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--annotation-color) 45%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.annotation-highlight.is-focused {
+  outline: 2px solid var(--annotation-color);
+  outline-offset: 2px;
+}
+
 .block-flash {
   animation: block-flash 900ms ease;
 }
@@ -1213,6 +1385,18 @@ html[data-theme="dark"] .moon-icon {
   color: var(--green);
 }
 
+.selection-toolbar .selection-highlight-button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.selection-toolbar .selection-note-button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
 .selection-toolbar svg {
   width: 14px;
   height: 14px;
@@ -1504,6 +1688,67 @@ html[data-theme="dark"] .moon-icon {
   font-size: 11px;
   line-height: 1.65;
 }
+
+.annotation-quote {
+  max-height: 130px;
+  margin: 0 0 17px;
+  padding: 11px 13px;
+  overflow: auto;
+  border-left: 3px solid var(--coral);
+  border-radius: 0 10px 10px 0;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-family: var(--serif);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.annotation-colors {
+  display: flex;
+  gap: 10px;
+  margin: 4px 0 15px;
+}
+
+.annotation-colors button {
+  width: 30px;
+  height: 30px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(55, 50, 42, 0.08);
+  cursor: pointer;
+}
+
+.annotation-colors button[data-annotation-color="yellow"] {
+  background: #e8c95d;
+}
+
+.annotation-colors button[data-annotation-color="green"] {
+  background: #81b996;
+}
+
+.annotation-colors button[data-annotation-color="blue"] {
+  background: #86b6d7;
+}
+
+.annotation-colors button[data-annotation-color="pink"] {
+  background: #e5a0b5;
+}
+
+.annotation-colors button.is-selected {
+  border-color: var(--ink);
+  transform: scale(1.06);
+}
+
+.annotation-dialog-actions {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+}
+
+.danger-button {
+  color: var(--coral-deep);
+}
+
 
 select.text-field {
   appearance: none;
@@ -1865,6 +2110,9 @@ select.text-field {
   }
 
   .selection-toolbar {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: min(370px, calc(100% - 20px));
     bottom: calc(16px + env(safe-area-inset-bottom)) !important;
     top: auto !important;
     left: 50% !important;
