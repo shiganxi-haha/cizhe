@@ -1,0 +1,1124 @@
+(() => {
+  "use strict";
+
+  const API_CONFIG_KEY = "cizhe.deepseek.v1";
+  const WORDS_KEY = "cizhe.words.v1";
+  const READER_SETTINGS_KEY = "cizhe.reader.settings.v1";
+  const LOOKUP_CACHE_KEY = "cizhe.reader.lookups.v1";
+  const LAST_DOCUMENT_KEY = "cizhe.reader.last-document.v1";
+  const DB_NAME = "cizhe-reader";
+  const DOCUMENT_STORE = "documents";
+  const MAX_TEXT_BYTES = 1.5 * 1024 * 1024;
+
+  const API_PRESETS = {
+    deepseek: { baseUrl: "https://api.deepseek.com", model: "deepseek-chat" },
+    openai: { baseUrl: "https://api.openai.com/v1", model: "gpt-4.1-mini" },
+    custom: { baseUrl: "", model: "" }
+  };
+
+  const state = {
+    api: loadApiConfig(),
+    settings: loadReaderSettings(),
+    lookups: loadLookupCache(),
+    document: null,
+    blocks: [],
+    outline: [],
+    selected: null,
+    result: null,
+    lookupBusy: false,
+    dbPromise: null,
+    saveTimer: 0,
+    toastTimer: 0,
+    progressFrame: 0
+  };
+
+  const elements = {
+    documentTitle: document.querySelector("#documentTitle"),
+    welcomeView: document.querySelector("#welcomeView"),
+    documentView: document.querySelector("#documentView"),
+    articleTitle: document.querySelector("#articleTitle"),
+    articleFormat: document.querySelector("#articleFormat"),
+    articleWordCount: document.querySelector("#articleWordCount"),
+    articleSavedAt: document.querySelector("#articleSavedAt"),
+    documentBlocks: document.querySelector("#documentBlocks"),
+    readingProgressBar: document.querySelector("#readingProgressBar"),
+    outlinePanel: document.querySelector("#outlinePanel"),
+    outlineList: document.querySelector("#outlineList"),
+    outlineButton: document.querySelector("#outlineButton"),
+    closeOutlineButton: document.querySelector("#closeOutlineButton"),
+    fileInput: document.querySelector("#fileInput"),
+    dropZone: document.querySelector("#dropZone"),
+    chooseFileButton: document.querySelector("#chooseFileButton"),
+    documentTitleInput: document.querySelector("#documentTitleInput"),
+    pasteInput: document.querySelector("#pasteInput"),
+    openPasteButton: document.querySelector("#openPasteButton"),
+    documentsButton: document.querySelector("#documentsButton"),
+    documentsDialog: document.querySelector("#documentsDialog"),
+    documentLibrary: document.querySelector("#documentLibrary"),
+    newDocumentButton: document.querySelector("#newDocumentButton"),
+    endImportButton: document.querySelector("#endImportButton"),
+    readingSettingsButton: document.querySelector("#readingSettingsButton"),
+    readingSettingsDialog: document.querySelector("#readingSettingsDialog"),
+    fontSizeRange: document.querySelector("#fontSizeRange"),
+    fontSizeValue: document.querySelector("#fontSizeValue"),
+    lineHeightRange: document.querySelector("#lineHeightRange"),
+    lineHeightValue: document.querySelector("#lineHeightValue"),
+    contentWidthRange: document.querySelector("#contentWidthRange"),
+    contentWidthValue: document.querySelector("#contentWidthValue"),
+    resetReadingSettingsButton: document.querySelector("#resetReadingSettingsButton"),
+    themeButton: document.querySelector("#themeButton"),
+    lookupPanel: document.querySelector("#lookupPanel"),
+    lookupSheetHandle: document.querySelector("#lookupSheetHandle"),
+    lookupEmpty: document.querySelector("#lookupEmpty"),
+    lookupContent: document.querySelector("#lookupContent"),
+    lookupTerm: document.querySelector("#lookupTerm"),
+    lookupContext: document.querySelector("#lookupContext"),
+    closeLookupButton: document.querySelector("#closeLookupButton"),
+    openApiFromEmptyButton: document.querySelector("#openApiFromEmptyButton"),
+    configureApiButton: document.querySelector("#configureApiButton"),
+    apiStateCard: document.querySelector("#apiStateCard"),
+    apiStateTitle: document.querySelector("#apiStateTitle"),
+    apiStateText: document.querySelector("#apiStateText"),
+    generateWordButton: document.querySelector("#generateWordButton"),
+    wordResult: document.querySelector("#wordResult"),
+    resultMeaning: document.querySelector("#resultMeaning"),
+    resultExample: document.querySelector("#resultExample"),
+    resultExampleZh: document.querySelector("#resultExampleZh"),
+    regenerateButton: document.querySelector("#regenerateButton"),
+    addWordButton: document.querySelector("#addWordButton"),
+    selectionToolbar: document.querySelector("#selectionToolbar"),
+    lookupSelectionButton: document.querySelector("#lookupSelectionButton"),
+    apiDialog: document.querySelector("#apiDialog"),
+    apiForm: document.querySelector("#apiForm"),
+    apiPreset: document.querySelector("#apiPreset"),
+    apiBaseUrl: document.querySelector("#apiBaseUrl"),
+    apiModel: document.querySelector("#apiModel"),
+    apiKey: document.querySelector("#apiKey"),
+    apiSaveKey: document.querySelector("#apiSaveKey"),
+    apiTestStatus: document.querySelector("#apiTestStatus"),
+    testApiButton: document.querySelector("#testApiButton"),
+    toast: document.querySelector("#toast")
+  };
+
+  function makeId() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#039;");
+  }
+
+  function escapeRegex(value) {
+    return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  function loadJson(key, fallback) {
+    try {
+      return JSON.parse(localStorage.getItem(key) || "") ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function loadApiConfig() {
+    return {
+      preset: "deepseek",
+      baseUrl: API_PRESETS.deepseek.baseUrl,
+      model: API_PRESETS.deepseek.model,
+      apiKey: "",
+      saveKey: true,
+      ...loadJson(API_CONFIG_KEY, {})
+    };
+  }
+
+  function loadReaderSettings() {
+    return {
+      fontSize: 19,
+      lineHeight: 1.85,
+      contentWidth: 720,
+      theme: "light",
+      ...loadJson(READER_SETTINGS_KEY, {})
+    };
+  }
+
+  function loadLookupCache() {
+    const cache = loadJson(LOOKUP_CACHE_KEY, {});
+    return cache && typeof cache === "object" && !Array.isArray(cache) ? cache : {};
+  }
+
+  function saveApiConfig() {
+    localStorage.setItem(API_CONFIG_KEY, JSON.stringify({
+      preset: state.api.preset,
+      baseUrl: state.api.baseUrl,
+      model: state.api.model,
+      apiKey: state.api.saveKey ? state.api.apiKey : "",
+      saveKey: Boolean(state.api.saveKey)
+    }));
+  }
+
+  function saveReaderSettings() {
+    localStorage.setItem(READER_SETTINGS_KEY, JSON.stringify(state.settings));
+  }
+
+  function saveLookupCache() {
+    const entries = Object.entries(state.lookups)
+      .sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0))
+      .slice(0, 300);
+    state.lookups = Object.fromEntries(entries);
+    localStorage.setItem(LOOKUP_CACHE_KEY, JSON.stringify(state.lookups));
+  }
+
+  function isApiConfigured() {
+    const hasConnection = Boolean(state.api.baseUrl?.trim() && state.api.model?.trim());
+    return hasConnection && (state.api.preset === "custom" || Boolean(state.api.apiKey?.trim()));
+  }
+
+  function applyReaderSettings() {
+    const root = document.documentElement;
+    root.dataset.theme = state.settings.theme;
+    root.style.setProperty("--reader-font-size", `${state.settings.fontSize}px`);
+    root.style.setProperty("--reader-line-height", state.settings.lineHeight);
+    root.style.setProperty("--reader-width", `${state.settings.contentWidth}px`);
+    elements.fontSizeRange.value = state.settings.fontSize;
+    elements.lineHeightRange.value = state.settings.lineHeight;
+    elements.contentWidthRange.value = state.settings.contentWidth;
+    elements.fontSizeValue.textContent = `${state.settings.fontSize}px`;
+    elements.lineHeightValue.textContent = Number(state.settings.lineHeight).toFixed(2);
+    elements.contentWidthValue.textContent = `${state.settings.contentWidth}px`;
+  }
+
+  function showToast(message, duration = 3200) {
+    clearTimeout(state.toastTimer);
+    elements.toast.textContent = message;
+    elements.toast.classList.add("is-visible");
+    state.toastTimer = window.setTimeout(() => {
+      elements.toast.classList.remove("is-visible");
+    }, duration);
+  }
+
+  function openDatabase() {
+    if (state.dbPromise) return state.dbPromise;
+    state.dbPromise = new Promise((resolve, reject) => {
+      const request = indexedDB.open(DB_NAME, 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(DOCUMENT_STORE)) {
+          const store = db.createObjectStore(DOCUMENT_STORE, { keyPath: "id" });
+          store.createIndex("updatedAt", "updatedAt");
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return state.dbPromise;
+  }
+
+  async function saveDocument(documentRecord) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(DOCUMENT_STORE, "readwrite");
+      transaction.objectStore(DOCUMENT_STORE).put(documentRecord);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  async function getDocument(id) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(DOCUMENT_STORE, "readonly")
+        .objectStore(DOCUMENT_STORE)
+        .get(id);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function listDocuments() {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(DOCUMENT_STORE, "readonly")
+        .objectStore(DOCUMENT_STORE)
+        .getAll();
+      request.onsuccess = () => {
+        resolve((request.result || []).sort((a, b) => b.updatedAt - a.updatedAt));
+      };
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  function detectFormat(fileName, text) {
+    if (/\.(md|markdown)$/i.test(fileName)) return "md";
+    if (/\.txt$/i.test(fileName)) return "txt";
+    return /^(#{1,6}\s|[-*+]\s|\d+\.\s|>\s|```)/m.test(text) ? "md" : "txt";
+  }
+
+  function hashText(text) {
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index += 1) {
+      hash ^= text.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(36);
+  }
+
+  function cleanInlineMarkdown(text) {
+    return text
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/(\*\*|__)(.*?)\1/g, "$2")
+      .replace(/(\*|_)(.*?)\1/g, "$2")
+      .replace(/`([^`]+)`/g, "$1");
+  }
+
+  function parseBlocks(text, docId) {
+    const lines = text.replace(/\r\n?/g, "\n").split("\n");
+    const blocks = [];
+    let paragraph = [];
+    let codeLines = [];
+    let inCode = false;
+
+    const pushParagraph = () => {
+      const content = paragraph.join(" ").replace(/\s+/g, " ").trim();
+      if (content) {
+        blocks.push(makeBlock("paragraph", cleanInlineMarkdown(content)));
+      }
+      paragraph = [];
+    };
+
+    const makeBlock = (type, content, level = 0) => {
+      const index = blocks.length;
+      return {
+        blockId: `${docId}:${index}:${hashText(content.slice(0, 64))}`,
+        index,
+        type,
+        level,
+        text: content
+      };
+    };
+
+    for (const rawLine of lines) {
+      const line = rawLine.trimEnd();
+      if (/^```/.test(line)) {
+        if (inCode) {
+          blocks.push(makeBlock("code", codeLines.join("\n")));
+          codeLines = [];
+          inCode = false;
+        } else {
+          pushParagraph();
+          inCode = true;
+        }
+        continue;
+      }
+
+      if (inCode) {
+        codeLines.push(rawLine);
+        continue;
+      }
+
+      if (!line.trim()) {
+        pushParagraph();
+        continue;
+      }
+
+      const heading = line.match(/^(#{1,6})\s+(.+)$/);
+      if (heading) {
+        pushParagraph();
+        blocks.push(makeBlock("heading", cleanInlineMarkdown(heading[2].trim()), heading[1].length));
+        continue;
+      }
+
+      const list = line.match(/^\s*[-*+]\s+(.+)$/);
+      if (list) {
+        pushParagraph();
+        blocks.push(makeBlock("list", cleanInlineMarkdown(list[1])));
+        continue;
+      }
+
+      const ordered = line.match(/^\s*\d+\.\s+(.+)$/);
+      if (ordered) {
+        pushParagraph();
+        blocks.push(makeBlock("list", cleanInlineMarkdown(ordered[1])));
+        continue;
+      }
+
+      const quote = line.match(/^\s*>\s?(.*)$/);
+      if (quote) {
+        pushParagraph();
+        blocks.push(makeBlock("quote", cleanInlineMarkdown(quote[1])));
+        continue;
+      }
+
+      paragraph.push(line.trim());
+    }
+
+    if (inCode && codeLines.length) {
+      blocks.push(makeBlock("code", codeLines.join("\n")));
+    }
+    pushParagraph();
+    return blocks;
+  }
+
+  function renderWordText(text) {
+    const pattern = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
+    let cursor = 0;
+    let html = "";
+    let match;
+    while ((match = pattern.exec(text)) !== null) {
+      html += escapeHtml(text.slice(cursor, match.index));
+      const term = match[0];
+      html += `<button class="reader-word" type="button" data-term="${escapeHtml(term)}">${escapeHtml(term)}</button>`;
+      cursor = match.index + match[0].length;
+    }
+    html += escapeHtml(text.slice(cursor));
+    return html;
+  }
+
+  function renderDocumentBlocks(blocks) {
+    elements.documentBlocks.innerHTML = blocks.map((block) => {
+      const content = block.type === "code"
+        ? escapeHtml(block.text)
+        : renderWordText(block.text);
+      const headingClass = block.type === "heading" ? `block-heading level-${block.level}` : "";
+      const tag = block.type === "heading" ? `h${block.level}` : "p";
+      return `<${tag} class="reader-block ${block.type === "list" ? "block-list" : ""} ${block.type === "quote" ? "block-quote" : ""} ${block.type === "code" ? "block-code" : ""} ${headingClass}" data-block-id="${escapeHtml(block.blockId)}">${content}</${tag}>`;
+    }).join("");
+  }
+
+  function renderOutline(blocks) {
+    const headings = blocks.filter((block) => block.type === "heading");
+    state.outline = headings.map((block) => ({
+      title: block.text,
+      blockId: block.blockId,
+      level: block.level
+    }));
+    if (!state.outline.length) {
+      elements.outlineList.innerHTML = `<p class="outline-empty">这篇文档没有标题。Markdown 中以 # 开头的行会出现在这里。</p>`;
+      return;
+    }
+    elements.outlineList.innerHTML = state.outline.map((item) => `
+      <button class="outline-item" data-block-id="${escapeHtml(item.blockId)}" data-level="${item.level}">
+        ${escapeHtml(item.title)}
+      </button>
+    `).join("");
+  }
+
+  function countWords(text) {
+    return (text.match(/[A-Za-z]+(?:['’\-][A-Za-z]+)*/g) || []).length;
+  }
+
+  async function openDocumentText({ title, text, format, existingId = null, progress = 0 }) {
+    const bytes = new Blob([text]).size;
+    if (bytes > MAX_TEXT_BYTES) {
+      showToast("第一版单篇文档建议不超过 1.5 MB，请先拆分后再导入");
+      return;
+    }
+    const cleanText = text.trim();
+    if (!cleanText) {
+      showToast("文档内容为空");
+      return;
+    }
+
+    const now = Date.now();
+    const id = existingId || makeId();
+    const record = {
+      id,
+      title: title?.trim() || "未命名文章",
+      text: cleanText,
+      format: format || detectFormat("", cleanText),
+      createdAt: existingId ? undefined : now,
+      updatedAt: now,
+      progress: progress || 0
+    };
+    if (!record.createdAt) {
+      const old = await getDocument(id);
+      record.createdAt = old?.createdAt || now;
+      record.progress = old?.progress || 0;
+    }
+    await saveDocument(record);
+    localStorage.setItem(LAST_DOCUMENT_KEY, id);
+    await showDocument(record);
+  }
+
+  async function showDocument(record) {
+    state.document = record;
+    state.blocks = parseBlocks(record.text, record.id);
+    state.selected = null;
+    state.result = null;
+    elements.documentTitle.textContent = record.title;
+    elements.articleTitle.textContent = record.title;
+    elements.articleFormat.textContent = record.format === "md" ? "MARKDOWN" : "TEXT";
+    elements.articleWordCount.textContent = `${countWords(record.text).toLocaleString("en-US")} words`;
+    elements.articleSavedAt.textContent = new Intl.DateTimeFormat("zh-CN", {
+      month: "short",
+      day: "numeric"
+    }).format(new Date(record.updatedAt));
+    renderDocumentBlocks(state.blocks);
+    renderOutline(state.blocks);
+    elements.welcomeView.hidden = true;
+    elements.documentView.hidden = false;
+    closeLookup();
+    updateApiState();
+    window.scrollTo({ top: 0 });
+    requestAnimationFrame(() => {
+      restoreProgress(record.progress || 0);
+    });
+  }
+
+  function showWelcome() {
+    state.document = null;
+    state.blocks = [];
+    state.outline = [];
+    elements.documentTitle.textContent = "轻读模式";
+    elements.documentView.hidden = true;
+    elements.welcomeView.hidden = false;
+    elements.outlineList.innerHTML = `<p class="outline-empty">导入文档后，这里会显示标题目录。</p>`;
+    elements.readingProgressBar.style.width = "0%";
+    closeLookup();
+    window.scrollTo({ top: 0 });
+  }
+
+  async function restoreLastDocument() {
+    const id = localStorage.getItem(LAST_DOCUMENT_KEY);
+    if (!id) {
+      showWelcome();
+      return;
+    }
+    try {
+      const record = await getDocument(id);
+      if (record) await showDocument(record);
+      else showWelcome();
+    } catch {
+      showWelcome();
+    }
+  }
+
+  function restoreProgress(progress) {
+    if (!progress) return;
+    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+    if (maxScroll > 0) window.scrollTo({ top: maxScroll * progress });
+  }
+
+  function updateReadingProgress() {
+    if (!state.document || elements.documentView.hidden) return;
+    const rect = elements.documentView.getBoundingClientRect();
+    const total = rect.height - window.innerHeight * 0.55;
+    const current = Math.min(1, Math.max(0, -rect.top / Math.max(1, total)));
+    elements.readingProgressBar.style.width = `${Math.round(current * 100)}%`;
+
+    clearTimeout(state.saveTimer);
+    state.saveTimer = window.setTimeout(() => {
+      const record = { ...state.document, progress: current, updatedAt: Date.now() };
+      state.document = record;
+      saveDocument(record).catch(() => {});
+    }, 900);
+  }
+
+  function extractSentence(blockText, term) {
+    const index = blockText.toLowerCase().indexOf(term.toLowerCase());
+    if (index < 0) return blockText.slice(0, 280);
+    let start = index;
+    let end = index + term.length;
+    while (start > 0 && !/[.!?。！？]/.test(blockText[start - 1])) start -= 1;
+    while (end < blockText.length && !/[.!?。！？]/.test(blockText[end])) end += 1;
+    if (end < blockText.length) end += 1;
+    return blockText.slice(start, end).trim().slice(0, 360);
+  }
+
+  function highlightTermInContext(context, term) {
+    const safe = escapeHtml(context);
+    const pattern = new RegExp(escapeRegex(escapeHtml(term)), "gi");
+    return safe.replace(pattern, (match) => `<mark>${match}</mark>`);
+  }
+
+  function openLookup(term, context) {
+    const clean = String(term || "").replace(/\s+/g, " ").trim();
+    if (!clean || !/[A-Za-z]/.test(clean)) {
+      showToast("请选择一个英文单词或短语");
+      return;
+    }
+    state.selected = { term: clean, context: context || "", blockId: "" };
+    state.result = null;
+    elements.lookupTerm.textContent = clean;
+    elements.lookupContext.innerHTML = context
+      ? highlightTermInContext(context, clean)
+      : "没有可用的上下文。";
+    elements.lookupEmpty.hidden = true;
+    elements.lookupContent.hidden = false;
+    elements.wordResult.hidden = true;
+    elements.generateWordButton.disabled = false;
+    elements.generateWordButton.querySelector("span")?.remove();
+    elements.lookupPanel.classList.add("is-open");
+    updateApiState();
+
+    const cacheKey = clean.toLowerCase();
+    const cached = state.lookups[cacheKey];
+    if (cached) {
+      state.result = { ...cached };
+      fillResult(cached);
+    }
+  }
+
+  function closeLookup() {
+    state.selected = null;
+    state.result = null;
+    elements.lookupPanel.classList.remove("is-open");
+    elements.lookupEmpty.hidden = false;
+    elements.lookupContent.hidden = true;
+    elements.wordResult.hidden = true;
+    elements.selectionToolbar.hidden = true;
+    elements.documentBlocks.querySelectorAll(".reader-word.is-active")
+      .forEach((word) => word.classList.remove("is-active"));
+  }
+
+  function updateApiState() {
+    const configured = isApiConfigured();
+    elements.apiStateCard.classList.toggle("is-configured", configured);
+    elements.apiStateTitle.textContent = configured ? "DeepSeek 已连接" : "DeepSeek 尚未连接";
+    elements.apiStateText.textContent = configured
+      ? `${state.api.model} · 点击可修改接口`
+      : "配置 API 后，可以直接生成释义与例句。";
+    elements.configureApiButton.textContent = configured ? "修改" : "去配置";
+    elements.generateWordButton.disabled = state.lookupBusy;
+  }
+
+  function fillResult(result) {
+    elements.wordResult.hidden = false;
+    elements.resultMeaning.value = result.meaning || "";
+    elements.resultExample.value = result.example || "";
+    elements.resultExampleZh.value = result.exampleZh || "";
+    elements.addWordButton.disabled = wordExists(state.selected?.term || result.term);
+    elements.addWordButton.textContent = elements.addWordButton.disabled ? "已在词库" : "加入遮词";
+  }
+
+  function readResultForm() {
+    return {
+      term: state.selected?.term || "",
+      meaning: elements.resultMeaning.value.trim(),
+      example: elements.resultExample.value.trim(),
+      exampleZh: elements.resultExampleZh.value.trim()
+    };
+  }
+
+  async function generateLookup() {
+    if (!state.selected || state.lookupBusy) return;
+    if (!isApiConfigured()) {
+      openApiDialog();
+      showToast("先配置 DeepSeek API");
+      return;
+    }
+
+    state.lookupBusy = true;
+    elements.generateWordButton.disabled = true;
+    elements.generateWordButton.textContent = "正在生成…";
+    try {
+      const content = await requestChatCompletion([
+        {
+          role: "system",
+          content: `你是面向中文母语英语学习者的词典编辑。
+根据单词或短语以及上下文，生成适合学习的中文释义和例句。
+只返回合法 JSON，不要 Markdown，不要解释：
+{"term":"原词","meaning":"简洁中文释义，含词性","example":"自然英文例句，包含目标词或正确词形","exampleZh":"例句准确中文翻译"}
+若选中内容是短语，把它作为一个整体解释。`
+        },
+        {
+          role: "user",
+          content: JSON.stringify({
+            term: state.selected.term,
+            context: state.selected.context
+          })
+        }
+      ], 700);
+      const parsed = parseModelJson(content);
+      const result = {
+        term: state.selected.term,
+        meaning: String(parsed.meaning || "").trim(),
+        example: String(parsed.example || "").trim(),
+        exampleZh: String(parsed.exampleZh || "").trim(),
+        createdAt: Date.now()
+      };
+      if (!result.meaning && !result.example) throw new Error("模型没有返回可用的释义或例句");
+      state.result = result;
+      state.lookups[result.term.toLowerCase()] = result;
+      saveLookupCache();
+      fillResult(result);
+      showToast("释义和例句已生成");
+    } catch (error) {
+      showToast(formatApiError(error), 5000);
+    } finally {
+      state.lookupBusy = false;
+      elements.generateWordButton.disabled = false;
+      elements.generateWordButton.textContent = "重新生成释义与例句";
+    }
+  }
+
+  function wordExists(term) {
+    if (!term) return false;
+    try {
+      const words = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
+      return Array.isArray(words) && words.some(
+        (word) => String(word.term || "").toLowerCase() === term.toLowerCase()
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function addLookupWord() {
+    if (!state.selected) return;
+    const result = readResultForm();
+    if (!result.meaning) {
+      showToast("请先填写或生成中文释义");
+      elements.resultMeaning.focus();
+      return;
+    }
+    let words;
+    try {
+      words = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
+      if (!Array.isArray(words)) words = [];
+    } catch {
+      words = [];
+    }
+    if (words.some((word) => String(word.term || "").toLowerCase() === result.term.toLowerCase())) {
+      showToast(`“${result.term}”已经在遮词词库中`);
+      elements.addWordButton.disabled = true;
+      elements.addWordButton.textContent = "已在词库";
+      return;
+    }
+
+    words.push({
+      id: makeId(),
+      term: result.term,
+      meaning: result.meaning,
+      context: state.selected.context,
+      example: result.example,
+      exampleZh: result.exampleZh,
+      source: `阅读器 · ${state.document?.title || "未命名文章"}`,
+      status: "active",
+      createdAt: new Date().toISOString(),
+      statusChangedAt: null
+    });
+    localStorage.setItem(WORDS_KEY, JSON.stringify(words));
+    elements.addWordButton.disabled = true;
+    elements.addWordButton.textContent = "已加入";
+    showToast(`“${result.term}”已加入遮词词库`);
+  }
+
+  function getChatEndpoint(baseUrl) {
+    const trimmed = String(baseUrl || "").trim().replace(/\/+$/, "");
+    if (!trimmed) return "";
+    return /\/chat\/completions$/i.test(trimmed) ? trimmed : `${trimmed}/chat/completions`;
+  }
+
+  async function requestChatCompletion(messages, maxTokens = 700, config = state.api) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 90000);
+    try {
+      const headers = { "Content-Type": "application/json" };
+      if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+      const response = await fetch(getChatEndpoint(config.baseUrl), {
+        method: "POST",
+        headers,
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: config.model,
+          messages,
+          temperature: 0.2,
+          max_tokens: maxTokens,
+          stream: false
+        })
+      });
+      const raw = await response.text();
+      let data = {};
+      try {
+        data = raw ? JSON.parse(raw) : {};
+      } catch {
+        data = {};
+      }
+      if (!response.ok) {
+        throw new Error(`API 请求失败：${data?.error?.message || raw.slice(0, 180) || response.status}`);
+      }
+      const content = data?.choices?.[0]?.message?.content;
+      if (typeof content === "string") return content.trim();
+      if (Array.isArray(content)) return content.map((part) => part?.text || "").join("").trim();
+      throw new Error("接口响应中没有模型输出");
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  function parseModelJson(content) {
+    const cleaned = String(content || "")
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    const candidates = [cleaned];
+    if (start >= 0 && end > start) candidates.push(cleaned.slice(start, end + 1));
+    for (const candidate of candidates) {
+      try {
+        return JSON.parse(candidate);
+      } catch {
+        // Try the next candidate.
+      }
+    }
+    throw new Error("模型没有返回有效 JSON");
+  }
+
+  function formatApiError(error) {
+    if (error?.name === "AbortError") return "请求超时，请检查网络后重试";
+    const message = String(error?.message || "未知错误");
+    if (/failed to fetch|networkerror|load failed/i.test(message)) {
+      return "无法连接接口，请检查网络、API 地址和跨域支持";
+    }
+    return message;
+  }
+
+  function openApiDialog() {
+    elements.apiPreset.value = state.api.preset || "deepseek";
+    elements.apiBaseUrl.value = state.api.baseUrl || API_PRESETS.deepseek.baseUrl;
+    elements.apiModel.value = state.api.model || API_PRESETS.deepseek.model;
+    elements.apiKey.value = state.api.apiKey || "";
+    elements.apiSaveKey.checked = state.api.saveKey !== false;
+    setApiStatus("");
+    elements.apiDialog.showModal();
+  }
+
+  function readApiForm() {
+    return {
+      preset: elements.apiPreset.value,
+      baseUrl: elements.apiBaseUrl.value.trim(),
+      model: elements.apiModel.value.trim(),
+      apiKey: elements.apiKey.value.trim(),
+      saveKey: elements.apiSaveKey.checked
+    };
+  }
+
+  function validateApiConfig(config) {
+    if (!config.baseUrl) throw new Error("请填写 API 地址");
+    if (!config.model) throw new Error("请填写模型名称");
+    try {
+      new URL(config.baseUrl);
+    } catch {
+      throw new Error("API 地址格式不正确");
+    }
+  }
+
+  function setApiStatus(message, type = "") {
+    elements.apiTestStatus.textContent = message;
+    elements.apiTestStatus.classList.toggle("is-success", type === "success");
+    elements.apiTestStatus.classList.toggle("is-error", type === "error");
+  }
+
+  function saveApiSettings(event) {
+    event.preventDefault();
+    const config = readApiForm();
+    try {
+      validateApiConfig(config);
+    } catch (error) {
+      setApiStatus(error.message, "error");
+      return;
+    }
+    state.api = config;
+    saveApiConfig();
+    elements.apiDialog.close();
+    updateApiState();
+    showToast("DeepSeek 设置已保存");
+  }
+
+  async function testApiConnection() {
+    const config = readApiForm();
+    try {
+      validateApiConfig(config);
+    } catch (error) {
+      setApiStatus(error.message, "error");
+      return;
+    }
+    if (config.preset === "deepseek" && !config.apiKey) {
+      setApiStatus("DeepSeek 需要填写 API 密钥", "error");
+      return;
+    }
+    elements.testApiButton.disabled = true;
+    setApiStatus("正在连接…");
+    try {
+      const result = await requestChatCompletion([
+        { role: "system", content: "Reply with only: OK" },
+        { role: "user", content: "ping" }
+      ], 10, config);
+      if (!result) throw new Error("接口返回了空内容");
+      setApiStatus("连接成功，模型已响应", "success");
+    } catch (error) {
+      setApiStatus(formatApiError(error), "error");
+    } finally {
+      elements.testApiButton.disabled = false;
+    }
+  }
+
+  async function handleFile(file) {
+    if (!file) return;
+    if (!/\.(txt|md|markdown)$/i.test(file.name)) {
+      showToast("第一版支持 TXT 和 Markdown 文件");
+      return;
+    }
+    if (file.size > MAX_TEXT_BYTES) {
+      showToast("文件超过 1.5 MB，请先拆分后再导入");
+      return;
+    }
+    try {
+      const text = await file.text();
+      const format = detectFormat(file.name, text);
+      const title = file.name.replace(/\.(txt|md|markdown)$/i, "");
+      await openDocumentText({ title, text, format });
+      showToast("文档已导入");
+    } catch {
+      showToast("无法读取这个文件");
+    }
+  }
+
+  async function openPastedText() {
+    const text = elements.pasteInput.value.trim();
+    if (!text) {
+      elements.pasteInput.focus();
+      showToast("先粘贴一段英文文本");
+      return;
+    }
+    await openDocumentText({
+      title: elements.documentTitleInput.value.trim() || "未命名文章",
+      text,
+      format: detectFormat("", text)
+    });
+    elements.pasteInput.value = "";
+    elements.documentTitleInput.value = "";
+  }
+
+  async function openDocumentLibrary() {
+    let docs = [];
+    try {
+      docs = await listDocuments();
+    } catch {
+      docs = [];
+    }
+    elements.documentLibrary.innerHTML = docs.length
+      ? docs.map((doc) => `
+          <div class="library-row" data-doc-id="${escapeHtml(doc.id)}">
+            <button type="button" data-open-doc>
+              <strong>${escapeHtml(doc.title)}</strong>
+              <span>${doc.format === "md" ? "Markdown" : "Text"} · ${countWords(doc.text).toLocaleString("en-US")} words</span>
+            </button>
+          </div>
+        `).join("")
+      : `<p class="library-empty">还没有阅读记录。</p>`;
+    elements.documentsDialog.showModal();
+  }
+
+  function updateSelectionToolbar(event) {
+    window.setTimeout(() => {
+      const selection = window.getSelection();
+      const text = selection?.toString().replace(/\s+/g, " ").trim() || "";
+      if (
+        !selection ||
+        selection.isCollapsed ||
+        !text ||
+        text.length > 120 ||
+        !/[A-Za-z]/.test(text) ||
+        !selection.rangeCount ||
+        !elements.documentBlocks.contains(selection.anchorNode)
+      ) {
+        elements.selectionToolbar.hidden = true;
+        return;
+      }
+
+      const range = selection.getRangeAt(0);
+      const rect = range.getBoundingClientRect();
+      const block = (range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+        ? range.commonAncestorContainer
+        : range.commonAncestorContainer.parentElement)?.closest("[data-block-id]");
+      state.selected = {
+        term: text,
+        context: block?.textContent?.trim() || text,
+        blockId: block?.dataset.blockId || ""
+      };
+      elements.selectionToolbar.hidden = false;
+      const top = Math.max(76, rect.top - 50);
+      const left = Math.min(window.innerWidth - 150, Math.max(10, rect.left + rect.width / 2 - 60));
+      elements.selectionToolbar.style.top = `${top}px`;
+      elements.selectionToolbar.style.left = `${left}px`;
+    }, event.type === "touchend" ? 120 : 10);
+  }
+
+  function bindEvents() {
+    elements.chooseFileButton.addEventListener("click", () => elements.fileInput.click());
+    elements.fileInput.addEventListener("change", () => {
+      handleFile(elements.fileInput.files[0]);
+      elements.fileInput.value = "";
+    });
+    ["dragenter", "dragover"].forEach((name) => {
+      elements.dropZone.addEventListener(name, (event) => {
+        event.preventDefault();
+        elements.dropZone.classList.add("is-dragging");
+      });
+    });
+    ["dragleave", "drop"].forEach((name) => {
+      elements.dropZone.addEventListener(name, (event) => {
+        event.preventDefault();
+        elements.dropZone.classList.remove("is-dragging");
+      });
+    });
+    elements.dropZone.addEventListener("drop", (event) => {
+      handleFile(event.dataTransfer.files[0]);
+    });
+    elements.openPasteButton.addEventListener("click", openPastedText);
+    elements.endImportButton.addEventListener("click", showWelcome);
+    elements.newDocumentButton.addEventListener("click", () => {
+      elements.documentsDialog.close();
+      showWelcome();
+    });
+
+    elements.documentBlocks.addEventListener("click", (event) => {
+      const selectedText = window.getSelection()?.toString().trim();
+      if (selectedText) return;
+      const word = event.target.closest("[data-term]");
+      if (!word) return;
+      const block = word.closest("[data-block-id]");
+      const blockText = block?.textContent?.trim() || "";
+      elements.documentBlocks.querySelectorAll(".reader-word.is-active")
+        .forEach((item) => item.classList.remove("is-active"));
+      word.classList.add("is-active");
+      elements.selectionToolbar.hidden = true;
+      openLookup(word.dataset.term, extractSentence(blockText, word.dataset.term));
+    });
+
+    elements.documentBlocks.addEventListener("mouseup", updateSelectionToolbar);
+    elements.documentBlocks.addEventListener("touchend", updateSelectionToolbar);
+    elements.lookupSelectionButton.addEventListener("click", () => {
+      if (!state.selected) return;
+      elements.selectionToolbar.hidden = true;
+      window.getSelection()?.removeAllRanges();
+      openLookup(state.selected.term, state.selected.context);
+    });
+
+    elements.generateWordButton.addEventListener("click", generateLookup);
+    elements.regenerateButton.addEventListener("click", generateLookup);
+    elements.addWordButton.addEventListener("click", addLookupWord);
+    elements.closeLookupButton.addEventListener("click", closeLookup);
+    elements.lookupSheetHandle.addEventListener("click", closeLookup);
+
+    [elements.openApiFromEmptyButton, elements.configureApiButton].forEach((button) => {
+      button.addEventListener("click", openApiDialog);
+    });
+    elements.apiForm.addEventListener("submit", saveApiSettings);
+    elements.testApiButton.addEventListener("click", testApiConnection);
+    elements.apiPreset.addEventListener("change", () => {
+      const preset = API_PRESETS[elements.apiPreset.value];
+      if (preset && elements.apiPreset.value !== "custom") {
+        elements.apiBaseUrl.value = preset.baseUrl;
+        elements.apiModel.value = preset.model;
+      }
+    });
+
+    document.querySelectorAll("[data-close-dialog]").forEach((button) => {
+      button.addEventListener("click", () => {
+        document.querySelector(`#${button.dataset.closeDialog}`)?.close();
+      });
+    });
+    document.querySelectorAll(".app-dialog").forEach((dialog) => {
+      dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) dialog.close();
+      });
+    });
+
+    elements.documentsButton.addEventListener("click", openDocumentLibrary);
+    elements.documentLibrary.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-open-doc]");
+      if (!button) return;
+      const row = button.closest("[data-doc-id]");
+      try {
+        const doc = await getDocument(row.dataset.docId);
+        if (!doc) throw new Error();
+        elements.documentsDialog.close();
+        await showDocument(doc);
+      } catch {
+        showToast("无法打开这篇文档");
+      }
+    });
+
+    elements.outlineButton.addEventListener("click", () => {
+      elements.outlinePanel.classList.toggle("is-open");
+    });
+    elements.closeOutlineButton.addEventListener("click", () => {
+      elements.outlinePanel.classList.remove("is-open");
+    });
+    elements.outlineList.addEventListener("click", (event) => {
+      const item = event.target.closest("[data-block-id]");
+      if (!item) return;
+      const block = document.querySelector(`[data-block-id="${CSS.escape(item.dataset.blockId)}"]`);
+      if (!block) return;
+      block.scrollIntoView({ behavior: "smooth", block: "start" });
+      block.classList.remove("block-flash");
+      requestAnimationFrame(() => block.classList.add("block-flash"));
+      elements.outlinePanel.classList.remove("is-open");
+    });
+
+    elements.readingSettingsButton.addEventListener("click", () => {
+      elements.readingSettingsDialog.showModal();
+    });
+    elements.fontSizeRange.addEventListener("input", () => {
+      state.settings.fontSize = Number(elements.fontSizeRange.value);
+      saveReaderSettings();
+      applyReaderSettings();
+    });
+    elements.lineHeightRange.addEventListener("input", () => {
+      state.settings.lineHeight = Number(elements.lineHeightRange.value);
+      saveReaderSettings();
+      applyReaderSettings();
+    });
+    elements.contentWidthRange.addEventListener("input", () => {
+      state.settings.contentWidth = Number(elements.contentWidthRange.value);
+      saveReaderSettings();
+      applyReaderSettings();
+    });
+    elements.resetReadingSettingsButton.addEventListener("click", () => {
+      state.settings.fontSize = 19;
+      state.settings.lineHeight = 1.85;
+      state.settings.contentWidth = 720;
+      saveReaderSettings();
+      applyReaderSettings();
+    });
+    elements.themeButton.addEventListener("click", () => {
+      state.settings.theme = state.settings.theme === "dark" ? "light" : "dark";
+      saveReaderSettings();
+      applyReaderSettings();
+    });
+
+    window.addEventListener("scroll", () => {
+      if (state.progressFrame) return;
+      state.progressFrame = requestAnimationFrame(() => {
+        state.progressFrame = 0;
+        updateReadingProgress();
+      });
+    }, { passive: true });
+    document.addEventListener("mousedown", (event) => {
+      if (!elements.selectionToolbar.contains(event.target)) {
+        elements.selectionToolbar.hidden = true;
+      }
+    });
+  }
+
+  function registerServiceWorker() {
+    if (!("serviceWorker" in navigator) || location.protocol === "file:") return;
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
+  applyReaderSettings();
+  elements.outlineList.innerHTML = `<p class="outline-empty">导入文档后，这里会显示标题目录。</p>`;
+  bindEvents();
+  restoreLastDocument();
+  registerServiceWorker();
+})();
