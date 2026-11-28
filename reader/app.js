@@ -78,6 +78,7 @@
     librarySearchInput: document.querySelector("#librarySearchInput"),
     libraryDocumentGrid: document.querySelector("#libraryDocumentGrid"),
     libraryEmpty: document.querySelector("#libraryEmpty"),
+    openDataManagementButton: document.querySelector("#openDataManagementButton"),
     welcomeView: document.querySelector("#welcomeView"),
     documentView: document.querySelector("#documentView"),
     articleTitle: document.querySelector("#articleTitle"),
@@ -192,6 +193,15 @@
     searchInput: document.querySelector("#searchInput"),
     searchStatus: document.querySelector("#searchStatus"),
     searchResults: document.querySelector("#searchResults"),
+    dataDialog: document.querySelector("#dataDialog"),
+    dataDocumentCount: document.querySelector("#dataDocumentCount"),
+    dataWordCount: document.querySelector("#dataWordCount"),
+    dataAnnotationCount: document.querySelector("#dataAnnotationCount"),
+    dataTranslationCount: document.querySelector("#dataTranslationCount"),
+    exportFullBackupButton: document.querySelector("#exportFullBackupButton"),
+    importFullBackupButton: document.querySelector("#importFullBackupButton"),
+    fullBackupInput: document.querySelector("#fullBackupInput"),
+    dataStatus: document.querySelector("#dataStatus"),
     apiDialog: document.querySelector("#apiDialog"),
     apiForm: document.querySelector("#apiForm"),
     apiPreset: document.querySelector("#apiPreset"),
@@ -362,6 +372,17 @@
         .objectStore(DOCUMENT_STORE)
         .get(id);
       request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function getAllRecords(storeName) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(storeName, "readonly")
+        .objectStore(storeName)
+        .getAll();
+      request.onsuccess = () => resolve(request.result || []);
       request.onerror = () => reject(request.error);
     });
   }
@@ -931,6 +952,7 @@
       const annotation = state.editingAnnotation;
       annotation.note = elements.annotationNote.value.trim();
       annotation.color = state.annotationColor;
+      annotation.updatedAt = Date.now();
       await saveAnnotation(annotation);
       updateAnnotationMark(annotation);
       renderAnnotations();
@@ -953,7 +975,8 @@
       color: state.annotationColor,
       note: elements.annotationNote.value.trim(),
       quote: selection.text,
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      updatedAt: Date.now()
     };
     state.annotations.set(annotation.id, annotation);
     await saveAnnotation(annotation);
@@ -982,7 +1005,8 @@
       color: "yellow",
       note: "",
       quote: selection.text,
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      updatedAt: Date.now()
     };
     state.annotations.set(annotation.id, annotation);
     await saveAnnotation(annotation);
@@ -2949,6 +2973,280 @@
     await renderLibrary();
   }
 
+  function setDataStatus(message, type = "") {
+    elements.dataStatus.textContent = message;
+    elements.dataStatus.classList.toggle("is-success", type === "success");
+    elements.dataStatus.classList.toggle("is-error", type === "error");
+  }
+
+  async function collectBackupData() {
+    const [documents, translations, qaMessages, annotations, summaries] = await Promise.all([
+      getAllRecords(DOCUMENT_STORE),
+      getAllRecords(TRANSLATION_STORE),
+      getAllRecords(QA_MESSAGES_STORE),
+      getAllRecords(ANNOTATION_STORE),
+      getAllRecords(SUMMARY_STORE)
+    ]);
+    let words = [];
+    try {
+      const stored = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
+      if (Array.isArray(stored)) words = stored;
+    } catch {
+      words = [];
+    }
+    return {
+      format: "cizhe-full-backup",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data: {
+        documents,
+        translations,
+        qaMessages,
+        annotations,
+        summaries,
+        words,
+        readingActivity: loadJson(READING_ACTIVITY_KEY, {})
+      }
+    };
+  }
+
+  async function renderDataStats() {
+    const [documents, translations, annotations, summaries] = await Promise.all([
+      getAllRecords(DOCUMENT_STORE),
+      getAllRecords(TRANSLATION_STORE),
+      getAllRecords(ANNOTATION_STORE),
+      getAllRecords(SUMMARY_STORE)
+    ]);
+    const wordStats = getWordLibraryStats();
+    elements.dataDocumentCount.textContent = documents.length;
+    elements.dataWordCount.textContent = wordStats.total;
+    elements.dataAnnotationCount.textContent = annotations.length;
+    elements.dataTranslationCount.textContent = translations.length;
+    void summaries;
+  }
+
+  async function openDataManagement() {
+    setDataStatus("数据只保存在当前浏览器。");
+    await renderDataStats().catch(() => {});
+    elements.dataDialog.showModal();
+  }
+
+  async function exportFullBackup() {
+    elements.exportFullBackupButton.disabled = true;
+    setDataStatus("正在整理本地数据…");
+    try {
+      const backup = await collectBackupData();
+      const blob = new Blob([JSON.stringify(backup, null, 2)], {
+        type: "application/json;charset=utf-8"
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const date = new Date().toISOString().slice(0, 10);
+      link.href = url;
+      link.download = `遮词完整备份-${date}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setDataStatus("完整备份已导出，API 密钥未包含在文件中。", "success");
+      showToast("完整备份已导出");
+    } catch (error) {
+      setDataStatus(error.message || "备份导出失败", "error");
+    } finally {
+      elements.exportFullBackupButton.disabled = false;
+    }
+  }
+
+  function mergeRecordsById(current, incoming, keyName, timeSelector) {
+    const map = new Map();
+    for (const item of current) {
+      const key = item?.[keyName];
+      if (key) map.set(key, item);
+    }
+    for (const item of incoming) {
+      const key = item?.[keyName];
+      if (!key) continue;
+      const existing = map.get(key);
+      if (!existing || timeSelector(item) >= timeSelector(existing)) {
+        map.set(key, item);
+      }
+    }
+    return [...map.values()];
+  }
+
+  function mergeWords(current, incoming) {
+    const merged = mergeRecordsById(
+      current,
+      incoming,
+      "id",
+      (word) => new Date(word.updatedAt || word.statusChangedAt || word.createdAt || 0).getTime()
+    );
+    const byTerm = new Map();
+    for (const word of merged) {
+      const key = String(word.term || "").trim().toLowerCase();
+      if (!key) continue;
+      const existing = byTerm.get(key);
+      if (!existing) {
+        byTerm.set(key, word);
+        continue;
+      }
+      const existingTime = new Date(existing.updatedAt || existing.statusChangedAt || existing.createdAt || 0).getTime();
+      const incomingTime = new Date(word.updatedAt || word.statusChangedAt || word.createdAt || 0).getTime();
+      if (incomingTime >= existingTime) byTerm.set(key, word);
+    }
+    return [...byTerm.values()];
+  }
+
+  function mergeReadingActivity(current, incoming) {
+    const merged = { ...(current || {}) };
+    for (const [date, day] of Object.entries(incoming || {})) {
+      const docIds = new Set([
+        ...(Array.isArray(merged[date]?.docIds) ? merged[date].docIds : []),
+        ...(Array.isArray(day?.docIds) ? day.docIds : [])
+      ]);
+      merged[date] = { docIds: [...docIds] };
+    }
+    const keys = Object.keys(merged).sort().slice(-90);
+    return Object.fromEntries(keys.map((key) => [key, merged[key]]));
+  }
+
+  async function writeImportedRecords(records, mode) {
+    const db = await openDatabase();
+    const stores = [
+      DOCUMENT_STORE,
+      TRANSLATION_STORE,
+      QA_MESSAGES_STORE,
+      ANNOTATION_STORE,
+      SUMMARY_STORE
+    ];
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(stores, "readwrite");
+      if (mode === "replace") {
+        for (const storeName of stores) transaction.objectStore(storeName).clear();
+      }
+      for (const storeName of stores) {
+        const store = transaction.objectStore(storeName);
+        const key = storeName === DOCUMENT_STORE || storeName === QA_MESSAGES_STORE || storeName === ANNOTATION_STORE
+          ? "id"
+          : "key";
+        for (const record of records[storeName] || []) {
+          if (record?.[key]) store.put(record);
+        }
+      }
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  async function importFullBackup(file) {
+    if (!file) return;
+    if (file.size > 100 * 1024 * 1024) {
+      setDataStatus("备份文件超过 100 MB，暂不支持导入", "error");
+      return;
+    }
+    const mode = document.querySelector('[name="dataImportMode"]:checked')?.value || "merge";
+    if (mode === "replace" && !window.confirm("替换数据会清空当前全部文档、词库和阅读记录，是否继续？")) {
+      elements.fullBackupInput.value = "";
+      return;
+    }
+    setDataStatus("正在验证并导入备份…");
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (parsed?.format !== "cizhe-full-backup" || parsed?.version !== 1 || !parsed?.data) {
+        throw new Error("不是有效的遮词完整备份文件");
+      }
+      const incoming = parsed.data;
+      const arrays = ["documents", "translations", "qaMessages", "annotations", "summaries", "words"];
+      for (const field of arrays) {
+        if (!Array.isArray(incoming[field])) throw new Error(`备份缺少 ${field} 数据`);
+      }
+
+      const [currentDocuments, currentTranslations, currentQa, currentAnnotations, currentSummaries] =
+        await Promise.all([
+          getAllRecords(DOCUMENT_STORE),
+          getAllRecords(TRANSLATION_STORE),
+          getAllRecords(QA_MESSAGES_STORE),
+          getAllRecords(ANNOTATION_STORE),
+          getAllRecords(SUMMARY_STORE)
+        ]);
+      const merged = mode === "merge" ? {
+        [DOCUMENT_STORE]: mergeRecordsById(
+          currentDocuments,
+          incoming.documents,
+          "id",
+          (record) => new Date(record.lastOpenedAt || record.updatedAt || 0).getTime()
+        ),
+        [TRANSLATION_STORE]: mergeRecordsById(
+          currentTranslations,
+          incoming.translations,
+          "key",
+          (record) => Number(record.updatedAt || 0)
+        ),
+        [QA_MESSAGES_STORE]: mergeRecordsById(
+          currentQa,
+          incoming.qaMessages,
+          "id",
+          (record) => Number(record.createdAt || 0)
+        ),
+        [ANNOTATION_STORE]: mergeRecordsById(
+          currentAnnotations,
+          incoming.annotations,
+          "id",
+          (record) => Number(record.updatedAt || record.createdAt || 0)
+        ),
+        [SUMMARY_STORE]: mergeRecordsById(
+          currentSummaries,
+          incoming.summaries,
+          "key",
+          (record) => Number(record.createdAt || 0)
+        )
+      } : {
+        [DOCUMENT_STORE]: incoming.documents,
+        [TRANSLATION_STORE]: incoming.translations,
+        [QA_MESSAGES_STORE]: incoming.qaMessages,
+        [ANNOTATION_STORE]: incoming.annotations,
+        [SUMMARY_STORE]: incoming.summaries
+      };
+      await writeImportedRecords(merged, mode);
+
+      let currentWords = [];
+      try {
+        const storedWords = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
+        if (Array.isArray(storedWords)) currentWords = storedWords;
+      } catch {
+        currentWords = [];
+      }
+      const words = mode === "merge" ? mergeWords(currentWords, incoming.words) : incoming.words;
+      localStorage.setItem(WORDS_KEY, JSON.stringify(words));
+      const readingActivity = mode === "merge"
+        ? mergeReadingActivity(loadJson(READING_ACTIVITY_KEY, {}), incoming.readingActivity)
+        : (incoming.readingActivity || {});
+      localStorage.setItem(READING_ACTIVITY_KEY, JSON.stringify(readingActivity));
+
+      const importedDocuments = merged[DOCUMENT_STORE];
+      const latestDocument = [...importedDocuments].sort((a, b) =>
+        (b.lastOpenedAt || b.updatedAt) - (a.lastOpenedAt || a.updatedAt)
+      )[0];
+      if (latestDocument) localStorage.setItem(LAST_DOCUMENT_KEY, latestDocument.id);
+      else localStorage.removeItem(LAST_DOCUMENT_KEY);
+      state.document = null;
+      state.libraryQuery = "";
+      elements.librarySearchInput.value = "";
+      await renderDataStats();
+      setDataStatus(
+        `${mode === "merge" ? "合并" : "恢复"}完成：${importedDocuments.length} 篇文档、${words.length} 个生词。`,
+        "success"
+      );
+      showToast("完整备份已导入");
+      elements.dataDialog.close();
+      await showLibraryView();
+    } catch (error) {
+      setDataStatus(error.message || "备份导入失败", "error");
+    } finally {
+      elements.fullBackupInput.value = "";
+    }
+  }
+
   function updateSelectionToolbar(event) {
     window.setTimeout(() => {
       const selection = window.getSelection();
@@ -3036,6 +3334,10 @@
         window.setTimeout(() => elements.fileInput.click(), 80);
       });
     });
+    elements.openDataManagementButton.addEventListener("click", openDataManagement);
+    elements.exportFullBackupButton.addEventListener("click", exportFullBackup);
+    elements.importFullBackupButton.addEventListener("click", () => elements.fullBackupInput.click());
+    elements.fullBackupInput.addEventListener("change", () => importFullBackup(elements.fullBackupInput.files[0]));
     elements.librarySearchInput.addEventListener("input", () => {
       state.libraryQuery = elements.librarySearchInput.value;
       renderLibraryDocuments();

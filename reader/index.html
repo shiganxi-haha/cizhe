@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=8">
+  <link rel="stylesheet" href="./styles.css?v=9">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -93,7 +93,10 @@
           <h1>你的阅读文档。</h1>
           <p>继续上次阅读，或导入新的 TXT、Markdown、PDF、DOCX 文档。</p>
         </div>
-        <button class="primary-button" id="libraryImportButton">导入新文档</button>
+        <div class="library-hero-actions">
+          <button class="secondary-button" id="openDataManagementButton">数据备份</button>
+          <button class="primary-button" id="libraryImportButton">导入新文档</button>
+        </div>
       </div>
 
       <section class="library-stats" aria-label="阅读统计">
@@ -540,6 +543,58 @@
     <button class="primary-button wide" id="newDocumentButton">导入新文档</button>
   </dialog>
 
+  <dialog class="app-dialog data-dialog" id="dataDialog">
+    <div class="dialog-heading data-dialog-heading">
+      <div>
+        <p class="eyebrow">LOCAL DATA</p>
+        <h2>备份与迁移</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog="dataDialog" aria-label="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+
+    <p class="data-intro">导出完整本地数据，在另一台电脑、iPad 或手机上恢复。API 密钥不会包含在备份中。</p>
+
+    <div class="data-stat-grid" id="dataStatGrid">
+      <div><strong id="dataDocumentCount">0</strong><span>文档</span></div>
+      <div><strong id="dataWordCount">0</strong><span>生词</span></div>
+      <div><strong id="dataAnnotationCount">0</strong><span>批注</span></div>
+      <div><strong id="dataTranslationCount">0</strong><span>译文</span></div>
+    </div>
+
+    <section class="data-section">
+      <div>
+        <h3>导出备份</h3>
+        <p>生成一个包含全部词库、阅读文档、进度、批注、译文、概览和问答的 JSON 文件。</p>
+      </div>
+      <button class="primary-button" id="exportFullBackupButton">导出完整备份</button>
+    </section>
+
+    <section class="data-section data-import-section">
+      <div>
+        <h3>导入备份</h3>
+        <p>从另一台设备导出的遮词备份文件中恢复数据。</p>
+      </div>
+      <div class="data-import-controls">
+        <label class="data-mode-option">
+          <input type="radio" name="dataImportMode" value="merge" checked>
+          <span><strong>合并数据</strong><small>保留现有数据，按更新时间合并。</small></span>
+        </label>
+        <label class="data-mode-option">
+          <input type="radio" name="dataImportMode" value="replace">
+          <span><strong>替换数据</strong><small>清空当前数据后恢复备份。</small></span>
+        </label>
+        <input id="fullBackupInput" type="file" accept=".json,.cizhe,application/json" hidden>
+        <button class="secondary-button" id="importFullBackupButton">选择备份文件</button>
+      </div>
+    </section>
+
+    <p class="data-status" id="dataStatus">数据只保存在当前浏览器。</p>
+  </dialog>
+
   <dialog class="app-dialog compact-dialog" id="readingSettingsDialog">
     <form id="readingSettingsForm">
       <div class="dialog-heading">
@@ -614,6 +669,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=8"></script>
+  <script src="./app.js?v=9"></script>
 </body>
 </html>
