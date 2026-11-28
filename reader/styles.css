@@ -1664,6 +1664,41 @@ body.is-resizing-panels {
   font-style: italic;
 }
 
+.split-translation-block.pdf-visual-block {
+  margin: 0 0 1.4em;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+}
+
+.pdf-visual-block img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 5px;
+}
+
+.pdf-visual-status {
+  display: block;
+  padding: 16px 8px;
+  color: var(--faint);
+  font-size: calc(var(--reader-font-size) * 0.7);
+  text-align: center;
+}
+
+.reader-block-image {
+  display: grid;
+  min-height: 76px;
+  place-items: center;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--faint);
+  font-family: var(--sans);
+  font-size: 9px;
+}
+
 .split-source-notice {
   margin-bottom: 18px;
   padding: 11px 13px;
@@ -1693,6 +1728,101 @@ body.is-resizing-panels {
 .pdf-preview-page canvas {
   display: block;
   width: 100%;
+}
+
+.pdf-page-surface {
+  position: relative;
+  max-width: 100%;
+  margin: 0 auto;
+  overflow: hidden;
+  background: white;
+  isolation: isolate;
+}
+
+.pdf-page-surface canvas {
+  position: relative;
+  z-index: 1;
+}
+
+.pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  transform-origin: 0 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.pdf-text-layer > span {
+  position: absolute;
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: transparent;
+  line-height: 1;
+  white-space: pre;
+  cursor: text;
+  transform: scaleX(1);
+  transform-origin: 0 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.pdf-text-layer ::selection {
+  background: color-mix(in srgb, var(--coral) 35%, transparent);
+  color: transparent;
+}
+
+.pdf-block-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.pdf-block-hit {
+  position: absolute;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.pdf-block-hit.is-sentence-focus {
+  border-color: color-mix(in srgb, var(--coral) 65%, transparent);
+  background: color-mix(in srgb, var(--coral) 14%, transparent);
+}
+
+.pdf-sentence-highlight {
+  position: absolute;
+  z-index: 1;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--coral) 30%, transparent);
+  pointer-events: none;
+}
+
+.translation-sentence {
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background 100ms ease;
+}
+
+.translation-sentence:hover {
+  background: color-mix(in srgb, var(--coral) 16%, transparent);
+}
+
+::highlight(cizhe-linked-sentence) {
+  background: color-mix(in srgb, var(--coral) 32%, transparent);
+}
+
+.sentence-source-fallback {
+  outline: 1px solid color-mix(in srgb, var(--coral) 55%, transparent);
+  outline-offset: 4px;
 }
 
 .pdf-page-label {

@@ -56,6 +56,7 @@
     editingAnnotation: null,
     annotationColor: "yellow",
     searchTimer: 0,
+    resizeTimer: 0,
     summary: null,
     summaryRunning: false,
     summaryAbort: null,
@@ -65,9 +66,13 @@
     rightPanelVisible: true,
     pdfDocument: null,
     pdfLoadingPromise: null,
+    pdfBlockImageCache: new Map(),
     pdfPreviewObserver: null,
     splitOriginalDocId: null,
-    pdfUnavailable: false
+    pdfUnavailable: false,
+    splitSyncGuard: 0,
+    splitSyncFrame: 0,
+    linkedSentenceHighlight: null
   };
 
   let pdfjsPromise = null;
@@ -651,6 +656,115 @@
     return (hash >>> 0).toString(36);
   }
 
+  function compactReaderText(text) {
+    return String(text || "")
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[\s\u00ad]+/g, "");
+  }
+
+  function textSimilarity(left, right) {
+    const a = Array.from(compactReaderText(left));
+    const b = Array.from(compactReaderText(right));
+    if (!a.length && !b.length) return 1;
+    if (!a.length || !b.length) return 0;
+    if (a.length * b.length > 4000000) {
+      return a.join("").slice(0, 500) === b.join("").slice(0, 500) ? 0.6 : 0;
+    }
+    let previous = new Uint16Array(b.length + 1);
+    let next = new Uint16Array(b.length + 1);
+    for (let i = 0; i < a.length; i += 1) {
+      for (let j = 0; j < b.length; j += 1) {
+        next[j + 1] = a[i] === b[j]
+          ? previous[j] + 1
+          : Math.max(previous[j + 1], next[j]);
+      }
+      [previous, next] = [next, previous];
+    }
+    return previous[b.length] / Math.max(a.length, b.length);
+  }
+
+  function compactTextMap(text) {
+    const chars = [];
+    const starts = [];
+    const ends = [];
+    for (let index = 0; index < text.length; index += 1) {
+      const char = text[index];
+      if (/\s/.test(char) || char === "\u00ad") continue;
+      const normalized = char.normalize("NFKC").toLowerCase();
+      for (let offset = 0; offset < normalized.length; offset += 1) {
+        chars.push(normalized[offset]);
+        starts.push(index);
+        ends.push(index + 1);
+      }
+    }
+    return { chars, starts, ends };
+  }
+
+  function alignSentenceAnchors(source, sentences) {
+    const original = compactTextMap(source);
+    const compact = original.chars.join("");
+    let cursor = 0;
+    return sentences.map((sentence) => {
+      const needle = compactReaderText(sentence.source);
+      let start = needle ? compact.indexOf(needle, cursor) : -1;
+      if (start < 0 && needle) {
+        start = compact.indexOf(needle);
+        if (compact.indexOf(needle, start + 1) >= 0) start = -1;
+      }
+      if (start < 0) return { ...sentence, start: null, end: null };
+      const end = start + needle.length;
+      cursor = end;
+      return {
+        ...sentence,
+        start,
+        end,
+        anchor: source.slice(original.starts[start], original.ends[end - 1])
+      };
+    });
+  }
+
+  function applyPdfBlockLayouts(blocks, layouts) {
+    if (!Array.isArray(layouts) || !layouts.length) return;
+    let layoutIndex = 0;
+    const contentBlocks = blocks.filter((block) => block.type !== "page-break");
+    for (const block of contentBlocks) {
+      let match = null;
+      for (let index = layoutIndex; index < layouts.length; index += 1) {
+        const candidate = layouts[index];
+        if (!candidate || candidate.page < block.page) continue;
+        if (candidate.page > block.page) break;
+        const candidateType = ["image", "formula"].includes(candidate.type)
+          ? "image"
+          : candidate.type;
+        if (
+          candidateType === block.type &&
+          (block.type === "image" || textSimilarity(candidate.text, block.text) > 0.96)
+        ) {
+          match = { candidate, index };
+          break;
+        }
+      }
+      if (!match) {
+        const candidate = layouts[layoutIndex];
+        const candidateType = candidate && ["image", "formula"].includes(candidate.type)
+          ? "image"
+          : candidate?.type;
+        if (
+          candidate &&
+          candidate.page === block.page &&
+          candidateType === block.type &&
+          (block.type === "image" || textSimilarity(candidate.text, block.text) > 0.7)
+        ) {
+          match = { candidate, index: layoutIndex };
+        }
+      }
+      if (!match) continue;
+      block.pdfLayout = match.candidate;
+      layoutIndex = match.index + 1;
+    }
+  }
+
   function cleanInlineMarkdown(text) {
     return text
       .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
@@ -690,6 +804,14 @@
 
     for (const rawLine of lines) {
       const line = rawLine.trimEnd();
+      const assetMarker = line.match(/^\[\[CIZHE_ASSET:(\d+)\]\]$/);
+      if (assetMarker) {
+        pushParagraph();
+        const assetId = Number(assetMarker[1]);
+        blocks.push(makeBlock("image", "", 0, currentPdfPage));
+        blocks[blocks.length - 1].assetId = assetId;
+        continue;
+      }
       const pageMarker = line.match(/^\[\[CIZHE_PAGE:(\d+)\]\]$/);
       if (pageMarker) {
         pushParagraph();
@@ -776,6 +898,12 @@
     elements.documentBlocks.innerHTML = blocks.map((block) => {
       if (block.type === "page-break") {
         return `<div class="pdf-page-break" data-block-id="${escapeHtml(block.blockId)}"><span>PAGE ${block.page || ""}</span></div>`;
+      }
+      if (block.type === "image") {
+        return `<figure class="reader-block reader-block-image" data-block-id="${escapeHtml(block.blockId)}" data-asset-id="${block.assetId ?? ""}">
+          <span>PDF 原图 · 切换左右对照查看</span>
+        </figure>
+        <div class="block-translation" data-translation-for="${escapeHtml(block.blockId)}" hidden></div>`;
       }
       const content = block.type === "code"
         ? escapeHtml(block.text)
@@ -1209,8 +1337,12 @@
     ].join("|");
   }
 
+  function getCachedTranslationEntry(block) {
+    return state.translations.get(translationCacheKey(block)) || null;
+  }
+
   function getCachedTranslation(block) {
-    const entry = state.translations.get(translationCacheKey(block));
+    const entry = getCachedTranslationEntry(block);
     return entry?.text || "";
   }
 
@@ -1251,12 +1383,12 @@
     elements.documentBlocks.querySelectorAll(".reader-block").forEach((blockElement) => {
       const block = state.blocks.find((item) => item.blockId === blockElement.dataset.blockId);
       if (!block) return;
-      const translation = getCachedTranslation(block);
+      const translation = getCachedTranslationEntry(block);
       const container = elements.documentBlocks.querySelector(
         `[data-translation-for="${CSS.escape(block.blockId)}"]`
       );
       if (!container) return;
-      container.textContent = translation;
+      renderTranslationContent(container, block, translation);
       container.hidden = !translation || mode === "original";
       blockElement.classList.toggle("is-translation-hidden", mode === "translated" && Boolean(translation));
     });
@@ -1268,6 +1400,8 @@
 
   function setTranslationMode(mode) {
     if (!["original", "paired", "split", "translated"].includes(mode)) return;
+    clearLinkedSentence();
+    state.splitSyncGuard = 0;
     state.settings.translationMode = mode;
     saveReaderSettings();
     renderTranslations();
@@ -1280,7 +1414,7 @@
     const translationFragment = document.createDocumentFragment();
     for (const block of state.blocks) {
       if (block.type === "page-break") continue;
-      const translation = getCachedTranslation(block);
+      const translation = getCachedTranslationEntry(block);
       translationFragment.appendChild(createSplitTranslationElement(block, translation));
     }
     elements.splitTranslationContent.replaceChildren(translationFragment);
@@ -1306,7 +1440,47 @@
     });
   }
 
+  function renderTranslationContent(container, block, translation) {
+    container.replaceChildren();
+    if (!translation) return;
+    const sentences = Array.isArray(translation.sentences)
+      ? translation.sentences.filter((sentence) => sentence?.target)
+      : [];
+    if (!sentences.length) {
+      container.textContent = translation.text || "";
+      return;
+    }
+    sentences.forEach((sentence, index) => {
+      const span = document.createElement("span");
+      span.className = "translation-sentence";
+      span.dataset.translationSentence = String(index);
+      if (Number.isInteger(sentence.start)) {
+        span.dataset.sourceStart = String(sentence.start);
+      }
+      if (Number.isInteger(sentence.end)) {
+        span.dataset.sourceEnd = String(sentence.end);
+      }
+      span.textContent = sentence.target;
+      container.appendChild(span);
+      if (index < sentences.length - 1) container.appendChild(document.createTextNode(" "));
+    });
+  }
+
   function createSplitTranslationElement(block, translation) {
+    if (block.type === "image") {
+      const figure = document.createElement("figure");
+      figure.className = "split-translation-block pdf-visual-block";
+      figure.dataset.splitBlockId = block.blockId;
+      const image = document.createElement("img");
+      image.alt = block.pdfLayout?.assetKind === "formula" ? "公式原图" : "文档原图";
+      image.hidden = true;
+      const status = document.createElement("span");
+      status.className = "pdf-visual-status";
+      status.textContent = "原图加载中…";
+      figure.append(image, status);
+      void hydratePdfBlockImage(figure, block);
+      return figure;
+    }
     const element = document.createElement(
       block.type === "heading" ? "h3" : block.type === "quote" ? "blockquote" : block.type === "code" ? "pre" : "p"
     );
@@ -1319,10 +1493,74 @@
       translation ? "" : "split-translation-missing"
     ].filter(Boolean).join(" ");
     element.dataset.splitBlockId = block.blockId;
-    element.textContent = block.type === "code"
-      ? block.text
-      : translation || "尚未翻译";
+    if (block.type === "code") {
+      element.textContent = block.text;
+    } else if (translation) {
+      renderTranslationContent(element, block, translation);
+    } else {
+      element.textContent = "尚未翻译";
+    }
     return element;
+  }
+
+  async function hydratePdfBlockImage(figure, block) {
+    if (!block.pdfLayout?.bounds || !state.pdfDocument) return;
+    const image = figure.querySelector("img");
+    const status = figure.querySelector(".pdf-visual-status");
+    if (!image) return;
+    const key = `${state.document?.id}:${block.blockId}`;
+    try {
+      let dataUrl = state.pdfBlockImageCache.get(key);
+      if (!dataUrl) {
+        const pdfjs = await loadPdfJs();
+        const page = await state.pdfDocument.getPage(block.pdfLayout.page);
+        const base = page.getViewport({ scale: 1 });
+        const scale = Math.min(2.4, Math.max(1, 1100 / base.width));
+        const viewport = page.getViewport({ scale });
+        const ratio = Math.min(2, window.devicePixelRatio || 1);
+        const full = document.createElement("canvas");
+        full.width = Math.floor(viewport.width * ratio);
+        full.height = Math.floor(viewport.height * ratio);
+        const context = full.getContext("2d");
+        await page.render({
+          canvasContext: context,
+          viewport,
+          transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0]
+        }).promise;
+        const bounds = block.pdfLayout.bounds;
+        const [x1, y1, x2, y2] = viewport.convertToViewportRectangle([
+          bounds.x,
+          bounds.y,
+          bounds.x + bounds.width,
+          bounds.y + bounds.height
+        ]);
+        const left = Math.max(0, Math.min(x1, x2) * ratio - 2);
+        const top = Math.max(0, Math.min(y1, y2) * ratio - 2);
+        const width = Math.max(1, Math.min(full.width - left, Math.abs(x2 - x1) * ratio + 4));
+        const height = Math.max(1, Math.min(full.height - top, Math.abs(y2 - y1) * ratio + 4));
+        const crop = document.createElement("canvas");
+        crop.width = Math.ceil(width);
+        crop.height = Math.ceil(height);
+        crop.getContext("2d").drawImage(
+          full,
+          left,
+          top,
+          width,
+          height,
+          0,
+          0,
+          crop.width,
+          crop.height
+        );
+        dataUrl = crop.toDataURL("image/jpeg", 0.92);
+        state.pdfBlockImageCache.set(key, dataUrl);
+      }
+      image.src = dataUrl;
+      image.hidden = false;
+      status?.remove();
+    } catch {
+      if (status) status.textContent = "原图暂时无法显示";
+    }
   }
 
   function getPdfPageGroups() {
@@ -1335,7 +1573,10 @@
         continue;
       }
       if (!groups.has(currentPage)) groups.set(currentPage, []);
-      if (block.text && !["code", "page-break"].includes(block.type)) {
+      if (
+        (block.text || block.type === "image") &&
+        !["code", "page-break"].includes(block.type)
+      ) {
         groups.get(currentPage).push(block);
       }
     }
@@ -1362,6 +1603,11 @@
       preview.className = "pdf-preview-page";
       preview.dataset.pdfPage = String(pageNumber);
       sourceColumn.appendChild(preview);
+      if (!state.blocks.some((block) => block.pdfLayout)) {
+        sourceColumn.appendChild(createSplitNotice(
+          "重新导入这份 PDF 后，可启用原页点词、句级定位和双向滚动。"
+        ));
+      }
 
       const translationColumn = document.createElement("div");
       translationColumn.className = "pdf-pair-translation";
@@ -1373,7 +1619,7 @@
       if (pageBlocks.length) {
         for (const block of pageBlocks) {
           translationColumn.appendChild(
-            createSplitTranslationElement(block, getCachedTranslation(block))
+            createSplitTranslationElement(block, getCachedTranslationEntry(block))
           );
         }
       } else {
@@ -1463,6 +1709,7 @@
     if (!state.pdfDocument || container.dataset.rendered === "true" || container.dataset.rendering === "true") return;
     container.dataset.rendering = "true";
     try {
+      const pdfjs = await loadPdfJs();
       const pageNumber = Number(container.dataset.pdfPage);
       const page = await state.pdfDocument.getPage(pageNumber);
       const baseViewport = page.getViewport({ scale: 1 });
@@ -1470,24 +1717,364 @@
       const scale = width / baseViewport.width;
       const viewport = page.getViewport({ scale });
       const ratio = Math.min(2, window.devicePixelRatio || 1);
+      const surface = document.createElement("div");
+      surface.className = "pdf-page-surface";
+      surface.style.width = `${viewport.width}px`;
+      surface.style.height = `${viewport.height}px`;
       const canvas = document.createElement("canvas");
       canvas.width = Math.floor(viewport.width * ratio);
       canvas.height = Math.floor(viewport.height * ratio);
-      canvas.style.width = "100%";
-      canvas.style.height = "auto";
+      canvas.style.width = `${viewport.width}px`;
+      canvas.style.height = `${viewport.height}px`;
       const context = canvas.getContext("2d");
       await page.render({
         canvasContext: context,
         viewport,
         transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0]
       }).promise;
-      container.appendChild(canvas);
+      const textContent = await page.getTextContent();
+      const textLayer = document.createElement("div");
+      textLayer.className = "pdf-text-layer";
+      textLayer.setAttribute("aria-label", `PDF 第 ${pageNumber} 页文字`);
+      const textSpans = [];
+      for (const item of textContent.items) {
+        if (typeof item.str !== "string" || !item.str.trim()) continue;
+        const transform = pdfjs.Util.transform(viewport.transform, item.transform);
+        const fontHeight = Math.max(1, Math.hypot(transform[2], transform[3]));
+        const span = document.createElement("span");
+        span.textContent = item.str;
+        span.style.left = `${transform[4]}px`;
+        span.style.top = `${transform[5] - fontHeight}px`;
+        span.style.fontSize = `${fontHeight}px`;
+        span.style.fontFamily = "sans-serif";
+        textLayer.appendChild(span);
+        textSpans.push({ span, width: Math.max(1, item.width * viewport.scale) });
+      }
+      const blockLayer = document.createElement("div");
+      blockLayer.className = "pdf-block-layer";
+      for (const block of state.blocks) {
+        if (!block.pdfLayout?.bounds || block.pdfLayout.page !== pageNumber) continue;
+        const bounds = block.pdfLayout.bounds;
+        const [x1, y1, x2, y2] = viewport.convertToViewportRectangle([
+          bounds.x,
+          bounds.y,
+          bounds.x + bounds.width,
+          bounds.y + bounds.height
+        ]);
+        const hit = document.createElement("div");
+        hit.className = "pdf-block-hit";
+        hit.dataset.pdfBlockId = block.blockId;
+        hit.style.left = `${Math.min(x1, x2)}px`;
+        hit.style.top = `${Math.min(y1, y2)}px`;
+        hit.style.width = `${Math.max(2, Math.abs(x2 - x1))}px`;
+        hit.style.height = `${Math.max(2, Math.abs(y2 - y1))}px`;
+        blockLayer.appendChild(hit);
+      }
+      surface.append(canvas, textLayer, blockLayer);
+      container.replaceChildren(surface);
+      for (const { span, width: targetWidth } of textSpans) {
+        const measured = span.getBoundingClientRect().width;
+        if (measured > 0) span.style.transform = `scaleX(${targetWidth / measured})`;
+      }
       container.dataset.rendered = "true";
       container.classList.add("is-rendered");
       state.pdfPreviewObserver?.unobserve(container);
+      renderPdfSentenceHighlight();
     } finally {
       delete container.dataset.rendering;
     }
+  }
+
+  function compactDomMap(root) {
+    const chars = [];
+    const positions = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const text = node.textContent || "";
+      for (let offset = 0; offset < text.length; offset += 1) {
+        const char = text[offset];
+        if (/\s/.test(char) || char === "\u00ad") continue;
+        chars.push(char.normalize("NFKC").toLowerCase());
+        positions.push({ node, offset, length: 1 });
+      }
+    }
+    return { chars, positions };
+  }
+
+  function rangeForCompactSpan(root, start, end) {
+    if (!root || !Number.isInteger(start) || !Number.isInteger(end) || end <= start) {
+      return null;
+    }
+    const map = compactDomMap(root);
+    if (start < 0 || end > map.positions.length) return null;
+    const first = map.positions[start];
+    const last = map.positions[end - 1];
+    if (!first || !last) return null;
+    const range = document.createRange();
+    range.setStart(first.node, first.offset);
+    range.setEnd(last.node, last.offset + last.length);
+    return range;
+  }
+
+  function clearLinkedSentence() {
+    state.linkedSentenceHighlight = null;
+    if (typeof CSS !== "undefined" && CSS.highlights) {
+      CSS.highlights.delete("cizhe-linked-sentence");
+    }
+    elements.splitOriginalContent.querySelectorAll(".sentence-source-fallback")
+      .forEach((element) => element.classList.remove("sentence-source-fallback"));
+    elements.pdfPairedView.querySelectorAll(".pdf-sentence-highlight")
+      .forEach((element) => element.remove());
+  }
+
+  function renderPdfSentenceHighlight() {
+    elements.pdfPairedView.querySelectorAll(".pdf-sentence-highlight")
+      .forEach((element) => element.remove());
+    elements.pdfPairedView.querySelectorAll(".is-sentence-focus")
+      .forEach((element) => element.classList.remove("is-sentence-focus"));
+    const link = state.linkedSentenceHighlight;
+    if (!link || state.document?.format !== "pdf") return;
+    const block = state.blocks.find((item) => item.blockId === link.blockId);
+    if (!block?.pdfLayout) return;
+    const preview = elements.pdfPairedView.querySelector(
+      `.pdf-preview-page[data-pdf-page="${block.pdfLayout.page}"]`
+    );
+    if (!preview?.classList.contains("is-rendered")) {
+      if (preview) renderPdfPreviewPage(preview);
+      return;
+    }
+    const surface = preview.querySelector(".pdf-page-surface");
+    const textLayer = preview.querySelector(".pdf-text-layer");
+    if (!surface || !textLayer) return;
+    const pageMap = compactDomMap(textLayer);
+    const pageText = pageMap.chars.join("");
+    const blockText = compactReaderText(block.text);
+    const blockStart = pageText.indexOf(blockText);
+    const range = blockStart >= 0
+      ? rangeForCompactSpan(
+          textLayer,
+          blockStart + link.start,
+          blockStart + link.end
+        )
+      : null;
+    if (!range) {
+      const hit = surface.querySelector(
+        `[data-pdf-block-id="${CSS.escape(block.blockId)}"]`
+      );
+      if (hit) hit.classList.add("is-sentence-focus");
+      return;
+    }
+    const surfaceRect = surface.getBoundingClientRect();
+    for (const rect of range.getClientRects()) {
+      if (!rect.width || !rect.height) continue;
+      const highlight = document.createElement("span");
+      highlight.className = "pdf-sentence-highlight";
+      highlight.style.left = `${rect.left - surfaceRect.left}px`;
+      highlight.style.top = `${rect.top - surfaceRect.top}px`;
+      highlight.style.width = `${rect.width}px`;
+      highlight.style.height = `${rect.height}px`;
+      surface.querySelector(".pdf-block-layer")?.appendChild(highlight);
+    }
+  }
+
+  function renderTextSentenceHighlight() {
+    if (typeof CSS !== "undefined" && CSS.highlights) {
+      CSS.highlights.delete("cizhe-linked-sentence");
+    }
+    elements.splitOriginalContent.querySelectorAll(".sentence-source-fallback")
+      .forEach((element) => element.classList.remove("sentence-source-fallback"));
+    const link = state.linkedSentenceHighlight;
+    if (!link || state.document?.format === "pdf") return;
+    const block = elements.splitOriginalContent.querySelector(
+      `[data-block-id="${CSS.escape(link.blockId)}"]`
+    );
+    if (!block) return;
+    const range = rangeForCompactSpan(block, link.start, link.end);
+    if (
+      range &&
+      typeof CSS !== "undefined" &&
+      CSS.highlights &&
+      typeof Highlight !== "undefined"
+    ) {
+      CSS.highlights.set("cizhe-linked-sentence", new Highlight(range));
+    } else {
+      block.classList.add("sentence-source-fallback");
+    }
+  }
+
+  function setLinkedSentence(blockId, start, end) {
+    clearLinkedSentence();
+    if (!blockId || !Number.isInteger(start) || !Number.isInteger(end)) return;
+    state.linkedSentenceHighlight = { blockId, start, end };
+    renderPdfSentenceHighlight();
+    renderTextSentenceHighlight();
+  }
+
+  function translationSentenceLink(event) {
+    const sentence = event.target.closest(".translation-sentence");
+    if (!sentence) return null;
+    const block = sentence.closest("[data-split-block-id]");
+    return {
+      sentence,
+      blockId: block?.dataset.splitBlockId || "",
+      start: Number(sentence.dataset.sourceStart),
+      end: Number(sentence.dataset.sourceEnd)
+    };
+  }
+
+  function flashReaderBlock(element) {
+    if (!element) return;
+    element.classList.remove("block-flash");
+    requestAnimationFrame(() => element.classList.add("block-flash"));
+  }
+
+  function scrollWithin(root, target) {
+    if (!root || !target) return;
+    const rootRect = root.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const top = root.scrollTop + targetRect.top - rootRect.top -
+      Math.max(20, (root.clientHeight - targetRect.height) * 0.28);
+    root.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }
+
+  function focusReaderBlock(blockId) {
+    if (!blockId) return;
+    if (state.document?.format === "pdf" && state.settings.translationMode === "split") {
+      elements.pdfPairedView.querySelectorAll(".pdf-block-hit.is-sentence-focus")
+        .forEach((element) => element.classList.remove("is-sentence-focus"));
+      const hit = elements.pdfPairedView.querySelector(
+        `[data-pdf-block-id="${CSS.escape(blockId)}"]`
+      );
+      const translated = elements.pdfPairedView.querySelector(
+        `[data-split-block-id="${CSS.escape(blockId)}"]`
+      );
+      hit?.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+      hit?.classList.add("is-sentence-focus");
+      flashReaderBlock(translated);
+      window.setTimeout(() => hit?.classList.remove("is-sentence-focus"), 1200);
+      return;
+    }
+    const translated = elements.splitTranslationContent.querySelector(
+      `[data-split-block-id="${CSS.escape(blockId)}"]`
+    );
+    flashReaderBlock(translated);
+    scrollWithin(elements.splitTranslationContent, translated);
+  }
+
+  function pdfBlockAtPoint(surface, clientX, clientY) {
+    return Array.from(surface.querySelectorAll(".pdf-block-hit"))
+      .find((hit) => {
+        const rect = hit.getBoundingClientRect();
+        return clientX >= rect.left - 3 &&
+          clientX <= rect.right + 3 &&
+          clientY >= rect.top - 3 &&
+          clientY <= rect.bottom + 3;
+      }) || null;
+  }
+
+  function wordAtCaret(range) {
+    if (!range || range.startContainer.nodeType !== Node.TEXT_NODE) return "";
+    const text = range.startContainer.textContent || "";
+    let offset = Math.min(range.startOffset, Math.max(0, text.length - 1));
+    const isWord = (char) => /[A-Za-z'’-]/.test(char || "");
+    if (!isWord(text[offset]) && isWord(text[offset - 1])) offset -= 1;
+    if (!isWord(text[offset])) return "";
+    let start = offset;
+    let end = offset + 1;
+    while (start > 0 && isWord(text[start - 1])) start -= 1;
+    while (end < text.length && isWord(text[end])) end += 1;
+    const word = text.slice(start, end)
+      .replace(/^[-’']+|[-’']+$/g, "")
+      .trim();
+    return /[A-Za-z]/.test(word) ? word : "";
+  }
+
+  function handlePdfTextClick(event) {
+    if (window.getSelection()?.toString().trim()) return;
+    const surface = event.target.closest(".pdf-page-surface");
+    if (!surface) return;
+    const hit = pdfBlockAtPoint(surface, event.clientX, event.clientY);
+    const block = hit
+      ? state.blocks.find((item) => item.blockId === hit.dataset.pdfBlockId)
+      : null;
+    let range = document.caretRangeFromPoint
+      ? document.caretRangeFromPoint(event.clientX, event.clientY)
+      : null;
+    if (!range && document.caretPositionFromPoint) {
+      const position = document.caretPositionFromPoint(event.clientX, event.clientY);
+      if (position) {
+        range = document.createRange();
+        range.setStart(position.offsetNode, position.offset);
+        range.collapse(true);
+      }
+    }
+    const term = wordAtCaret(range);
+    clearLinkedSentence();
+    surface.querySelectorAll(".pdf-block-hit.is-sentence-focus")
+      .forEach((element) => element.classList.remove("is-sentence-focus"));
+    hit?.classList.add("is-sentence-focus");
+    if (block) focusReaderBlock(block.blockId);
+    if (term && block) {
+      openLookup(term, extractSentence(block.text, term));
+    }
+  }
+
+  function handleTranslationSentenceOver(event) {
+    const link = translationSentenceLink(event);
+    if (!link) return;
+    setLinkedSentence(link.blockId, link.start, link.end);
+  }
+
+  function handleTranslationClick(event) {
+    if (window.getSelection()?.toString().trim()) return;
+    const link = translationSentenceLink(event);
+    const block = event.target.closest("[data-split-block-id]");
+    if (!block) return;
+    if (link && Number.isInteger(link.start)) {
+      setLinkedSentence(link.blockId, link.start, link.end);
+    }
+    focusReaderBlock(block.dataset.splitBlockId);
+  }
+
+  function splitPaneAnchor(root, selector) {
+    const nodes = Array.from(root.querySelectorAll(selector));
+    if (!nodes.length) return null;
+    const rootRect = root.getBoundingClientRect();
+    const focusY = rootRect.top + rootRect.height * 0.38;
+    const node = nodes.find((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.bottom > focusY;
+    }) || nodes[nodes.length - 1];
+    return {
+      id: selector.includes("split-block-id")
+        ? node.dataset.splitBlockId
+        : node.dataset.blockId
+    };
+  }
+
+  function syncSplitScroll(origin) {
+    if (elements.splitReader.hidden || performance.now() < state.splitSyncGuard) return;
+    cancelAnimationFrame(state.splitSyncFrame);
+    state.splitSyncFrame = requestAnimationFrame(() => {
+      const source = origin === "source"
+        ? elements.splitOriginalContent
+        : elements.splitTranslationContent;
+      const target = origin === "source"
+        ? elements.splitTranslationContent
+        : elements.splitOriginalContent;
+      const selector = origin === "source"
+        ? ".reader-block[data-block-id]"
+        : ".split-translation-block[data-split-block-id]";
+      const anchor = splitPaneAnchor(source, selector);
+      if (!anchor?.id) return;
+      const counterpart = origin === "source"
+        ? target.querySelector(`[data-split-block-id="${CSS.escape(anchor.id)}"]`)
+        : target.querySelector(`[data-block-id="${CSS.escape(anchor.id)}"]`);
+      if (!counterpart) return;
+      state.splitSyncGuard = performance.now() + 650;
+      scrollWithin(target, counterpart);
+    });
   }
 
   function renderDocxOriginal() {
@@ -1557,14 +2144,17 @@
 
   async function translateBlockBatch(blocks, signal) {
     const system = `你是专业英文到简体中文翻译器。
-把输入的每个段落准确翻译成简体中文，并保持原意、语气和专业术语。
+把输入的每个段落按英文原句准确翻译成简体中文，并保持原意、语气和专业术语。
 只返回合法 JSON，不要 Markdown，不要解释：
-{"items":[{"id":"1","text":"中文译文"}]}
+{"items":[{"id":"段落ID","sentences":[{"source":"英文原句","target":"中文译句"}]}]}
 要求：
 1. id 必须与输入完全一致。
-2. 每个段落都返回，不合并、不拆分、不省略。
-3. 不要添加译注、总结或解释。
-4. 标题也要翻译，但不要增加 Markdown 符号。`;
+2. 每个段落都返回，不合并、不遗漏段落。
+3. sentences 必须按原文顺序覆盖整段，每项对应一个英文句子；不能把整段塞进一个句子，除非它本来只有一句。
+4. source 尽量逐字保留输入原文，只修正明确的 PDF 提取错误，如多余空格、断词和错位上下标；不确定时保持原样。
+5. 一句英文可以翻译成多句中文，但必须放在同一个 target 中。不要合并两个 source。
+6. 标题也要翻译，但不要增加 Markdown 符号。
+7. 不要添加译注、总结或解释。`;
     const content = await requestChatCompletion([
       { role: "system", content: system },
       {
@@ -1577,14 +2167,43 @@
           }))
         })
       }
-    ], Math.max(1400, blocks.length * 520), state.api, signal);
+    ], Math.max(1800, blocks.length * 760), state.api, signal);
     const parsed = parseModelJson(content);
     if (!Array.isArray(parsed.items)) throw new Error("翻译结果缺少 items 数组");
-    const byId = new Map(parsed.items.map((item) => [String(item.id), String(item.text || "").trim()]));
-    return blocks.map((block, index) => ({
-      block,
-      text: byId.get(String(index + 1)) || ""
-    }));
+    const byId = new Map(parsed.items.map((item) => [String(item.id), item]));
+    return blocks.map((block, index) => {
+      const item = byId.get(String(index + 1));
+      if (!item) return { block, text: "", sentences: [] };
+      if (Array.isArray(item.sentences) && item.sentences.length) {
+        const pairs = item.sentences
+          .map((sentence) => ({
+            source: String(sentence?.source || "").trim(),
+            target: String(sentence?.target || "").trim()
+          }))
+          .filter((sentence) => sentence.source && sentence.target);
+        const sourceText = pairs.map((sentence) => sentence.source).join(" ");
+        if (
+          !pairs.length ||
+          textSimilarity(sourceText, block.text) < 0.55
+        ) {
+          return { block, text: "", sentences: [] };
+        }
+        const sentences = alignSentenceAnchors(block.text, pairs);
+        return {
+          block,
+          sentences,
+          text: sentences.map((sentence) => sentence.target).join(" ")
+        };
+      }
+      const text = String(item.text || "").trim();
+      return {
+        block,
+        text,
+        sentences: text
+          ? [{ source: block.text, target: text, start: 0, end: null, anchor: block.text }]
+          : []
+      };
+    });
   }
 
   async function translateDocument() {
@@ -1630,6 +2249,7 @@
             sourceHash: hashText(item.block.text),
             model: state.api.model,
             text: item.text,
+            sentences: item.sentences || [],
             updatedAt: Date.now()
           };
           state.translations.set(key, entry);
@@ -2331,7 +2951,8 @@
     existingId = null,
     progress = 0,
     sourceFile = null,
-    sourceHtml = ""
+    sourceHtml = "",
+    pdfLayout = []
   }) {
     const bytes = new Blob([text]).size;
     if (bytes > MAX_TEXT_BYTES) {
@@ -2352,6 +2973,7 @@
       text: cleanText,
       format: format || detectFormat("", cleanText),
       sourceHtml: sourceHtml || "",
+      pdfLayout: Array.isArray(pdfLayout) ? pdfLayout : [],
       createdAt: existingId ? undefined : now,
       updatedAt: now,
       progress: progress || 0
@@ -2390,8 +3012,11 @@
     state.pdfPreviewObserver = null;
     state.pdfDocument = null;
     state.pdfLoadingPromise = null;
+    state.pdfBlockImageCache = new Map();
     state.splitOriginalDocId = null;
     state.pdfUnavailable = false;
+    state.splitSyncGuard = 0;
+    clearLinkedSentence();
     state.qaMessages = [];
     state.qaSelection = null;
     state.document = record;
@@ -2399,6 +3024,7 @@
     saveDocument(record).catch(() => {});
     recordReadingActivity(record.id);
     state.blocks = parseBlocks(record.text, record.id);
+    applyPdfBlockLayouts(state.blocks, record.pdfLayout);
     state.translations = new Map();
     state.annotations = new Map();
     state.summary = null;
@@ -2452,8 +3078,11 @@
     state.pdfPreviewObserver = null;
     state.pdfDocument = null;
     state.pdfLoadingPromise = null;
+    state.pdfBlockImageCache = new Map();
     state.splitOriginalDocId = null;
     state.pdfUnavailable = false;
+    state.splitSyncGuard = 0;
+    clearLinkedSentence();
     state.document = null;
     state.blocks = [];
     state.outline = [];
@@ -2535,12 +3164,20 @@
   }
 
   function getVisibleOriginalRoot() {
+    if (!elements.pdfPairedView.hidden) {
+      return elements.pdfPairedView.querySelector(".pdf-pair-source") || elements.pdfPairedView;
+    }
     return elements.splitReader.hidden
       ? elements.documentBlocks
       : elements.splitOriginalContent;
   }
 
   function getVisibleOriginalBlock(blockId) {
+    if (!elements.pdfPairedView.hidden) {
+      return elements.pdfPairedView.querySelector(
+        `[data-pdf-block-id="${CSS.escape(blockId)}"]`
+      );
+    }
     return getVisibleOriginalRoot().querySelector(
       `[data-block-id="${CSS.escape(blockId)}"]`
     );
@@ -2997,39 +3634,197 @@
     }).filter((line) => line.text);
   }
 
-  function pdfLinesToMarkdown(lines) {
-    if (!lines.length) return "";
+  function pdfLayoutBounds(lines) {
+    if (!lines.length) return null;
+    let left = Infinity;
+    let right = -Infinity;
+    let bottom = Infinity;
+    let top = -Infinity;
+    for (const line of lines) {
+      const lineLeft = line.items.length
+        ? Math.min(...line.items.map((item) => item.x))
+        : 0;
+      const lineRight = line.items.length
+        ? Math.max(...line.items.map((item) => item.x + item.width))
+        : 0;
+      left = Math.min(left, lineLeft);
+      right = Math.max(right, lineRight);
+      bottom = Math.min(bottom, line.y - line.height * 0.2);
+      top = Math.max(top, line.y + line.height * 0.86);
+    }
+    if (![left, right, bottom, top].every(Number.isFinite)) return null;
+    return {
+      x: left,
+      y: bottom,
+      width: Math.max(1, right - left),
+      height: Math.max(1, top - bottom)
+    };
+  }
+
+  function isPdfFormulaLine(line) {
+    if (!line?.text || line.text.length > 180) return false;
+    const math = line.text.match(/[=+−×÷∑∫√∞≈≠≤≥πθαβγλμσΦΔ∂∇]/g) || [];
+    const startsAsEquation = /^[A-Za-z0-9_{}^()[\]|]+\s*=/.test(line.text.trim());
+    return startsAsEquation ||
+      (math.length >= 3 && math.length / Math.max(1, line.text.length) > 0.035);
+  }
+
+  function pdfLinesToLayout(lines, page) {
+    if (!lines.length) return [];
     const bodyHeight = median(lines.map((line) => line.height)) || 10;
     const paragraphThreshold = Math.max(bodyHeight * 1.55, 6);
-    const paragraphs = [];
+    const layout = [];
     let current = [];
     let previousLine = null;
 
+    const push = (type, text, level = 0, sourceLines = current) => {
+      const clean = text.trim();
+      if (!clean) return;
+      layout.push({
+        type,
+        level,
+        text: clean,
+        page,
+        bounds: pdfLayoutBounds(sourceLines)
+      });
+    };
     const flush = () => {
-      if (current.length) paragraphs.push(current.join(" "));
+      const sourceLines = current;
+      if (sourceLines.length) {
+        push(
+          "paragraph",
+          sourceLines.map((line) => line.text).join(" "),
+          0,
+          sourceLines
+        );
+      }
       current = [];
     };
 
     for (const line of lines) {
+      if (isPdfFormulaLine(line)) {
+        flush();
+        push("formula", line.text, 0, [line]);
+        previousLine = line;
+        continue;
+      }
       const isHeading = line.height > bodyHeight * 1.28 && line.text.length < 110;
       const isList = /^[•·▪◦\-–]\s+/.test(line.text) || /^\d+[.)]\s+/.test(line.text);
       const gap = previousLine ? previousLine.y - line.y : 0;
       if (isHeading || isList || (previousLine && gap > paragraphThreshold)) {
         flush();
         if (isHeading) {
-          paragraphs.push(`## ${line.text}`);
+          push("heading", line.text, 2, [line]);
         } else if (isList) {
-          paragraphs.push(`- ${line.text.replace(/^[•·▪◦\-–]\s+|^\d+[.)]\s+/, "")}`);
+          push(
+            "list",
+            line.text.replace(/^[•·▪◦\-–]\s+|^\d+[.)]\s+/, ""),
+            0,
+            [line]
+          );
         } else {
-          current.push(line.text);
+          current.push(line);
         }
       } else {
-        current.push(line.text);
+        current.push(line);
       }
       previousLine = line;
     }
     flush();
-    return paragraphs.join("\n\n");
+    return layout;
+  }
+
+  function pdfLayoutToMarkdown(layout) {
+    return layout.map((block) => {
+      if (["image", "formula"].includes(block.type)) {
+        return `[[CIZHE_ASSET:${block.assetId ?? 0}]]`;
+      }
+      if (block.type === "heading") return `${"#".repeat(block.level || 2)} ${block.text}`;
+      if (block.type === "list") return `- ${block.text}`;
+      return block.text;
+    }).join("\n\n");
+  }
+
+  function multiplyPdfMatrix(left, right) {
+    const [a, b, c, d, e, f] = left;
+    const [g, h, i, j, k, l] = right;
+    return [
+      a * g + b * i,
+      a * h + b * j,
+      c * g + d * i,
+      c * h + d * j,
+      e * g + f * i + k,
+      e * h + f * j + l
+    ];
+  }
+
+  function pdfImageBounds(matrix) {
+    const points = [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1]
+    ].map(([x, y]) => [
+      matrix[0] * x + matrix[2] * y + matrix[4],
+      matrix[1] * x + matrix[3] * y + matrix[5]
+    ]);
+    const xs = points.map(([x]) => x);
+    const ys = points.map(([, y]) => y);
+    return {
+      x: Math.min(...xs),
+      y: Math.min(...ys),
+      width: Math.max(...xs) - Math.min(...xs),
+      height: Math.max(...ys) - Math.min(...ys)
+    };
+  }
+
+  async function pdfImageLayouts(pdfjs, page, pageNumber) {
+    try {
+      const operators = await page.getOperatorList();
+      const imageOps = new Set([
+        pdfjs.OPS.paintImageXObject,
+        pdfjs.OPS.paintImageXObjectRepeat,
+        pdfjs.OPS.paintInlineImageXObject,
+        pdfjs.OPS.paintImageMaskXObject,
+        pdfjs.OPS.paintImageMaskXObjectRepeat
+      ]);
+      let matrix = [1, 0, 0, 1, 0, 0];
+      const stack = [];
+      const viewport = page.getViewport({ scale: 1 });
+      const layouts = [];
+      for (let index = 0; index < operators.fnArray.length; index += 1) {
+        const operation = operators.fnArray[index];
+        const args = operators.argsArray[index];
+        if (operation === pdfjs.OPS.save) {
+          stack.push(matrix);
+        } else if (operation === pdfjs.OPS.restore) {
+          matrix = stack.pop() || [1, 0, 0, 1, 0, 0];
+        } else if (operation === pdfjs.OPS.transform) {
+          matrix = multiplyPdfMatrix(matrix, args);
+        } else if (imageOps.has(operation)) {
+          const bounds = pdfImageBounds(matrix);
+          if (
+            bounds.width < 36 ||
+            bounds.height < 24 ||
+            bounds.width > viewport.width * 0.96 ||
+            bounds.height > viewport.height * 0.96
+          ) {
+            continue;
+          }
+          layouts.push({
+            type: "image",
+            level: 0,
+            text: "",
+            page: pageNumber,
+            bounds,
+            assetKind: "image"
+          });
+        }
+      }
+      return layouts;
+    } catch {
+      return [];
+    }
   }
 
   async function parsePdfFile(file) {
@@ -3050,12 +3845,24 @@
     }
 
     const pageTexts = [];
+    let pdfLayout = [];
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
       const lines = groupPdfLines(content.items);
-      const pageText = pdfLinesToMarkdown(lines);
+      const pageLayout = pdfLinesToLayout(lines, pageNumber)
+        .concat(await pdfImageLayouts(pdfjs, page, pageNumber))
+        .sort((left, right) => {
+          const leftY = left.bounds ? left.bounds.y + left.bounds.height : 0;
+          const rightY = right.bounds ? right.bounds.y + right.bounds.height : 0;
+          return rightY - leftY || (left.bounds?.x || 0) - (right.bounds?.x || 0);
+        });
+      pageLayout.forEach((block, index) => {
+        if (["image", "formula"].includes(block.type)) block.assetId = index;
+      });
+      const pageText = pdfLayoutToMarkdown(pageLayout);
       if (pageText) pageTexts.push(`[[CIZHE_PAGE:${pageNumber}]]\n${pageText}`);
+      pdfLayout = pdfLayout.concat(pageLayout);
       const ratio = 0.12 + (pageNumber / pdf.numPages) * 0.86;
       setImportProgress(
         ratio,
@@ -3068,7 +3875,7 @@
     if (text.length < 80) {
       throw new Error("没有提取到有效文字；扫描版 PDF 暂不支持");
     }
-    return { text, pageCount: pdf.numPages };
+    return { text, pageCount: pdf.numPages, pdfLayout };
   }
 
   function loadMammoth() {
@@ -3169,9 +3976,11 @@
       let text = "";
       let sourceFile = null;
       let sourceHtml = "";
+      let pdfLayout = [];
       if (format === "pdf") {
         const parsed = await parsePdfFile(file);
         text = parsed.text;
+        pdfLayout = parsed.pdfLayout || [];
         sourceFile = file;
       } else if (format === "docx") {
         const parsed = await parseDocxFile(file);
@@ -3182,7 +3991,7 @@
         text = await file.text();
       }
       const title = file.name.replace(/\.(txt|md|markdown|pdf|docx)$/i, "");
-      await openDocumentText({ title, text, format, sourceFile, sourceHtml });
+      await openDocumentText({ title, text, format, sourceFile, sourceHtml, pdfLayout });
       showToast("文档已导入");
       hideImportProgress(350);
     } catch (error) {
@@ -3822,13 +4631,34 @@
 
       const range = selection.getRangeAt(0);
       const rect = range.getBoundingClientRect();
-      const block = (range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+      let block = (range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
         ? range.commonAncestorContainer
         : range.commonAncestorContainer.parentElement)?.closest("[data-block-id]");
+      let blockId = block?.dataset.blockId || "";
+      let context = block?.textContent?.trim() || text;
+      if (!blockId && state.document?.format === "pdf") {
+        const surface = (range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+          ? range.commonAncestorContainer
+          : range.commonAncestorContainer.parentElement)?.closest(".pdf-page-surface");
+        const hit = surface
+          ? pdfBlockAtPoint(
+              surface,
+              rect.left + Math.min(rect.width / 2, 4),
+              rect.top + Math.min(rect.height / 2, 4)
+            )
+          : null;
+        const pdfBlock = hit
+          ? state.blocks.find((item) => item.blockId === hit.dataset.pdfBlockId)
+          : null;
+        if (pdfBlock) {
+          blockId = pdfBlock.blockId;
+          context = pdfBlock.text;
+        }
+      }
       state.selected = {
         term: text,
-        context: block?.textContent?.trim() || text,
-        blockId: block?.dataset.blockId || ""
+        context,
+        blockId
       };
       if (block) {
         const prefixRange = document.createRange();
@@ -3873,10 +4703,23 @@
       .forEach((item) => item.classList.remove("is-active"));
     word.classList.add("is-active");
     elements.selectionToolbar.hidden = true;
+    if (
+      state.settings.translationMode === "split" &&
+      state.document?.format !== "pdf" &&
+      block?.dataset.blockId
+    ) {
+      focusReaderBlock(block.dataset.blockId);
+    }
     openLookup(word.dataset.term, extractSentence(blockText, word.dataset.term));
   }
 
   function bindEvents() {
+    window.addEventListener("resize", () => {
+      clearTimeout(state.resizeTimer);
+      state.resizeTimer = window.setTimeout(() => {
+        if (state.document) renderTranslations();
+      }, 140);
+    }, { passive: true });
     elements.chooseFileButton.addEventListener("click", () => elements.fileInput.click());
     elements.fileInput.addEventListener("change", () => {
       handleFile(elements.fileInput.files[0]);
@@ -3936,11 +4779,24 @@
 
     elements.documentBlocks.addEventListener("click", handleOriginalContentClick);
     elements.splitOriginalContent.addEventListener("click", handleOriginalContentClick);
+    elements.splitTranslationContent.addEventListener("click", handleTranslationClick);
+    elements.pdfPairedView.addEventListener("click", (event) => {
+      handleTranslationClick(event);
+      handlePdfTextClick(event);
+    });
+    elements.splitTranslationContent.addEventListener("pointerover", handleTranslationSentenceOver);
+    elements.pdfPairedView.addEventListener("pointerover", handleTranslationSentenceOver);
+    elements.splitTranslationContent.addEventListener("pointerleave", clearLinkedSentence);
+    elements.pdfPairedView.addEventListener("pointerleave", clearLinkedSentence);
+    elements.splitOriginalContent.addEventListener("scroll", () => syncSplitScroll("source"), { passive: true });
+    elements.splitTranslationContent.addEventListener("scroll", () => syncSplitScroll("translation"), { passive: true });
 
     elements.documentBlocks.addEventListener("mouseup", updateSelectionToolbar);
     elements.documentBlocks.addEventListener("touchend", updateSelectionToolbar);
     elements.splitOriginalContent.addEventListener("mouseup", updateSelectionToolbar);
     elements.splitOriginalContent.addEventListener("touchend", updateSelectionToolbar);
+    elements.pdfPairedView.addEventListener("mouseup", updateSelectionToolbar);
+    elements.pdfPairedView.addEventListener("touchend", updateSelectionToolbar);
     elements.lookupSelectionButton.addEventListener("click", () => {
       if (!state.selected) return;
       elements.selectionToolbar.hidden = true;
