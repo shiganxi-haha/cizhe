@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=6">
+  <link rel="stylesheet" href="./styles.css?v=7">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -182,6 +182,9 @@
               <button class="secondary-button stop-translation-button" id="stopTranslationButton" hidden>
                 停止翻译
               </button>
+              <button class="secondary-button summary-open-button" id="summaryButton">
+                AI 概览
+              </button>
               <span class="translation-status" id="translationStatus">尚未翻译</span>
             </div>
           </header>
@@ -200,6 +203,7 @@
         <div class="reader-panel-tabs" id="readerPanelTabs">
           <button class="is-selected" data-reader-panel="lookup">查词</button>
           <button data-reader-panel="qa">问文档</button>
+          <button data-reader-panel="summary">概览</button>
         </div>
 
         <div class="lookup-pane" id="lookupPane">
@@ -307,6 +311,54 @@
               <button class="primary-button" type="submit" id="askQaButton">提问</button>
             </div>
           </form>
+        </section>
+
+        <section class="summary-pane" id="summaryPane" hidden>
+          <div class="summary-heading">
+            <div>
+              <p class="eyebrow">DOCUMENT OVERVIEW</p>
+              <h2>文档概览</h2>
+            </div>
+            <button class="small-text-button" id="generateSummaryButton">生成概览</button>
+          </div>
+          <div class="summary-running" id="summaryRunning" hidden>
+            <strong id="summaryRunningTitle">正在分析文档</strong>
+            <p id="summaryRunningDetail">正在提取章节和核心观点。</p>
+            <button class="secondary-button" type="button" id="stopSummaryButton">停止生成</button>
+          </div>
+          <p class="summary-status" id="summaryStatus">尚未生成文档概览</p>
+
+          <div class="summary-empty" id="summaryEmpty">
+            <span class="qa-empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M5 4h14v16H5z"></path>
+                <path d="M8 8h8M8 12h8M8 16h5"></path>
+              </svg>
+            </span>
+            <h3>先看懂整篇文档</h3>
+            <p>AI 会生成全文摘要、核心要点、章节提纲和关键术语。长文档会自动分批处理。</p>
+          </div>
+
+          <div class="summary-content" id="summaryContent" hidden>
+            <section class="summary-card">
+              <span class="summary-card-label">OVERVIEW</span>
+              <h3>全文摘要</h3>
+              <p class="summary-overview" id="summaryOverview"></p>
+              <ul class="summary-points" id="summaryKeyPoints"></ul>
+            </section>
+
+            <section class="summary-card">
+              <span class="summary-card-label">OUTLINE</span>
+              <h3>章节提纲</h3>
+              <div class="summary-sections" id="summarySections"></div>
+            </section>
+
+            <section class="summary-card">
+              <span class="summary-card-label">KEY TERMS</span>
+              <h3>关键术语</h3>
+              <div class="summary-terms" id="summaryTerms"></div>
+            </section>
+          </div>
         </section>
       </aside>
     </main>
@@ -501,6 +553,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=6"></script>
+  <script src="./app.js?v=7"></script>
 </body>
 </html>

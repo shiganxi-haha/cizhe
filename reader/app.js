@@ -7,11 +7,12 @@
   const LOOKUP_CACHE_KEY = "cizhe.reader.lookups.v1";
   const LAST_DOCUMENT_KEY = "cizhe.reader.last-document.v1";
   const DB_NAME = "cizhe-reader";
-  const DB_VERSION = 4;
+  const DB_VERSION = 5;
   const DOCUMENT_STORE = "documents";
   const TRANSLATION_STORE = "translations";
   const QA_MESSAGES_STORE = "qaMessages";
   const ANNOTATION_STORE = "annotations";
+  const SUMMARY_STORE = "summaries";
   const MAX_TEXT_BYTES = 1.5 * 1024 * 1024;
   const MAX_PDF_BYTES = 40 * 1024 * 1024;
   const MAX_DOCX_BYTES = 20 * 1024 * 1024;
@@ -50,7 +51,10 @@
     pendingAnnotationSelection: null,
     editingAnnotation: null,
     annotationColor: "yellow",
-    searchTimer: 0
+    searchTimer: 0,
+    summary: null,
+    summaryRunning: false,
+    summaryAbort: null
   };
 
   let pdfjsPromise = null;
@@ -69,6 +73,7 @@
     translateDocumentButton: document.querySelector("#translateDocumentButton"),
     stopTranslationButton: document.querySelector("#stopTranslationButton"),
     translationStatus: document.querySelector("#translationStatus"),
+    summaryButton: document.querySelector("#summaryButton"),
     readingProgressBar: document.querySelector("#readingProgressBar"),
     outlinePanel: document.querySelector("#outlinePanel"),
     sidebarTabs: document.querySelector("#sidebarTabs"),
@@ -116,6 +121,7 @@
     readerPanelTabs: document.querySelector("#readerPanelTabs"),
     lookupPane: document.querySelector("#lookupPane"),
     qaPane: document.querySelector("#qaPane"),
+    summaryPane: document.querySelector("#summaryPane"),
     lookupTerm: document.querySelector("#lookupTerm"),
     lookupContext: document.querySelector("#lookupContext"),
     closeLookupButton: document.querySelector("#closeLookupButton"),
@@ -142,6 +148,18 @@
     askQaButton: document.querySelector("#askQaButton"),
     stopQaButton: document.querySelector("#stopQaButton"),
     clearQaHistoryButton: document.querySelector("#clearQaHistoryButton"),
+    generateSummaryButton: document.querySelector("#generateSummaryButton"),
+    summaryRunning: document.querySelector("#summaryRunning"),
+    summaryRunningTitle: document.querySelector("#summaryRunningTitle"),
+    summaryRunningDetail: document.querySelector("#summaryRunningDetail"),
+    stopSummaryButton: document.querySelector("#stopSummaryButton"),
+    summaryStatus: document.querySelector("#summaryStatus"),
+    summaryEmpty: document.querySelector("#summaryEmpty"),
+    summaryContent: document.querySelector("#summaryContent"),
+    summaryOverview: document.querySelector("#summaryOverview"),
+    summaryKeyPoints: document.querySelector("#summaryKeyPoints"),
+    summarySections: document.querySelector("#summarySections"),
+    summaryTerms: document.querySelector("#summaryTerms"),
     selectionToolbar: document.querySelector("#selectionToolbar"),
     lookupSelectionButton: document.querySelector("#lookupSelectionButton"),
     askSelectionButton: document.querySelector("#askSelectionButton"),
@@ -299,6 +317,11 @@
           annotations.createIndex("blockId", "blockId");
           annotations.createIndex("createdAt", "createdAt");
         }
+        if (!db.objectStoreNames.contains(SUMMARY_STORE)) {
+          const summaries = db.createObjectStore(SUMMARY_STORE, { keyPath: "key" });
+          summaries.createIndex("docId", "docId");
+          summaries.createIndex("createdAt", "createdAt");
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -431,6 +454,28 @@
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(ANNOTATION_STORE, "readwrite");
       transaction.objectStore(ANNOTATION_STORE).delete(id);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  async function getSummaryRecords(docId) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(SUMMARY_STORE, "readonly")
+        .objectStore(SUMMARY_STORE)
+        .index("docId")
+        .getAll(docId);
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function saveSummaryRecord(summary) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(SUMMARY_STORE, "readwrite");
+      transaction.objectStore(SUMMARY_STORE).put(summary);
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error);
     });
@@ -1179,12 +1224,13 @@
   }
 
   function switchReaderPanel(tab, openPanel = false) {
-    const target = tab === "qa" ? "qa" : "lookup";
+    const target = ["lookup", "qa", "summary"].includes(tab) ? tab : "lookup";
     elements.readerPanelTabs.querySelectorAll("[data-reader-panel]").forEach((button) => {
       button.classList.toggle("is-selected", button.dataset.readerPanel === target);
     });
     elements.lookupPane.hidden = target !== "lookup";
     elements.qaPane.hidden = target !== "qa";
+    elements.summaryPane.hidden = target !== "summary";
     if (openPanel) elements.lookupPanel.classList.add("is-open");
     if (target === "qa") {
       elements.qaModelHint.textContent = isApiConfigured()
@@ -1537,6 +1583,296 @@
     }
   }
 
+  function summaryCacheKey() {
+    if (!state.document) return "";
+    return `${state.document.id}|${state.api.model}|${hashText(state.document.text)}`;
+  }
+
+  function renderSummary(summary, statusText = "") {
+    state.summary = summary || null;
+    elements.summaryEmpty.hidden = Boolean(summary);
+    elements.summaryContent.hidden = !summary;
+    elements.generateSummaryButton.textContent = summary ? "重新生成" : "生成概览";
+    elements.summaryStatus.textContent = statusText || (
+      summary ? "概览已保存在本机" : "尚未生成文档概览"
+    );
+    if (!summary) return;
+
+    elements.summaryOverview.textContent = summary.overview || "暂无摘要";
+    elements.summaryKeyPoints.innerHTML = (summary.keyPoints || [])
+      .map((point) => `<li>${escapeHtml(point)}</li>`)
+      .join("");
+    elements.summarySections.innerHTML = (summary.sections || []).length
+      ? summary.sections.map((section) => `
+          <article class="summary-section">
+            <h4>${escapeHtml(section.title || "未命名章节")}</h4>
+            <p>${escapeHtml(section.summary || "")}</p>
+            ${(section.points || []).length
+              ? `<ul class="summary-section-points">${section.points
+                .map((point) => `<li>${escapeHtml(point)}</li>`)
+                .join("")}</ul>`
+              : ""}
+          </article>
+        `).join("")
+      : `<p class="annotation-empty">暂无章节提纲。</p>`;
+    elements.summaryTerms.innerHTML = (summary.terms || []).length
+      ? summary.terms.map((item) => `
+          <div class="summary-term">
+            <div>
+              <strong>${escapeHtml(item.term)}</strong>
+              <span>${escapeHtml(item.meaning || "释义由 AI 生成")}</span>
+            </div>
+            <button type="button" data-summary-term="${escapeHtml(item.term)}" data-summary-meaning="${escapeHtml(item.meaning || "")}" ${wordExists(item.term) ? "disabled" : ""}>
+              ${wordExists(item.term) ? "已在词库" : "加入遮词"}
+            </button>
+          </div>
+        `).join("")
+      : `<p class="annotation-empty">暂无关键术语。</p>`;
+  }
+
+  function syncSummaryControls() {
+    elements.generateSummaryButton.disabled = state.summaryRunning || !state.document;
+    elements.stopSummaryButton.hidden = !state.summaryRunning;
+    elements.summaryRunning.hidden = !state.summaryRunning;
+  }
+
+  function normalizeSummaryData(data) {
+    return {
+      overview: String(data?.overview || "").trim(),
+      keyPoints: Array.isArray(data?.keyPoints)
+        ? data.keyPoints.map((point) => String(point).trim()).filter(Boolean).slice(0, 8)
+        : [],
+      sections: Array.isArray(data?.sections)
+        ? data.sections.map((section) => ({
+          title: String(section?.title || "").trim(),
+          summary: String(section?.summary || "").trim(),
+          points: Array.isArray(section?.points)
+            ? section.points.map((point) => String(point).trim()).filter(Boolean).slice(0, 6)
+            : []
+        })).filter((section) => section.title || section.summary).slice(0, 20)
+        : [],
+      terms: Array.isArray(data?.terms)
+        ? data.terms.map((item) => ({
+          term: String(item?.term || "").trim(),
+          meaning: String(item?.meaning || "").trim()
+        })).filter((item) => item.term).slice(0, 16)
+        : []
+    };
+  }
+
+  function buildSummaryChunks() {
+    const maxChars = 13000;
+    const chunks = [];
+    let currentTitle = "文档开头";
+    let currentText = [];
+    let currentLength = 0;
+    const flush = () => {
+      if (!currentText.length) return;
+      chunks.push({
+        index: chunks.length + 1,
+        title: currentTitle,
+        text: currentText.join("\n\n")
+      });
+      currentText = [];
+      currentLength = 0;
+    };
+    for (const block of state.blocks) {
+      if (block.type === "code") continue;
+      if (block.type === "heading") currentTitle = block.text;
+      const addition = block.text.trim();
+      if (!addition) continue;
+      if (currentLength + addition.length > maxChars && currentText.length) flush();
+      currentText.push(addition);
+      currentLength += addition.length + 2;
+    }
+    flush();
+    return chunks;
+  }
+
+  async function loadSummaryCache() {
+    state.summary = null;
+    if (!state.document) {
+      renderSummary(null);
+      syncSummaryControls();
+      return;
+    }
+    try {
+      const records = await getSummaryRecords(state.document.id);
+      const cached = records.find((record) => record.key === summaryCacheKey());
+      if (cached?.data) {
+        renderSummary(cached.data, "已从本机缓存恢复概览");
+      } else {
+        renderSummary(null);
+      }
+    } catch {
+      renderSummary(null);
+    }
+    syncSummaryControls();
+  }
+
+  async function generateDocumentSummary() {
+    if (!state.document || state.summaryRunning) return;
+    if (!isApiConfigured()) {
+      openApiDialog();
+      showToast("先配置 DeepSeek API");
+      return;
+    }
+    const chunks = buildSummaryChunks();
+    if (!chunks.length) {
+      showToast("文档中没有可总结的文字");
+      return;
+    }
+
+    state.summaryRunning = true;
+    state.summaryAbort = new AbortController();
+    syncSummaryControls();
+    elements.summaryRunningTitle.textContent = "正在分析文档";
+    elements.summaryRunningDetail.textContent = `共 ${chunks.length} 个内容批次。`;
+    elements.summaryStatus.textContent = "正在生成概览…";
+
+    try {
+      let finalData;
+      if (chunks.length === 1) {
+        const response = await requestChatCompletion([
+          {
+            role: "system",
+            content: `你是严谨的长文档总结助手。只能根据文本内容生成简体中文概览。
+只返回合法 JSON，不要 Markdown 或解释：
+{"overview":"全文摘要","keyPoints":["核心要点"],"sections":[{"title":"章节标题","summary":"章节摘要","points":["要点"]}],"terms":[{"term":"英文术语","meaning":"中文解释"}]}
+要求：摘要忠实、不引入外部知识；术语优先选择理解全文所需的关键概念。`
+          },
+          {
+            role: "user",
+            content: JSON.stringify({
+              mode: "single",
+              title: state.document.title,
+              text: chunks[0].text
+            })
+          }
+        ], 2400, state.api, state.summaryAbort.signal);
+        finalData = normalizeSummaryData(parseModelJson(response));
+      } else {
+        const chunkSummaries = [];
+        for (let index = 0; index < chunks.length; index += 1) {
+          if (state.summaryAbort.signal.aborted) throw new DOMException("Aborted", "AbortError");
+          elements.summaryRunningDetail.textContent = `正在提炼第 ${index + 1} / ${chunks.length} 部分…`;
+          const response = await requestChatCompletion([
+            {
+              role: "system",
+              content: `你负责提炼长文档的一个部分。只根据提供内容用简体中文写摘要。
+只返回 JSON：{"title":"章节标题","summary":"简洁摘要","points":["要点"],"terms":[{"term":"英文术语","meaning":"中文解释"}]}
+不要补充外部信息，不要使用 Markdown。`
+            },
+            {
+              role: "user",
+              content: JSON.stringify({
+                mode: "chunk",
+                title: chunks[index].title,
+                text: chunks[index].text
+              })
+            }
+          ], 1500, state.api, state.summaryAbort.signal);
+          const parsedChunk = parseModelJson(response);
+          chunkSummaries.push({
+            title: String(parsedChunk.title || chunks[index].title).trim(),
+            summary: String(parsedChunk.summary || parsedChunk.overview || "").trim(),
+            points: Array.isArray(parsedChunk.points)
+              ? parsedChunk.points.map((point) => String(point).trim()).filter(Boolean).slice(0, 6)
+              : [],
+            terms: Array.isArray(parsedChunk.terms)
+              ? parsedChunk.terms.map((item) => ({
+                term: String(item?.term || "").trim(),
+                meaning: String(item?.meaning || "").trim()
+              })).filter((item) => item.term).slice(0, 8)
+              : []
+          });
+        }
+
+        elements.summaryRunningDetail.textContent = "正在汇总章节摘要和关键术语…";
+        const response = await requestChatCompletion([
+          {
+            role: "system",
+            content: `你负责汇总一组章节摘要，形成全文概览。只能依据提供的摘要。
+只返回 JSON：{"overview":"全文摘要","keyPoints":["核心要点"],"sections":[{"title":"章节标题","summary":"章节摘要","points":["要点"]}],"terms":[{"term":"英文术语","meaning":"中文解释"}]}
+使用简体中文，不要引入外部知识或 Markdown。`
+          },
+          {
+            role: "user",
+            content: JSON.stringify({
+              mode: "final",
+              title: state.document.title,
+              chunks: chunkSummaries
+            })
+          }
+        ], 2400, state.api, state.summaryAbort.signal);
+        finalData = normalizeSummaryData(parseModelJson(response));
+      }
+
+      if (!finalData.overview && !finalData.keyPoints.length) {
+        throw new Error("模型没有返回有效的概览内容");
+      }
+      const record = {
+        key: summaryCacheKey(),
+        docId: state.document.id,
+        model: state.api.model,
+        contentHash: hashText(state.document.text),
+        data: finalData,
+        createdAt: Date.now()
+      };
+      await saveSummaryRecord(record);
+      renderSummary(finalData, `概览已生成并保存 · ${chunks.length} 个批次`);
+      showToast("文档概览已生成");
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        elements.summaryStatus.textContent = "概览生成已停止";
+        showToast("概览生成已停止");
+      } else {
+        elements.summaryStatus.textContent = "概览生成失败";
+        showToast(formatApiError(error), 5000);
+      }
+    } finally {
+      state.summaryRunning = false;
+      state.summaryAbort = null;
+      syncSummaryControls();
+    }
+  }
+
+  async function openSummaryPanel(autoGenerate = true) {
+    if (!state.document) {
+      showToast("先导入一篇文档");
+      return;
+    }
+    switchReaderPanel("summary", true);
+    syncSummaryControls();
+    if (!state.summary && autoGenerate) await generateDocumentSummary();
+  }
+
+  function addSummaryTerm(term, meaning) {
+    if (!term || wordExists(term)) return;
+    let words;
+    try {
+      words = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
+      if (!Array.isArray(words)) words = [];
+    } catch {
+      words = [];
+    }
+    words.push({
+      id: makeId(),
+      term,
+      meaning: meaning || "",
+      context: "",
+      example: "",
+      exampleZh: "",
+      source: `阅读器摘要 · ${state.document?.title || "未命名文章"}`,
+      status: "active",
+      createdAt: new Date().toISOString(),
+      statusChangedAt: null
+    });
+    localStorage.setItem(WORDS_KEY, JSON.stringify(words));
+    renderSummary(state.summary, "关键术语已加入遮词");
+    showToast(`“${term}”已加入遮词词库`);
+  }
+
   function jumpToCitation(blockId) {
     const block = elements.documentBlocks.querySelector(
       `[data-block-id="${CSS.escape(blockId)}"]`
@@ -1587,16 +1923,20 @@
   async function showDocument(record) {
     if (state.translationAbort) state.translationAbort.abort();
     if (state.qaAbort) state.qaAbort.abort();
+    if (state.summaryAbort) state.summaryAbort.abort();
     state.translationRunning = false;
     state.translationAbort = null;
     state.qaStreaming = false;
     state.qaAbort = null;
+    state.summaryRunning = false;
+    state.summaryAbort = null;
     state.qaMessages = [];
     state.qaSelection = null;
     state.document = record;
     state.blocks = parseBlocks(record.text, record.id);
     state.translations = new Map();
     state.annotations = new Map();
+    state.summary = null;
     state.pendingAnnotationSelection = null;
     state.selected = null;
     state.result = null;
@@ -1620,10 +1960,12 @@
     renderQaMessages();
     syncQaControls();
     renderAnnotations();
+    renderSummary(null);
     switchReaderPanel("lookup");
     loadCachedTranslations().catch(() => {});
     loadQaHistory().catch(() => {});
     loadAnnotations().catch(() => {});
+    loadSummaryCache().catch(() => {});
     window.scrollTo({ top: 0 });
     requestAnimationFrame(() => {
       restoreProgress(record.progress || 0);
@@ -1633,15 +1975,19 @@
   function showWelcome() {
     if (state.translationAbort) state.translationAbort.abort();
     if (state.qaAbort) state.qaAbort.abort();
+    if (state.summaryAbort) state.summaryAbort.abort();
     state.translationRunning = false;
     state.translationAbort = null;
     state.qaStreaming = false;
     state.qaAbort = null;
+    state.summaryRunning = false;
+    state.summaryAbort = null;
     state.document = null;
     state.blocks = [];
     state.outline = [];
     state.translations = new Map();
     state.annotations = new Map();
+    state.summary = null;
     state.pendingAnnotationSelection = null;
     state.qaMessages = [];
     state.qaSelection = null;
@@ -1657,6 +2003,8 @@
     renderQaMessages();
     syncQaControls();
     renderAnnotations();
+    renderSummary(null);
+    syncSummaryControls();
     syncTranslationControls();
     window.scrollTo({ top: 0 });
   }
@@ -2015,6 +2363,7 @@
     elements.apiDialog.close();
     updateApiState();
     if (state.document) loadCachedTranslations().catch(() => {});
+    if (state.document) loadSummaryCache().catch(() => {});
     showToast("DeepSeek 设置已保存");
   }
 
@@ -2505,6 +2854,7 @@
     });
 
     elements.qaButton.addEventListener("click", openQaPanel);
+    elements.summaryButton.addEventListener("click", () => openSummaryPanel(true));
     elements.searchButton.addEventListener("click", openSearchDialog);
     elements.searchInput.addEventListener("input", () => {
       clearTimeout(state.searchTimer);
@@ -2552,6 +2902,15 @@
     elements.qaMessages.addEventListener("click", (event) => {
       const citation = event.target.closest("[data-citation-block]");
       if (citation) jumpToCitation(citation.dataset.citationBlock);
+    });
+    elements.generateSummaryButton.addEventListener("click", generateDocumentSummary);
+    elements.stopSummaryButton.addEventListener("click", () => {
+      if (state.summaryAbort) state.summaryAbort.abort();
+    });
+    elements.summaryTerms.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-summary-term]");
+      if (!button) return;
+      addSummaryTerm(button.dataset.summaryTerm, button.dataset.summaryMeaning || "");
     });
 
     elements.sidebarTabs.addEventListener("click", (event) => {
@@ -2700,6 +3059,7 @@
   bindEvents();
   syncTranslationControls();
   syncQaControls();
+  syncSummaryControls();
   restoreLastDocument();
   registerServiceWorker();
 })();
