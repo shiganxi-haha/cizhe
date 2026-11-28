@@ -734,6 +734,61 @@ html[data-theme="dark"] .moon-icon {
   font-size: 10px;
 }
 
+.translation-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 23px;
+}
+
+.translation-mode {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-soft);
+}
+
+.translation-mode button {
+  min-height: 34px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.translation-mode button.is-selected {
+  background: var(--surface);
+  box-shadow: 0 2px 7px rgba(55, 47, 36, 0.08);
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.translate-button,
+.stop-translation-button {
+  min-height: 41px;
+  padding: 0 13px;
+  border-color: var(--green);
+  color: var(--green);
+  font-size: 10px;
+}
+
+.stop-translation-button {
+  border-color: rgba(227, 140, 110, 0.4);
+  color: var(--coral-deep);
+}
+
+.translation-status {
+  color: var(--faint);
+  font-size: 9px;
+}
+
 .document-blocks {
   font-family: var(--serif);
   font-size: var(--reader-font-size);
@@ -803,6 +858,38 @@ html[data-theme="dark"] .moon-icon {
   font-size: 0.68em;
   line-height: 1.55;
   white-space: pre-wrap;
+}
+
+.block-translation {
+  position: relative;
+  margin: -0.56em 0 1.6em;
+  padding: 0.5em 0 0.5em 1.15em;
+  border-left: 2px solid var(--green);
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: calc(var(--reader-font-size) * 0.76);
+  line-height: 1.78;
+  white-space: pre-wrap;
+}
+
+.block-translation::before {
+  position: absolute;
+  top: 0.65em;
+  left: 0.36em;
+  color: var(--green);
+  font-family: var(--sans);
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  content: "译";
+}
+
+.reader-block.is-translation-hidden {
+  display: none;
+}
+
+.document-blocks.is-translating .reader-block {
+  opacity: 0.75;
 }
 
 .reader-word {
