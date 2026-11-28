@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=5">
+  <link rel="stylesheet" href="./styles.css?v=6">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -33,6 +33,13 @@
       <div class="document-title" id="documentTitle">轻读模式</div>
 
       <div class="reader-actions">
+        <button class="toolbar-button" id="searchButton" title="全文搜索">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5"></circle>
+            <path d="m16 16 4 4"></path>
+          </svg>
+          <span>搜索</span>
+        </button>
         <button class="toolbar-button" id="documentsButton" title="最近阅读">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 7h16v13H4zM3 4h18v3H3z"></path>
@@ -102,6 +109,7 @@
             <h2>我的批注</h2>
             <span id="annotationCount">0</span>
           </div>
+          <button class="annotation-export-button" id="exportAnnotationsButton">导出 Markdown</button>
           <div class="annotation-list" id="annotationList"></div>
         </section>
       </aside>
@@ -380,6 +388,29 @@
     </form>
   </dialog>
 
+  <dialog class="app-dialog search-dialog" id="searchDialog">
+    <div class="dialog-heading search-dialog-heading">
+      <div>
+        <p class="eyebrow">SEARCH DOCUMENT</p>
+        <h2>全文搜索</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog="searchDialog" aria-label="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="search-input-wrap">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.5"></circle>
+        <path d="m16 16 4 4"></path>
+      </svg>
+      <input id="searchInput" type="search" placeholder="搜索单词、短语或中文内容" autocomplete="off">
+    </div>
+    <p class="search-status" id="searchStatus">输入关键词开始搜索</p>
+    <div class="search-results" id="searchResults"></div>
+  </dialog>
+
   <dialog class="app-dialog" id="documentsDialog">
     <div class="dialog-heading">
       <div>
@@ -470,6 +501,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=5"></script>
+  <script src="./app.js?v=6"></script>
 </body>
 </html>

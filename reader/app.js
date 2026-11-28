@@ -49,7 +49,8 @@
     qaAbort: null,
     pendingAnnotationSelection: null,
     editingAnnotation: null,
-    annotationColor: "yellow"
+    annotationColor: "yellow",
+    searchTimer: 0
   };
 
   let pdfjsPromise = null;
@@ -76,9 +77,11 @@
     annotationTabCount: document.querySelector("#annotationTabCount"),
     annotationCount: document.querySelector("#annotationCount"),
     annotationList: document.querySelector("#annotationList"),
+    exportAnnotationsButton: document.querySelector("#exportAnnotationsButton"),
     outlineList: document.querySelector("#outlineList"),
     outlineButton: document.querySelector("#outlineButton"),
     qaButton: document.querySelector("#qaButton"),
+    searchButton: document.querySelector("#searchButton"),
     closeOutlineButton: document.querySelector("#closeOutlineButton"),
     fileInput: document.querySelector("#fileInput"),
     dropZone: document.querySelector("#dropZone"),
@@ -151,6 +154,10 @@
     annotationColors: document.querySelector("#annotationColors"),
     annotationNote: document.querySelector("#annotationNote"),
     deleteAnnotationButton: document.querySelector("#deleteAnnotationButton"),
+    searchDialog: document.querySelector("#searchDialog"),
+    searchInput: document.querySelector("#searchInput"),
+    searchStatus: document.querySelector("#searchStatus"),
+    searchResults: document.querySelector("#searchResults"),
     apiDialog: document.querySelector("#apiDialog"),
     apiForm: document.querySelector("#apiForm"),
     apiPreset: document.querySelector("#apiPreset"),
@@ -612,6 +619,7 @@
     const count = annotations.length;
     elements.annotationTabCount.textContent = String(count);
     elements.annotationCount.textContent = String(count);
+    elements.exportAnnotationsButton.disabled = count === 0;
     if (!count) {
       elements.annotationList.innerHTML = `<p class="annotation-empty">选中正文中的文字后，可以添加高亮或批注。批注会保存在当前设备。</p>`;
       return;
@@ -626,6 +634,63 @@
         </div>
       </article>
     `).join("");
+  }
+
+  function exportAnnotationsMarkdown() {
+    if (!state.document || !state.annotations.size) {
+      showToast("当前文档还没有批注");
+      return;
+    }
+    const colorNames = {
+      yellow: "黄色",
+      green: "绿色",
+      blue: "蓝色",
+      pink: "粉色"
+    };
+    const blockIndex = new Map(state.blocks.map((block) => [block.blockId, block.index]));
+    const annotations = [...state.annotations.values()].sort((a, b) =>
+      (blockIndex.get(a.blockId) ?? 0) - (blockIndex.get(b.blockId) ?? 0) ||
+      a.range.start - b.range.start
+    );
+    const lines = [
+      `# ${state.document.title} · 批注`,
+      "",
+      `- 导出时间：${new Intl.DateTimeFormat("zh-CN", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+      }).format(new Date())}`,
+      `- 批注数量：${annotations.length}`,
+      ""
+    ];
+    annotations.forEach((annotation, index) => {
+      const paragraph = (blockIndex.get(annotation.blockId) ?? 0) + 1;
+      lines.push(`## ${index + 1}. 第 ${paragraph} 段`);
+      lines.push("");
+      lines.push(`- 颜色：${colorNames[annotation.color] || annotation.color}`);
+      lines.push("");
+      lines.push(annotation.quote.split(/\r?\n/).map((line) => `> ${line}`).join("\n"));
+      if (annotation.note) {
+        lines.push("");
+        lines.push("**备注：**");
+        lines.push("");
+        lines.push(annotation.note);
+      }
+      lines.push("");
+    });
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const safeTitle = state.document.title.replace(/[\\/:*?"<>|]/g, "-").slice(0, 60) || "文档";
+    link.href = url;
+    link.download = `${safeTitle}-批注.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+    showToast("批注 Markdown 已导出");
   }
 
   function getAnnotationBlockElement(annotation) {
@@ -844,6 +909,76 @@
     if (window.matchMedia("(max-width: 1199px)").matches) {
       elements.outlinePanel.classList.remove("is-open");
     }
+  }
+
+  function openSearchDialog() {
+    if (!state.document) {
+      showToast("先导入一篇文档");
+      return;
+    }
+    elements.searchInput.value = "";
+    elements.searchStatus.textContent = "输入关键词开始搜索";
+    elements.searchResults.innerHTML = "";
+    elements.searchDialog.showModal();
+    window.setTimeout(() => elements.searchInput.focus(), 80);
+  }
+
+  function formatSearchSnippet(text, query) {
+    const escaped = escapeHtml(text);
+    const pattern = new RegExp(escapeRegex(escapeHtml(query)), "gi");
+    return escaped.replace(pattern, (match) => `<mark>${match}</mark>`);
+  }
+
+  function runDocumentSearch() {
+    const query = elements.searchInput.value.trim();
+    if (!query) {
+      elements.searchStatus.textContent = "输入关键词开始搜索";
+      elements.searchResults.innerHTML = "";
+      return;
+    }
+    const lowerQuery = query.toLowerCase();
+    const matches = [];
+    for (const block of state.blocks) {
+      const lowerText = block.text.toLowerCase();
+      const firstIndex = lowerText.indexOf(lowerQuery);
+      if (firstIndex < 0) continue;
+      const occurrences = lowerText.split(lowerQuery).length - 1;
+      const start = Math.max(0, firstIndex - 65);
+      const end = Math.min(block.text.length, firstIndex + query.length + 100);
+      const prefix = start > 0 ? "…" : "";
+      const suffix = end < block.text.length ? "…" : "";
+      matches.push({
+        block,
+        occurrences,
+        snippet: `${prefix}${block.text.slice(start, end)}${suffix}`
+      });
+    }
+    elements.searchStatus.textContent = matches.length
+      ? `找到 ${matches.length} 个包含“${query}”的段落`
+      : `没有找到“${query}”`;
+    elements.searchResults.innerHTML = matches.length
+      ? matches.slice(0, 100).map((match) => `
+          <button class="search-result" type="button" data-search-block="${escapeHtml(match.block.blockId)}">
+            <span class="search-result-meta">
+              <span>第 ${match.block.index + 1} 段 · ${match.block.type === "heading" ? "标题" : "正文"}</span>
+              <span>${match.occurrences} 处匹配</span>
+            </span>
+            <p class="search-result-snippet">${formatSearchSnippet(match.snippet, query)}</p>
+          </button>
+        `).join("")
+      : `<p class="search-empty">换一个关键词试试，搜索会覆盖标题和全部正文段落。</p>`;
+  }
+
+  function jumpToSearchResult(blockId) {
+    if (state.settings.translationMode === "translated") setTranslationMode("paired");
+    const block = elements.documentBlocks.querySelector(
+      `[data-block-id="${CSS.escape(blockId)}"]`
+    );
+    if (!block) return;
+    elements.searchDialog.close();
+    block.scrollIntoView({ behavior: "smooth", block: "center" });
+    block.classList.remove("block-flash");
+    requestAnimationFrame(() => block.classList.add("block-flash"));
   }
 
   function countWords(text) {
@@ -2370,6 +2505,22 @@
     });
 
     elements.qaButton.addEventListener("click", openQaPanel);
+    elements.searchButton.addEventListener("click", openSearchDialog);
+    elements.searchInput.addEventListener("input", () => {
+      clearTimeout(state.searchTimer);
+      state.searchTimer = window.setTimeout(runDocumentSearch, 120);
+    });
+    elements.searchInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        runDocumentSearch();
+        elements.searchResults.querySelector("[data-search-block]")?.click();
+      }
+    });
+    elements.searchResults.addEventListener("click", (event) => {
+      const result = event.target.closest("[data-search-block]");
+      if (result) jumpToSearchResult(result.dataset.searchBlock);
+    });
     elements.readerPanelTabs.addEventListener("click", (event) => {
       const button = event.target.closest("[data-reader-panel]");
       if (button) switchReaderPanel(button.dataset.readerPanel);
@@ -2430,6 +2581,7 @@
     elements.deleteAnnotationButton.addEventListener("click", () => {
       if (state.editingAnnotation) deleteAnnotationById(state.editingAnnotation.id);
     });
+    elements.exportAnnotationsButton.addEventListener("click", exportAnnotationsMarkdown);
 
     [elements.openApiFromEmptyButton, elements.configureApiButton].forEach((button) => {
       button.addEventListener("click", openApiDialog);
@@ -2528,6 +2680,12 @@
     document.addEventListener("mousedown", (event) => {
       if (!elements.selectionToolbar.contains(event.target)) {
         elements.selectionToolbar.hidden = true;
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && state.document) {
+        event.preventDefault();
+        openSearchDialog();
       }
     });
   }
