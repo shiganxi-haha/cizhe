@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=14">
+  <link rel="stylesheet" href="./styles.css?v=15">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -152,6 +152,7 @@
 
     <main class="reader-layout" id="readerLayout" hidden>
       <aside class="outline-panel" id="outlinePanel">
+        <div class="panel-resizer panel-resizer-left" id="leftPanelResizer" role="separator" aria-orientation="vertical" aria-label="调整左侧栏宽度" tabindex="0"></div>
         <div class="outline-heading">
           <span class="eyebrow">CONTENTS</span>
           <button class="panel-close" id="closeOutlineButton" aria-label="关闭目录">
@@ -278,6 +279,7 @@
       </section>
 
       <aside class="lookup-panel" id="lookupPanel">
+        <div class="panel-resizer panel-resizer-right" id="rightPanelResizer" role="separator" aria-orientation="vertical" aria-label="调整右侧栏宽度" tabindex="0"></div>
         <button class="lookup-sheet-handle" id="lookupSheetHandle" aria-label="关闭查词面板">
           <span></span>
         </button>
@@ -703,6 +705,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=14"></script>
+  <script src="./app.js?v=15"></script>
 </body>
 </html>

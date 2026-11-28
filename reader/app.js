@@ -100,6 +100,7 @@
     summaryButton: document.querySelector("#summaryButton"),
     readingProgressBar: document.querySelector("#readingProgressBar"),
     outlinePanel: document.querySelector("#outlinePanel"),
+    leftPanelResizer: document.querySelector("#leftPanelResizer"),
     sidebarTabs: document.querySelector("#sidebarTabs"),
     outlineTabPane: document.querySelector("#outlineTabPane"),
     annotationsTabPane: document.querySelector("#annotationsTabPane"),
@@ -139,6 +140,7 @@
     resetReadingSettingsButton: document.querySelector("#resetReadingSettingsButton"),
     themeButton: document.querySelector("#themeButton"),
     lookupPanel: document.querySelector("#lookupPanel"),
+    rightPanelResizer: document.querySelector("#rightPanelResizer"),
     lookupSheetHandle: document.querySelector("#lookupSheetHandle"),
     lookupEmpty: document.querySelector("#lookupEmpty"),
     lookupContent: document.querySelector("#lookupContent"),
@@ -266,6 +268,8 @@
       fontSize: 19,
       lineHeight: 1.85,
       contentWidth: 720,
+      leftPanelWidth: 220,
+      rightPanelWidth: 360,
       theme: "light",
       translationMode: "original",
       ...loadJson(READER_SETTINGS_KEY, {})
@@ -310,6 +314,8 @@
     root.style.setProperty("--reader-font-size", `${state.settings.fontSize}px`);
     root.style.setProperty("--reader-line-height", state.settings.lineHeight);
     root.style.setProperty("--reader-width", `${state.settings.contentWidth}px`);
+    root.style.setProperty("--left-panel-width", `${state.settings.leftPanelWidth}px`);
+    root.style.setProperty("--right-panel-width", `${state.settings.rightPanelWidth}px`);
     elements.fontSizeRange.value = state.settings.fontSize;
     elements.lineHeightRange.value = state.settings.lineHeight;
     elements.contentWidthRange.value = state.settings.contentWidth;
@@ -2923,6 +2929,55 @@
     elements.lookupPanel.classList.toggle("is-open", visible && overlayMode);
   }
 
+  function clampPanelWidth(side, width) {
+    const viewportWidth = window.innerWidth;
+    if (side === "left") {
+      const max = Math.min(420, Math.max(180, viewportWidth - state.settings.rightPanelWidth - 440));
+      return Math.round(Math.min(max, Math.max(180, width)));
+    }
+    const leftWidth = state.leftPanelVisible && viewportWidth >= 1200
+      ? state.settings.leftPanelWidth
+      : 0;
+    const max = Math.min(560, Math.max(280, viewportWidth - leftWidth - 440));
+    return Math.round(Math.min(max, Math.max(280, width)));
+  }
+
+  function setPanelWidth(side, width, persist = false) {
+    const value = clampPanelWidth(side, width);
+    if (side === "left") state.settings.leftPanelWidth = value;
+    else state.settings.rightPanelWidth = value;
+    document.documentElement.style.setProperty(
+      side === "left" ? "--left-panel-width" : "--right-panel-width",
+      `${value}px`
+    );
+    if (persist) saveReaderSettings();
+  }
+
+  function startPanelResize(side, event) {
+    if (window.matchMedia("(max-width: 980px)").matches) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = side === "left"
+      ? state.settings.leftPanelWidth
+      : state.settings.rightPanelWidth;
+    document.body.classList.add("is-resizing-panels");
+
+    const onMove = (moveEvent) => {
+      const delta = moveEvent.clientX - startX;
+      setPanelWidth(side, side === "left" ? startWidth + delta : startWidth - delta);
+    };
+    const onUp = () => {
+      document.body.classList.remove("is-resizing-panels");
+      saveReaderSettings();
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
   async function showLibraryView() {
     if (state.translationAbort) state.translationAbort.abort();
     if (state.qaAbort) state.qaAbort.abort();
@@ -3675,6 +3730,26 @@
     elements.outlineButton.addEventListener("click", toggleLeftPanel);
     elements.closeOutlineButton.addEventListener("click", () => {
       setLeftPanelVisible(false);
+    });
+    elements.leftPanelResizer.addEventListener("pointerdown", (event) => startPanelResize("left", event));
+    elements.rightPanelResizer.addEventListener("pointerdown", (event) => startPanelResize("right", event));
+    elements.leftPanelResizer.addEventListener("keydown", (event) => {
+      if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      event.preventDefault();
+      setPanelWidth(
+        "left",
+        state.settings.leftPanelWidth + (event.key === "ArrowRight" ? 12 : -12),
+        true
+      );
+    });
+    elements.rightPanelResizer.addEventListener("keydown", (event) => {
+      if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      event.preventDefault();
+      setPanelWidth(
+        "right",
+        state.settings.rightPanelWidth + (event.key === "ArrowLeft" ? 12 : -12),
+        true
+      );
     });
     elements.outlineList.addEventListener("click", (event) => {
       const item = event.target.closest("[data-block-id]");
