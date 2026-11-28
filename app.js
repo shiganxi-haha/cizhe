@@ -1,0 +1,1155 @@
+(() => {
+  "use strict";
+
+  const WORDS_KEY = "cizhe.words.v1";
+  const SETTINGS_KEY = "cizhe.settings.v1";
+  const OCR_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+
+  const STOP_WORDS = new Set(`
+    a about above after again against all am an and any are aren't as at be because been before
+    being below between both but by can can't cannot could couldn't did didn't do does doesn't
+    doing don't down during each few for from further had hadn't has hasn't have haven't having
+    he he'd he'll he's her here here's hers herself him himself his how how's i i'd i'll i'm
+    i've if in into is isn't it it's its itself just let's me more most mustn't my myself no nor
+    not of off on once only or other ought our ours ourselves out over own same shan't she she'd
+    she'll she's should shouldn't so some such than that that's the their theirs them themselves
+    then there there's these they they'd they'll they're they've this those through to too under
+    until up very was wasn't we we'd we'll we're we've were weren't what what's when when's where
+    where's which while who who's whom why why's with won't would wouldn't you you'd you'll you're
+    you've your yours yourself yourselves also may might must shall will upon among within without
+    one two three four five six seven eight nine ten us use used using per via etc
+  `.trim().split(/\s+/));
+
+  const BUILT_IN_MEANINGS = {
+    resilient: "有韧性的；能迅速恢复的",
+    subtle: "微妙的；不易察觉的",
+    retain: "保留；记住",
+    deliberate: "深思熟虑的；故意的",
+    procrastinate: "拖延",
+    ambiguous: "模棱两可的；含糊的",
+    inevitable: "不可避免的",
+    coherent: "连贯的；条理清楚的",
+    compelling: "令人信服的；引人入胜的",
+    reluctant: "不情愿的；勉强的",
+    perceive: "察觉；理解",
+    perspective: "视角；观点",
+    insight: "洞察力；深刻理解",
+    threshold: "门槛；临界点",
+    constraint: "限制；约束",
+    accommodate: "容纳；适应；顾及",
+    acknowledge: "承认；确认收到",
+    advocate: "提倡；拥护者",
+    alleviate: "减轻；缓解",
+    ambiguous: "模棱两可的",
+    anticipate: "预期；预料",
+    arbitrary: "任意的；武断的",
+    assess: "评估；判断",
+    assumption: "假设；假定",
+    attribute: "把……归因于；特征",
+    authentic: "真实的；可信的",
+    coherent: "连贯的",
+    comprehensive: "全面的；综合的",
+    conceive: "构想；设想",
+    consistent: "一致的；持续的",
+    controversy: "争议；争论",
+    conventional: "传统的；常规的",
+    crucial: "至关重要的",
+    cumulative: "累积的",
+    deteriorate: "恶化；变坏",
+    differentiate: "区分；使不同",
+    diminish: "减少；削弱",
+    distinguish: "区分；辨别",
+    diverse: "多样的；不同的",
+    elaborate: "详尽说明；精心制作的",
+    emerge: "出现；显露",
+    empirical: "以经验为依据的；实证的",
+    enhance: "增强；提高",
+    equivalent: "等同的；等价物",
+    ethical: "道德的；伦理的",
+    evaluate: "评价；评估",
+    evident: "明显的；清楚的",
+    exaggerate: "夸大；夸张",
+    facilitate: "促进；使便利",
+    feasible: "可行的",
+    fluctuate: "波动；起伏",
+    fundamental: "根本的；基础的",
+    hypothesis: "假设；假说",
+    implement: "实施；执行",
+    imply: "暗示；意味着",
+    incentive: "激励；动机",
+    indicate: "表明；指出",
+    inevitable: "不可避免的",
+    infer: "推断；推论",
+    inherent: "固有的；内在的",
+    innovative: "创新的",
+    interpret: "解释；理解",
+    intuitive: "直觉的；易懂的",
+    justify: "证明……合理；为……辩护",
+    maintain: "维持；主张",
+    manipulate: "操纵；巧妙处理",
+    mechanism: "机制；原理",
+    mitigate: "减轻；缓和",
+    modify: "修改；调整",
+    notion: "概念；看法",
+    objective: "客观的；目标",
+    obtain: "获得；得到",
+    obstacle: "障碍；阻碍",
+    perceive: "察觉；理解",
+    persistent: "持续的；坚持不懈的",
+    plausible: "看似合理的；可信的",
+    preliminary: "初步的；预备性的",
+    presume: "推测；假定",
+    prevalent: "普遍的；流行的",
+    profound: "深刻的；深远的",
+    promote: "促进；推广",
+    prospect: "前景；可能性",
+    reinforce: "加强；强化",
+    relevant: "相关的；切题的",
+    resolve: "解决；决心",
+    resource: "资源；资料",
+    skeptical: "怀疑的",
+    substantial: "大量的；实质性的",
+    sustain: "维持；支撑",
+    tentative: "暂定的；试探性的",
+    transform: "改变；转变",
+    undermine: "削弱；破坏",
+    vague: "模糊的；不明确的",
+    vulnerable: "脆弱的；易受伤害的"
+  };
+
+  const DEMO_WORDS = [
+    {
+      term: "resilient",
+      meaning: "有韧性的；能迅速恢复的",
+      context: "A resilient reader does not abandon a difficult book after the first confusing page.",
+      source: "示例卡"
+    },
+    {
+      term: "retain",
+      meaning: "保留；记住",
+      context: "We retain more when a new word appears inside a meaningful sentence.",
+      source: "示例卡"
+    },
+    {
+      term: "deliberate",
+      meaning: "深思熟虑的；故意的",
+      context: "Her reading habit is not accidental; it is a deliberate daily practice.",
+      source: "示例卡"
+    },
+    {
+      term: "subtle",
+      meaning: "微妙的；不易察觉的",
+      context: "The difference between the two expressions is subtle but important.",
+      source: "示例卡"
+    }
+  ];
+
+  const SAMPLE_TEXT = `The best reading habit is rarely dramatic. A resilient reader chooses a few difficult passages, returns to them deliberately, and does not confuse familiarity with real understanding. When a word feels subtle or uncertain, write it down with the sentence that made it memorable. A small, curated list is easier to retain than a large collection of words you have never had to use.`;
+
+  const state = {
+    words: loadWords(),
+    settings: loadSettings(),
+    currentView: "study",
+    search: "",
+    candidates: [],
+    candidateSource: "粘贴文本",
+    archiveFilter: "known",
+    photoUrl: "",
+    ocrWorker: null,
+    ocrRunning: false
+  };
+
+  const elements = {
+    views: [...document.querySelectorAll(".view")],
+    viewButtons: [...document.querySelectorAll("[data-view-target]")],
+    activeNavCount: document.querySelector("#activeNavCount"),
+    heroCount: document.querySelector("#heroCount"),
+    activeCount: document.querySelector("#activeCount"),
+    knownCount: document.querySelector("#knownCount"),
+    weekCount: document.querySelector("#weekCount"),
+    wordGrid: document.querySelector("#wordGrid"),
+    studyEmpty: document.querySelector("#studyEmpty"),
+    searchEmpty: document.querySelector("#searchEmpty"),
+    searchInput: document.querySelector("#searchInput"),
+    clearSearchButton: document.querySelector("#clearSearchButton"),
+    maskModeControl: document.querySelector("#maskModeControl"),
+    loadDemoButton: document.querySelector("#loadDemoButton"),
+    sourceInput: document.querySelector("#sourceInput"),
+    importText: document.querySelector("#importText"),
+    loadSampleTextButton: document.querySelector("#loadSampleTextButton"),
+    extractTextButton: document.querySelector("#extractTextButton"),
+    candidateSection: document.querySelector("#candidateSection"),
+    candidateList: document.querySelector("#candidateList"),
+    candidateSummary: document.querySelector("#candidateSummary"),
+    toggleAllCandidatesButton: document.querySelector("#toggleAllCandidatesButton"),
+    addCandidatesButton: document.querySelector("#addCandidatesButton"),
+    cameraInput: document.querySelector("#cameraInput"),
+    photoInput: document.querySelector("#photoInput"),
+    photoDrop: document.querySelector("#photoDrop"),
+    photoPreview: document.querySelector("#photoPreview"),
+    photoPreviewImage: document.querySelector("#photoPreviewImage"),
+    ocrStatus: document.querySelector("#ocrStatus"),
+    ocrPercent: document.querySelector("#ocrPercent"),
+    ocrProgressBar: document.querySelector("#ocrProgressBar"),
+    ocrDetail: document.querySelector("#ocrDetail"),
+    manualWordForm: document.querySelector("#manualWordForm"),
+    manualTerm: document.querySelector("#manualTerm"),
+    manualMeaning: document.querySelector("#manualMeaning"),
+    manualContext: document.querySelector("#manualContext"),
+    archiveBigCount: document.querySelector("#archiveBigCount"),
+    archiveFilterControl: document.querySelector("#archiveFilterControl"),
+    archiveList: document.querySelector("#archiveList"),
+    archiveEmpty: document.querySelector("#archiveEmpty"),
+    exportButton: document.querySelector("#exportButton"),
+    importBackupButton: document.querySelector("#importBackupButton"),
+    backupInput: document.querySelector("#backupInput"),
+    editDialog: document.querySelector("#editDialog"),
+    editForm: document.querySelector("#editForm"),
+    editWordId: document.querySelector("#editWordId"),
+    editTerm: document.querySelector("#editTerm"),
+    editMeaning: document.querySelector("#editMeaning"),
+    editContext: document.querySelector("#editContext"),
+    editSource: document.querySelector("#editSource"),
+    toast: document.querySelector("#toast"),
+    toastMessage: document.querySelector("#toastMessage"),
+    toastAction: document.querySelector("#toastAction")
+  };
+
+  let toastTimer = 0;
+  let toastCallback = null;
+  let tesseractLoadPromise = null;
+
+  function loadWords() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
+      return Array.isArray(parsed) ? parsed.filter(isValidWord).map(normalizeWord) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function loadSettings() {
+    const defaults = { maskMode: "hide-zh" };
+    try {
+      return { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+    } catch {
+      return defaults;
+    }
+  }
+
+  function isValidWord(word) {
+    return word && typeof word.term === "string" && word.term.trim();
+  }
+
+  function normalizeWord(word) {
+    return {
+      id: word.id || makeId(),
+      term: String(word.term || "").trim(),
+      meaning: String(word.meaning || "").trim(),
+      context: String(word.context || "").trim(),
+      source: String(word.source || "未注明来源").trim(),
+      status: ["active", "known", "deleted"].includes(word.status) ? word.status : "active",
+      createdAt: word.createdAt || new Date().toISOString(),
+      statusChangedAt: word.statusChangedAt || null
+    };
+  }
+
+  function saveWords() {
+    localStorage.setItem(WORDS_KEY, JSON.stringify(state.words));
+  }
+
+  function saveSettings() {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+  }
+
+  function makeId() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#039;");
+  }
+
+  function escapeRegex(value) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  function formatDate(isoDate) {
+    const date = new Date(isoDate);
+    if (Number.isNaN(date.getTime())) return "";
+    return new Intl.DateTimeFormat("zh-CN", {
+      month: "short",
+      day: "numeric"
+    }).format(date);
+  }
+
+  function getWordById(id) {
+    return state.words.find((word) => word.id === id);
+  }
+
+  function renderAll() {
+    updateCounts();
+    renderStudy();
+    renderArchive();
+    applyMaskModeToButtons();
+  }
+
+  function updateCounts() {
+    const active = state.words.filter((word) => word.status === "active");
+    const known = state.words.filter((word) => word.status === "known");
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const thisWeek = state.words.filter((word) => new Date(word.createdAt).getTime() >= weekAgo);
+
+    elements.activeNavCount.textContent = active.length;
+    elements.activeCount.textContent = active.length;
+    elements.knownCount.textContent = known.length;
+    elements.weekCount.textContent = thisWeek.length;
+    elements.heroCount.textContent = active.length ? `${active.length} 个词。` : "这几个词。";
+  }
+
+  function renderStudy() {
+    const allActive = state.words
+      .filter((word) => word.status === "active")
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    const query = state.search.trim().toLowerCase();
+    const visible = query
+      ? allActive.filter((word) => [word.term, word.meaning, word.context].join(" ").toLowerCase().includes(query))
+      : allActive;
+
+    elements.wordGrid.innerHTML = visible.map(renderWordCard).join("");
+    elements.studyEmpty.hidden = allActive.length > 0 || Boolean(query);
+    elements.searchEmpty.hidden = allActive.length === 0 || !query || visible.length > 0;
+  }
+
+  function renderWordCard(word) {
+    const hiddenEnglish = state.settings.maskMode === "hide-en" || state.settings.maskMode === "hide-both";
+    const hiddenChinese = state.settings.maskMode === "hide-zh" || state.settings.maskMode === "hide-both";
+    const meaning = word.meaning || "释义待补充 · 点按编辑";
+    const context = word.context
+      ? `<p class="context-text">${highlightTerm(word.context, word.term)}</p>`
+      : `<p class="context-text">还没有保存原句。点右上角编辑，把遇见它的那句话补上。</p>`;
+
+    return `
+      <article class="word-card" data-word-id="${escapeHtml(word.id)}">
+        <div class="card-top">
+          <span class="source-chip">${escapeHtml(word.source || "未注明来源")}</span>
+          <button class="icon-button" data-action="edit" aria-label="编辑 ${escapeHtml(word.term)}" title="编辑单词卡">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m4 16-.5 4.5L8 20 19 9l-4-4L4 16Z"></path>
+              <path d="m13.5 6.5 4 4"></path>
+            </svg>
+          </button>
+        </div>
+
+        <div class="word-stage">
+          <button class="maskable english-block ${hiddenEnglish ? "is-hidden" : ""}" data-maskable="en" aria-label="英文区域，点按显示或遮挡">
+            <span class="mask-block-content">
+              <span class="english-word">${escapeHtml(word.term)}</span>
+              <span class="word-tools">
+                <span class="speak-button" role="button" tabindex="0" data-speak="${escapeHtml(word.term)}">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 10v4h3l4 3V7l-4 3H5Z"></path>
+                    <path d="M15 9.5a4 4 0 0 1 0 5M17.5 7a7 7 0 0 1 0 10"></path>
+                  </svg>
+                  朗读
+                </span>
+              </span>
+            </span>
+            <span class="mask-placeholder">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path>
+                <circle cx="12" cy="12" r="2.5"></circle>
+              </svg>
+              点按显示英文
+            </span>
+          </button>
+
+          <button class="maskable meaning-block ${hiddenChinese ? "is-hidden" : ""}" data-maskable="zh" aria-label="中文区域，点按显示或遮挡">
+            <span class="mask-block-content">
+              <span class="meaning-text ${word.meaning ? "" : "missing-meaning"}">${escapeHtml(meaning)}</span>
+            </span>
+            <span class="mask-placeholder">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path>
+                <circle cx="12" cy="12" r="2.5"></circle>
+              </svg>
+              点按显示中文
+            </span>
+          </button>
+        </div>
+
+        <div class="context-row">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 6h14M5 11h14M5 16h9"></path>
+          </svg>
+          ${context}
+        </div>
+
+        <div class="card-actions">
+          <button class="known-button" data-action="known">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 12 4.2 4.2L19 6.5"></path>
+            </svg>
+            已会，移走
+          </button>
+          <button class="remove-button" data-action="delete">移除</button>
+        </div>
+      </article>
+    `;
+  }
+
+  function highlightTerm(context, term) {
+    const safe = escapeHtml(context);
+    const safeTerm = escapeHtml(term);
+    if (!safeTerm) return safe;
+    const pattern = new RegExp(escapeRegex(safeTerm), "gi");
+    return safe.replace(pattern, (match) => `<mark>${match}</mark>`);
+  }
+
+  function renderArchive() {
+    const archived = state.words
+      .filter((word) => word.status === state.archiveFilter)
+      .sort((a, b) => new Date(b.statusChangedAt || b.createdAt) - new Date(a.statusChangedAt || a.createdAt));
+
+    elements.archiveList.innerHTML = archived.map(renderArchiveRow).join("");
+    elements.archiveBigCount.textContent = archived.length;
+    elements.archiveEmpty.hidden = archived.length > 0;
+
+    const emptyTitle = elements.archiveEmpty.querySelector("h2");
+    const emptyText = elements.archiveEmpty.querySelector("p");
+    if (state.archiveFilter === "known") {
+      emptyTitle.textContent = "这里还是空的";
+      emptyText.textContent = "在生词卡上点击“已会，移走”，词就会来到这里。";
+    } else {
+      emptyTitle.textContent = "没有移除的单词";
+      emptyText.textContent = "从生词卡或已掌握页面移除的单词会暂存在这里。";
+    }
+  }
+
+  function renderArchiveRow(word) {
+    const isDeleted = word.status === "deleted";
+    const primaryAction = isDeleted ? "restore" : "restore";
+    const secondaryAction = isDeleted ? "permanent-delete" : "soft-delete";
+    return `
+      <article class="archive-row" data-word-id="${escapeHtml(word.id)}">
+        <div>
+          <strong class="archive-word">${escapeHtml(word.term)}</strong>
+          <span class="archive-meaning">${escapeHtml(word.meaning || "释义未填写")}</span>
+          <span class="archive-meta">${isDeleted ? "已移除" : "已掌握"} · ${formatDate(word.statusChangedAt || word.createdAt)}</span>
+        </div>
+        <div class="archive-row-actions">
+          <button data-action="${primaryAction}">${isDeleted ? "恢复" : "放回生词卡"}</button>
+          <button class="danger-action" data-action="${secondaryAction}">${isDeleted ? "彻底删除" : "移除"}</button>
+        </div>
+      </article>
+    `;
+  }
+
+  function setView(viewName) {
+    state.currentView = viewName;
+    elements.views.forEach((view) => {
+      const active = view.dataset.view === viewName;
+      view.hidden = !active;
+      view.classList.toggle("is-active", active);
+    });
+    elements.viewButtons.forEach((button) => {
+      button.classList.toggle("is-active", button.dataset.viewTarget === viewName);
+    });
+
+    if (viewName === "study") renderStudy();
+    if (viewName === "archive") renderArchive();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function markKnown(word) {
+    word.status = "known";
+    word.statusChangedAt = new Date().toISOString();
+    saveWords();
+    renderAll();
+    showToast(`“${word.term}”已移入已掌握`, "撤销", () => {
+      word.status = "active";
+      word.statusChangedAt = null;
+      saveWords();
+      renderAll();
+    });
+  }
+
+  function removeWord(word) {
+    word.status = "deleted";
+    word.statusChangedAt = new Date().toISOString();
+    saveWords();
+    renderAll();
+    showToast(`“${word.term}”已移除`, "撤销", () => {
+      word.status = "active";
+      word.statusChangedAt = null;
+      saveWords();
+      renderAll();
+    });
+  }
+
+  function restoreWord(word) {
+    word.status = "active";
+    word.statusChangedAt = null;
+    saveWords();
+    renderAll();
+    showToast(`“${word.term}”已放回生词卡`);
+  }
+
+  function softDeleteArchiveWord(word) {
+    word.status = "deleted";
+    word.statusChangedAt = new Date().toISOString();
+    saveWords();
+    renderAll();
+    showToast(`“${word.term}”已移到“已移除”`, "撤销", () => {
+      word.status = "known";
+      word.statusChangedAt = new Date().toISOString();
+      saveWords();
+      renderAll();
+    });
+  }
+
+  function permanentlyDeleteWord(word) {
+    if (!window.confirm(`彻底删除“${word.term}”？删除后仍可通过撤销找回。`)) return;
+    const index = state.words.findIndex((item) => item.id === word.id);
+    if (index < 0) return;
+    const removed = state.words.splice(index, 1)[0];
+    saveWords();
+    renderAll();
+    showToast(`“${word.term}”已彻底删除`, "撤销", () => {
+      state.words.splice(Math.min(index, state.words.length), 0, removed);
+      saveWords();
+      renderAll();
+    }, 6000);
+  }
+
+  function applyMaskMode(mode) {
+    state.settings.maskMode = mode;
+    saveSettings();
+    applyMaskModeToButtons();
+    elements.wordGrid.querySelectorAll(".maskable").forEach((block) => {
+      const kind = block.dataset.maskable;
+      block.classList.toggle(
+        "is-hidden",
+        mode === "hide-both" ||
+        (mode === "hide-en" && kind === "en") ||
+        (mode === "hide-zh" && kind === "zh")
+      );
+    });
+  }
+
+  function applyMaskModeToButtons() {
+    elements.maskModeControl.querySelectorAll("button").forEach((button) => {
+      button.classList.toggle("is-selected", button.dataset.maskMode === state.settings.maskMode);
+    });
+  }
+
+  function speak(text) {
+    if (!("speechSynthesis" in window)) {
+      showToast("当前浏览器不支持朗读");
+      return;
+    }
+    speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "en-US";
+    utterance.rate = 0.88;
+    speechSynthesis.speak(utterance);
+  }
+
+  function loadDemoWords() {
+    const now = Date.now();
+    const demo = DEMO_WORDS.map((word, index) => normalizeWord({
+      ...word,
+      id: makeId(),
+      status: "active",
+      createdAt: new Date(now - index * 60000).toISOString()
+    }));
+    state.words.push(...demo);
+    saveWords();
+    renderAll();
+    showToast("已放入 4 张示例卡，可以直接点按测试");
+  }
+
+  function setImportTab(tabName) {
+    document.querySelectorAll("[data-import-tab]").forEach((button) => {
+      button.classList.toggle("is-active", button.dataset.importTab === tabName);
+    });
+    document.querySelectorAll("[data-import-panel]").forEach((panel) => {
+      const active = panel.dataset.importPanel === tabName;
+      panel.classList.toggle("is-active", active);
+      panel.hidden = !active;
+    });
+  }
+
+  function normalizeEnglishToken(raw) {
+    return raw
+      .replace(/[’']s$/i, "")
+      .replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, "")
+      .trim();
+  }
+
+  function extractCandidates(text, source) {
+    const tokenRegex = /[A-Za-z]+(?:[’'-][A-Za-z]+)*/g;
+    const existing = new Set(state.words.map((word) => word.term.toLowerCase()));
+    const found = new Map();
+    let match;
+
+    while ((match = tokenRegex.exec(text)) !== null) {
+      const original = normalizeEnglishToken(match[0]);
+      const key = original.toLowerCase();
+      if (original.length < 3 || STOP_WORDS.has(key) || existing.has(key) || !/[A-Za-z]/.test(original)) {
+        continue;
+      }
+
+      if (found.has(key)) {
+        found.get(key).count += 1;
+        continue;
+      }
+
+      found.set(key, {
+        key,
+        term: original,
+        count: 1,
+        meaning: BUILT_IN_MEANINGS[key] || "",
+        context: getContextSentence(text, match.index, match[0].length),
+        selected: true,
+        existing: false
+      });
+    }
+
+    const candidates = [...found.values()].slice(0, 100);
+    if (!candidates.length) {
+      showToast("没有发现新的英文单词，试试换一段文本");
+      return;
+    }
+
+    state.candidates = candidates;
+    state.candidateSource = source || "粘贴文本";
+    renderCandidates();
+    translateCandidateMeanings(candidates);
+    elements.candidateSection.hidden = false;
+    requestAnimationFrame(() => {
+      elements.candidateSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
+  function getContextSentence(text, matchIndex, matchLength) {
+    const boundary = /[.!?。！？\n]/;
+    let start = matchIndex;
+    let end = matchIndex + matchLength;
+    while (start > 0 && !boundary.test(text[start - 1])) start -= 1;
+    while (end < text.length && !boundary.test(text[end])) end += 1;
+    if (end < text.length) end += 1;
+    return text.slice(start, end).replace(/\s+/g, " ").trim().slice(0, 240);
+  }
+
+  function renderCandidates() {
+    elements.candidateList.innerHTML = state.candidates.map((candidate) => `
+      <div class="candidate-row" data-candidate-key="${escapeHtml(candidate.key)}">
+        <label class="candidate-check">
+          <input type="checkbox" data-candidate-check ${candidate.selected ? "checked" : ""} aria-label="选择 ${escapeHtml(candidate.term)}">
+        </label>
+        <div class="candidate-main">
+          <div class="candidate-word-line">
+            <strong class="candidate-word">${escapeHtml(candidate.term)}</strong>
+            <span class="candidate-count">${candidate.count > 1 ? `出现 ${candidate.count} 次` : ""}</span>
+          </div>
+          <p class="candidate-context">${highlightTerm(candidate.context, candidate.term)}</p>
+          <input class="meaning-input" data-candidate-meaning value="${escapeHtml(candidate.meaning)}" placeholder="待补充中文释义" aria-label="${escapeHtml(candidate.term)} 的中文释义">
+        </div>
+      </div>
+    `).join("");
+    updateCandidateSummary();
+  }
+
+  function updateCandidateSummary() {
+    const selected = state.candidates.filter((candidate) => candidate.selected).length;
+    elements.candidateSummary.textContent = `发现 ${state.candidates.length} 个词，已选 ${selected} 个`;
+    elements.addCandidatesButton.disabled = selected === 0;
+    elements.toggleAllCandidatesButton.textContent = selected === state.candidates.length ? "全不选" : "全选";
+  }
+
+  async function translateCandidateMeanings(candidates) {
+    const missing = candidates
+      .filter((candidate) => !candidate.meaning)
+      .slice(0, 24);
+    if (!missing.length) return;
+
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < missing.length) {
+        const candidate = missing[cursor++];
+        const meaning = await translateWord(candidate.term);
+        if (!meaning) continue;
+        candidate.meaning = meaning;
+        const row = elements.candidateList.querySelector(`[data-candidate-key="${cssEscape(candidate.key)}"]`);
+        const input = row?.querySelector("[data-candidate-meaning]");
+        if (input && !input.value.trim()) input.value = meaning;
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(3, missing.length) }, worker));
+  }
+
+  function cssEscape(value) {
+    if (window.CSS?.escape) return CSS.escape(value);
+    return String(value).replace(/["\\]/g, "\\$&");
+  }
+
+  async function translateWord(term) {
+    const builtIn = BUILT_IN_MEANINGS[term.toLowerCase()];
+    if (builtIn) return builtIn;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(term)}&langpair=en%7Czh-CN`;
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) return "";
+      const data = await response.json();
+      const translated = String(data?.responseData?.translatedText || "").trim();
+      if (!translated || translated.toLowerCase() === term.toLowerCase()) return "";
+      return decodeHtml(translated).slice(0, 120);
+    } catch {
+      return "";
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  function decodeHtml(value) {
+    const textarea = document.createElement("textarea");
+    textarea.innerHTML = value;
+    return textarea.value;
+  }
+
+  function addSelectedCandidates() {
+    const selected = state.candidates.filter((candidate) => candidate.selected);
+    if (!selected.length) return;
+
+    const now = Date.now();
+    const newWords = selected.map((candidate, index) => normalizeWord({
+      id: makeId(),
+      term: candidate.term,
+      meaning: candidate.meaning || BUILT_IN_MEANINGS[candidate.key] || "",
+      context: candidate.context,
+      source: state.candidateSource,
+      status: "active",
+      createdAt: new Date(now + index).toISOString()
+    }));
+
+    state.words.push(...newWords);
+    saveWords();
+    state.candidates = [];
+    elements.candidateSection.hidden = true;
+    elements.importText.value = "";
+    renderAll();
+    setView("study");
+    showToast(`已加入 ${newWords.length} 个单词`);
+    hydrateMissingMeanings(newWords);
+  }
+
+  async function hydrateMissingMeanings(words) {
+    const missing = words.filter((word) => !word.meaning);
+    if (!missing.length) return;
+
+    let filled = 0;
+    for (const word of missing) {
+      const meaning = await translateWord(word.term);
+      if (!meaning) continue;
+      const target = getWordById(word.id);
+      if (!target || target.meaning) continue;
+      target.meaning = meaning;
+      filled += 1;
+      saveWords();
+      if (state.currentView === "study") renderStudy();
+    }
+
+    if (filled) {
+      updateCounts();
+      showToast(`已自动补充 ${filled} 个中文释义，可点卡片右上角修改`);
+    }
+  }
+
+  function loadTesseract() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (tesseractLoadPromise) return tesseractLoadPromise;
+
+    tesseractLoadPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = OCR_SCRIPT_URL;
+      script.async = true;
+      script.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject(new Error("OCR 引擎加载失败"));
+      script.onerror = () => reject(new Error("无法下载 OCR 引擎，请检查网络"));
+      document.head.appendChild(script);
+    });
+    return tesseractLoadPromise;
+  }
+
+  async function handlePhoto(file) {
+    if (!file || !file.type.startsWith("image/")) {
+      showToast("请选择一张图片");
+      return;
+    }
+    if (state.ocrRunning) return;
+    if (state.ocrWorker) {
+      await state.ocrWorker.terminate().catch(() => {});
+      state.ocrWorker = null;
+    }
+
+    if (state.photoUrl) URL.revokeObjectURL(state.photoUrl);
+    state.photoUrl = URL.createObjectURL(file);
+    elements.photoPreviewImage.src = state.photoUrl;
+    elements.photoDrop.hidden = true;
+    elements.photoPreview.hidden = false;
+    setOcrProgress(0, "正在加载识别引擎", "第一次使用需要下载英文识别组件。");
+    state.ocrRunning = true;
+
+    try {
+      const Tesseract = await loadTesseract();
+      state.ocrWorker = await Tesseract.createWorker("eng", 1, {
+        logger: (message) => {
+          if (message.status === "recognizing text") {
+            setOcrProgress(
+              message.progress || 0,
+              "正在读取图片",
+              "识别在本机浏览器中完成，图片不会上传到本站服务器。"
+            );
+          } else if (message.status) {
+            setOcrProgress(
+              message.progress || 0,
+              "正在准备识别",
+              "请保持当前页面开启。"
+            );
+          }
+        }
+      });
+      setOcrProgress(0.08, "正在识别文字", "完成后会自动进入选词步骤。");
+      const result = await state.ocrWorker.recognize(file);
+      const text = String(result?.data?.text || "").replace(/\n{3,}/g, "\n\n").trim();
+      if (!text) throw new Error("没有识别到文字，请尝试更清晰、更平整的照片");
+
+      setOcrProgress(1, "识别完成", "已经提取出文字，正在整理生词。");
+      elements.importText.value = text;
+      elements.sourceInput.value = `照片识别 · ${file.name && file.name !== "image.jpg" ? file.name : formatDate(new Date().toISOString())}`;
+      setImportTab("text");
+      extractCandidates(text, elements.sourceInput.value);
+    } catch (error) {
+      setOcrProgress(0, "识别失败", error.message || "请换一张图片，或改用粘贴文本。");
+      showToast(error.message || "照片识别失败");
+    } finally {
+      state.ocrRunning = false;
+      if (state.ocrWorker) {
+        await state.ocrWorker.terminate().catch(() => {});
+        state.ocrWorker = null;
+      }
+    }
+  }
+
+  function setOcrProgress(progress, status, detail) {
+    const percent = Math.max(0, Math.min(100, Math.round(progress * 100)));
+    elements.ocrStatus.textContent = status;
+    elements.ocrPercent.textContent = `${percent}%`;
+    elements.ocrProgressBar.style.width = `${percent}%`;
+    elements.ocrDetail.textContent = detail;
+  }
+
+  function openEditDialog(word) {
+    elements.editWordId.value = word.id;
+    elements.editTerm.value = word.term;
+    elements.editMeaning.value = word.meaning;
+    elements.editContext.value = word.context;
+    elements.editSource.value = word.source;
+    elements.editDialog.showModal();
+  }
+
+  function saveEditedWord() {
+    const word = getWordById(elements.editWordId.value);
+    if (!word) return;
+    const term = elements.editTerm.value.trim();
+    if (!term) {
+      showToast("英文不能为空");
+      return false;
+    }
+    word.term = term;
+    word.meaning = elements.editMeaning.value.trim();
+    word.context = elements.editContext.value.trim();
+    word.source = elements.editSource.value.trim() || "未注明来源";
+    saveWords();
+    renderAll();
+    showToast("单词卡已更新");
+    return true;
+  }
+
+  function exportBackup() {
+    const payload = {
+      app: "遮词",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      words: state.words
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const date = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `遮词备份-${date}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast("备份文件已导出");
+  }
+
+  async function importBackup(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const incoming = Array.isArray(parsed) ? parsed : parsed.words;
+      if (!Array.isArray(incoming)) throw new Error("备份文件格式不正确");
+      if (state.words.length && !window.confirm("导入备份会替换当前词库，是否继续？")) return;
+      state.words = incoming.filter(isValidWord).map(normalizeWord);
+      saveWords();
+      renderAll();
+      showToast(`已恢复 ${state.words.length} 个单词`);
+    } catch (error) {
+      showToast(error.message || "无法读取备份文件");
+    } finally {
+      elements.backupInput.value = "";
+    }
+  }
+
+  function showToast(message, actionLabel = "", callback = null, duration = 3800) {
+    clearTimeout(toastTimer);
+    toastCallback = callback;
+    elements.toastMessage.textContent = message;
+    elements.toastAction.hidden = !actionLabel;
+    elements.toastAction.textContent = actionLabel || "撤销";
+    elements.toast.classList.add("is-visible");
+    toastTimer = window.setTimeout(() => {
+      elements.toast.classList.remove("is-visible");
+      toastCallback = null;
+    }, duration);
+  }
+
+  function bindEvents() {
+    elements.viewButtons.forEach((button) => {
+      button.addEventListener("click", () => setView(button.dataset.viewTarget));
+    });
+
+    elements.maskModeControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-mask-mode]");
+      if (button) applyMaskMode(button.dataset.maskMode);
+    });
+
+    elements.searchInput.addEventListener("input", (event) => {
+      state.search = event.target.value;
+      renderStudy();
+    });
+
+    elements.clearSearchButton.addEventListener("click", () => {
+      state.search = "";
+      elements.searchInput.value = "";
+      renderStudy();
+    });
+
+    elements.loadDemoButton.addEventListener("click", loadDemoWords);
+
+    elements.wordGrid.addEventListener("click", (event) => {
+      const speakTarget = event.target.closest("[data-speak]");
+      if (speakTarget) {
+        event.preventDefault();
+        event.stopPropagation();
+        speak(speakTarget.dataset.speak);
+        return;
+      }
+
+      const maskable = event.target.closest("[data-maskable]");
+      if (maskable) {
+        maskable.classList.toggle("is-hidden");
+        return;
+      }
+
+      const actionButton = event.target.closest("[data-action]");
+      if (!actionButton) return;
+      const card = actionButton.closest("[data-word-id]");
+      const word = getWordById(card?.dataset.wordId);
+      if (!word) return;
+      if (actionButton.dataset.action === "known") markKnown(word);
+      if (actionButton.dataset.action === "delete") removeWord(word);
+      if (actionButton.dataset.action === "edit") openEditDialog(word);
+    });
+
+    elements.wordGrid.addEventListener("keydown", (event) => {
+      const speakTarget = event.target.closest("[data-speak]");
+      if (speakTarget && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        speak(speakTarget.dataset.speak);
+      }
+    });
+
+    document.querySelectorAll("[data-import-tab]").forEach((button) => {
+      button.addEventListener("click", () => setImportTab(button.dataset.importTab));
+    });
+
+    elements.loadSampleTextButton.addEventListener("click", () => {
+      elements.importText.value = SAMPLE_TEXT;
+      elements.sourceInput.value = "示例文章";
+      elements.importText.focus();
+    });
+
+    elements.extractTextButton.addEventListener("click", () => {
+      const text = elements.importText.value.trim();
+      if (!text) {
+        showToast("先粘贴一段英文文本");
+        elements.importText.focus();
+        return;
+      }
+      extractCandidates(text, elements.sourceInput.value.trim() || "粘贴文本");
+    });
+
+    elements.candidateList.addEventListener("change", (event) => {
+      const row = event.target.closest("[data-candidate-key]");
+      if (!row) return;
+      const candidate = state.candidates.find((item) => item.key === row.dataset.candidateKey);
+      if (!candidate) return;
+      if (event.target.matches("[data-candidate-check]")) {
+        candidate.selected = event.target.checked;
+      }
+      if (event.target.matches("[data-candidate-meaning]")) {
+        candidate.meaning = event.target.value.trim();
+      }
+      updateCandidateSummary();
+    });
+
+    elements.candidateList.addEventListener("input", (event) => {
+      if (!event.target.matches("[data-candidate-meaning]")) return;
+      const row = event.target.closest("[data-candidate-key]");
+      const candidate = state.candidates.find((item) => item.key === row?.dataset.candidateKey);
+      if (candidate) candidate.meaning = event.target.value.trim();
+    });
+
+    elements.toggleAllCandidatesButton.addEventListener("click", () => {
+      const shouldSelect = state.candidates.some((candidate) => !candidate.selected);
+      state.candidates.forEach((candidate) => {
+        candidate.selected = shouldSelect;
+      });
+      renderCandidates();
+    });
+
+    elements.addCandidatesButton.addEventListener("click", addSelectedCandidates);
+
+    document.querySelector("#takePhotoButton").addEventListener("click", () => elements.cameraInput.click());
+    document.querySelector("#choosePhotoButton").addEventListener("click", () => elements.photoInput.click());
+    document.querySelector("#chooseAnotherPhotoButton").addEventListener("click", () => {
+      elements.photoPreview.hidden = true;
+      elements.photoDrop.hidden = false;
+    });
+    elements.cameraInput.addEventListener("change", () => handlePhoto(elements.cameraInput.files[0]));
+    elements.photoInput.addEventListener("change", () => handlePhoto(elements.photoInput.files[0]));
+
+    elements.manualWordForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const term = elements.manualTerm.value.trim();
+      if (!term) return;
+      let meaning = elements.manualMeaning.value.trim();
+      if (!meaning) meaning = BUILT_IN_MEANINGS[term.toLowerCase()] || "";
+      const word = normalizeWord({
+        id: makeId(),
+        term,
+        meaning,
+        context: elements.manualContext.value.trim(),
+        source: "手动添加",
+        status: "active",
+        createdAt: new Date().toISOString()
+      });
+      state.words.push(word);
+      saveWords();
+      renderAll();
+      elements.manualWordForm.reset();
+      showToast(`“${word.term}”已加入生词卡`);
+      setView("study");
+      if (!word.meaning) hydrateMissingMeanings([word]);
+    });
+
+    elements.archiveFilterControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-archive-filter]");
+      if (!button) return;
+      state.archiveFilter = button.dataset.archiveFilter;
+      elements.archiveFilterControl.querySelectorAll("button").forEach((item) => {
+        item.classList.toggle("is-selected", item === button);
+      });
+      renderArchive();
+    });
+
+    elements.archiveList.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-action]");
+      if (!button) return;
+      const row = button.closest("[data-word-id]");
+      const word = getWordById(row?.dataset.wordId);
+      if (!word) return;
+      const action = button.dataset.action;
+      if (action === "restore") restoreWord(word);
+      if (action === "soft-delete") softDeleteArchiveWord(word);
+      if (action === "permanent-delete") permanentlyDeleteWord(word);
+    });
+
+    elements.editForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (event.submitter?.value === "cancel") {
+        elements.editDialog.close();
+        return;
+      }
+      if (saveEditedWord()) elements.editDialog.close();
+    });
+
+    elements.editDialog.addEventListener("click", (event) => {
+      if (event.target === elements.editDialog) elements.editDialog.close();
+    });
+
+    elements.exportButton.addEventListener("click", exportBackup);
+    elements.importBackupButton.addEventListener("click", () => elements.backupInput.click());
+    elements.backupInput.addEventListener("change", () => importBackup(elements.backupInput.files[0]));
+
+    elements.toastAction.addEventListener("click", () => {
+      const callback = toastCallback;
+      toastCallback = null;
+      elements.toast.classList.remove("is-visible");
+      if (callback) callback();
+    });
+  }
+
+  function registerServiceWorker() {
+    if (!("serviceWorker" in navigator) || location.protocol === "file:") return;
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
+  function applyPreviewParameters() {
+    const params = new URLSearchParams(location.search);
+    if (params.get("demo") === "1" && !state.words.length) {
+      const now = Date.now();
+      state.words = DEMO_WORDS.map((word, index) => normalizeWord({
+        ...word,
+        id: makeId(),
+        status: "active",
+        createdAt: new Date(now - index * 60000).toISOString()
+      }));
+    }
+    return params.get("view");
+  }
+
+  bindEvents();
+  const requestedView = applyPreviewParameters();
+  renderAll();
+  if (["study", "import", "archive"].includes(requestedView)) {
+    setView(requestedView);
+  }
+  registerServiceWorker();
+})();
