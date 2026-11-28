@@ -194,6 +194,7 @@ svg {
   background: transparent;
   color: var(--muted);
   font-size: 14px;
+  text-decoration: none;
   cursor: pointer;
   transition: 160ms ease;
 }
@@ -2139,7 +2140,7 @@ main {
     bottom: calc(10px + env(safe-area-inset-bottom));
     left: 12px;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     min-height: 66px;
     padding: 5px;
     border: 1px solid rgba(55, 50, 42, 0.15);
@@ -2150,7 +2151,8 @@ main {
     backdrop-filter: blur(18px);
   }
 
-  .mobile-nav button {
+  .mobile-nav button,
+  .mobile-nav a {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2161,14 +2163,17 @@ main {
     background: transparent;
     color: var(--faint);
     font-size: 10px;
+    text-decoration: none;
   }
 
-  .mobile-nav button svg {
+  .mobile-nav button svg,
+  .mobile-nav a svg {
     width: 20px;
     height: 20px;
   }
 
-  .mobile-nav button.is-active {
+  .mobile-nav button.is-active,
+  .mobile-nav a.is-active {
     background: var(--green-soft);
     color: var(--green-deep);
     font-weight: 650;
