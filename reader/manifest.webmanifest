@@ -1,0 +1,25 @@
+{
+  "name": "遮词阅读器",
+  "short_name": "遮词阅读",
+  "description": "阅读 TXT 和 Markdown，点击生词，用 DeepSeek 生成释义和例句并加入遮词。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3eee4",
+  "theme_color": "#f3eee4",
+  "icons": [
+    {
+      "src": "../icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
