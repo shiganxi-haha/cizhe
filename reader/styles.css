@@ -1350,6 +1350,7 @@ body.is-resizing-panels {
 }
 
 .translate-button,
+.reparse-pdf-button,
 .stop-translation-button,
 .summary-open-button {
   min-height: 41px;
@@ -1936,6 +1937,13 @@ body.is-resizing-panels {
 
 .translation-sentence:hover {
   background: color-mix(in srgb, var(--coral) 16%, transparent);
+}
+
+.translation-sentence.is-auto-located,
+.split-translation-block.is-auto-located {
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--green) 17%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--green) 38%, transparent);
 }
 
 ::highlight(cizhe-linked-sentence) {

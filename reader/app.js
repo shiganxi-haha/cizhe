@@ -114,6 +114,7 @@
     splitTranslationContent: document.querySelector("#splitTranslationContent"),
     translationModeControl: document.querySelector("#translationModeControl"),
     translateDocumentButton: document.querySelector("#translateDocumentButton"),
+    reparsePdfButton: document.querySelector("#reparsePdfButton"),
     stopTranslationButton: document.querySelector("#stopTranslationButton"),
     translationStatus: document.querySelector("#translationStatus"),
     summaryButton: document.querySelector("#summaryButton"),
@@ -2019,10 +2020,50 @@
       .forEach((element) => element.classList.remove("is-sync-anchor"));
   }
 
+  function clearAutoLocatedTranslation() {
+    elements.pdfPairedView.querySelectorAll(".is-auto-located")
+      .forEach((element) => element.classList.remove("is-auto-located"));
+  }
+
   function markPdfSyncPair(blockId) {
     clearPdfSyncHighlights();
+    clearAutoLocatedTranslation();
     pdfSourceHit(blockId)?.classList.add("is-sync-anchor");
     pdfTranslationElement(blockId)?.classList.add("is-sync-anchor");
+  }
+
+  function locatePdfSelectionTranslation(blockId, selectedText) {
+    if (
+      !blockId ||
+      state.document?.format !== "pdf" ||
+      state.settings.translationMode !== "split"
+    ) {
+      return;
+    }
+    const block = state.blocks.find((item) => item.blockId === blockId);
+    const translation = block ? getCachedTranslationEntry(block) : null;
+    focusReaderBlock(blockId);
+    const translated = pdfTranslationElement(blockId);
+    if (!translated) return;
+    const needle = compactReaderText(selectedText);
+    const indexes = translation?.sentences?.length && needle
+      ? translation.sentences.flatMap((sentence, index) => {
+          const source = compactReaderText(sentence.source);
+          return source && (source.includes(needle) || needle.includes(source))
+            ? [index]
+            : [];
+        })
+      : [];
+    const targets = indexes.length
+      ? indexes.map((index) => translated.querySelector(
+          `[data-translation-sentence="${index}"]`
+        )).filter(Boolean)
+      : [translated];
+    targets.forEach((element) => element.classList.add("is-auto-located"));
+    if (targets[0] && state.pdfTranslationScroll) {
+      state.pdfProgrammatic = { side: "translation", until: performance.now() + 520 };
+      scrollWithin(state.pdfTranslationScroll, targets[0], 0.45);
+    }
   }
 
   async function revealPdfSourceBlock(blockId, smooth = true) {
@@ -2196,7 +2237,7 @@
     surface.querySelectorAll(".pdf-block-hit.is-sentence-focus")
       .forEach((element) => element.classList.remove("is-sentence-focus"));
     hit?.classList.add("is-sentence-focus");
-    if (block) focusReaderBlock(block.blockId);
+    if (block) locatePdfSelectionTranslation(block.blockId, term || block.text);
     if (term && block) {
       openLookup(term, extractSentence(block.text, term));
     }
@@ -2312,6 +2353,8 @@
     elements.documentBlocks.classList.toggle("is-translating", state.translationRunning);
     elements.stopTranslationButton.hidden = !state.translationRunning;
     elements.translateDocumentButton.hidden = state.translationRunning;
+    elements.reparsePdfButton.hidden = state.document?.format !== "pdf";
+    elements.reparsePdfButton.disabled = state.translationRunning;
     elements.translateDocumentButton.disabled = state.translationRunning || blocks.length === 0;
     elements.translateDocumentButton.textContent = translated > 0 && translated < blocks.length
       ? "继续翻译"
@@ -2461,6 +2504,49 @@
       state.translationAbort = null;
       renderTranslations();
       syncTranslationControls();
+    }
+  }
+
+  async function reparsePdfDocument() {
+    if (!state.document || state.document.format !== "pdf") {
+      showToast("当前文档不是 PDF");
+      return;
+    }
+    if (state.translationRunning) {
+      showToast("请先停止或等待当前翻译完成");
+      return;
+    }
+    const fileRecord = await getDocumentFile(state.document.id);
+    if (!fileRecord?.blob) {
+      showToast("没有找到原始 PDF 文件，请重新导入这份文档", 5000);
+      return;
+    }
+    const button = elements.reparsePdfButton;
+    const previousDocument = state.document;
+    const previousProgress = state.document.progress || 0;
+    button.disabled = true;
+    button.textContent = "正在解析 PDF…";
+    elements.translationStatus.textContent = "正在重新解析 PDF 版面…";
+    try {
+      const parsed = await parsePdfFile(fileRecord.blob, (progress, title, detail) => {
+        button.textContent = `解析 ${Math.round(progress * 100)}%`;
+        elements.translationStatus.textContent = detail || title;
+      });
+      const record = {
+        ...previousDocument,
+        text: parsed.text,
+        pdfLayout: parsed.pdfLayout || [],
+        progress: previousProgress,
+        updatedAt: Date.now()
+      };
+      await saveDocument(record);
+      await showDocument(record);
+      showToast("PDF 版面、图片和段落坐标已重新解析");
+    } catch (error) {
+      showToast(error?.message || "PDF 重新解析失败", 5000);
+      elements.translationStatus.textContent = "PDF 解析失败";
+      button.disabled = false;
+      button.textContent = "重新解析 PDF";
     }
   }
 
@@ -3222,6 +3308,9 @@
     elements.documentTitle.textContent = record.title;
     elements.articleTitle.textContent = record.title;
     elements.articleFormat.textContent = formatLabel(record.format);
+    elements.reparsePdfButton.hidden = record.format !== "pdf";
+    elements.reparsePdfButton.disabled = false;
+    elements.reparsePdfButton.textContent = "重新解析 PDF";
     elements.articleWordCount.textContent = `${countWords(record.text).toLocaleString("en-US")} words`;
     elements.articleSavedAt.textContent = new Intl.DateTimeFormat("zh-CN", {
       month: "short",
@@ -3287,6 +3376,9 @@
     state.qaMessages = [];
     state.qaSelection = null;
     elements.documentTitle.textContent = "轻读模式";
+    elements.reparsePdfButton.hidden = true;
+    elements.reparsePdfButton.disabled = false;
+    elements.reparsePdfButton.textContent = "重新解析 PDF";
     elements.documentView.hidden = true;
     elements.welcomeView.hidden = false;
     elements.outlineList.innerHTML = `<p class="outline-empty">导入文档后，这里会显示标题目录。</p>`;
@@ -4015,16 +4107,68 @@
           });
         }
       }
-      return layouts;
+      const merged = [];
+      for (const layout of layouts) {
+        let target = merged.find((candidate) => {
+          const left = candidate.bounds;
+          const right = layout.bounds;
+          const horizontalGap = Math.max(
+            0,
+            Math.max(left.x, right.x) -
+              Math.min(left.x + left.width, right.x + right.width)
+          );
+          const verticalGap = Math.max(
+            0,
+            Math.max(left.y, right.y) -
+              Math.min(left.y + left.height, right.y + right.height)
+          );
+          return horizontalGap <= 80 && verticalGap <= 80;
+        });
+        if (!target) {
+          target = { ...layout, bounds: { ...layout.bounds } };
+          merged.push(target);
+          continue;
+        }
+        const left = target.bounds;
+        const right = layout.bounds;
+        const x1 = Math.min(left.x, right.x);
+        const y1 = Math.min(left.y, right.y);
+        target.bounds = {
+          x: x1,
+          y: y1,
+          width: Math.max(left.x + left.width, right.x + right.width) - x1,
+          height: Math.max(left.y + left.height, right.y + right.height) - y1
+        };
+      }
+      return merged
+        .map((layout) => {
+          const bounds = layout.bounds;
+          const x = Math.max(0, bounds.x - 10);
+          const y = Math.max(0, bounds.y - 10);
+          return {
+            ...layout,
+            assetKind: "figure",
+            bounds: {
+              x,
+              y,
+              width: Math.min(viewport.width - x, bounds.width + 20),
+              height: Math.min(viewport.height - y, bounds.height + 20)
+            }
+          };
+        })
+        .filter((layout) =>
+          layout.bounds.width < viewport.width * 0.92 &&
+          layout.bounds.height < viewport.height * 0.92
+        );
     } catch {
       return [];
     }
   }
 
-  async function parsePdfFile(file) {
-    setImportProgress(0.04, "正在加载 PDF 引擎", "首次使用需要下载解析组件。");
+  async function parsePdfFile(file, reportProgress = setImportProgress) {
+    reportProgress(0.04, "正在加载 PDF 引擎", "首次使用需要下载解析组件。");
     const pdfjs = await loadPdfJs();
-    setImportProgress(0.1, "正在读取 PDF", "正在检查文档与页面。");
+    reportProgress(0.1, "正在读取 PDF", "正在检查文档与页面。");
     let pdf;
     try {
       pdf = await pdfjs.getDocument({
@@ -4058,7 +4202,7 @@
       if (pageText) pageTexts.push(`[[CIZHE_PAGE:${pageNumber}]]\n${pageText}`);
       pdfLayout = pdfLayout.concat(pageLayout);
       const ratio = 0.12 + (pageNumber / pdf.numPages) * 0.86;
-      setImportProgress(
+      reportProgress(
         ratio,
         `正在解析第 ${pageNumber} / ${pdf.numPages} 页`,
         "长文档可能需要一些时间，请保持页面开启。"
@@ -4854,6 +4998,7 @@
         context,
         blockId
       };
+      if (blockId) locatePdfSelectionTranslation(blockId, text);
       if (block) {
         const prefixRange = document.createRange();
         prefixRange.selectNodeContents(block);
@@ -5028,6 +5173,7 @@
       if (button) setTranslationMode(button.dataset.translationMode);
     });
     elements.translateDocumentButton.addEventListener("click", translateDocument);
+    elements.reparsePdfButton.addEventListener("click", reparsePdfDocument);
     elements.stopTranslationButton.addEventListener("click", () => {
       if (state.translationAbort) state.translationAbort.abort();
     });
