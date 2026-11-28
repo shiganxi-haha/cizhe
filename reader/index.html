@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=15">
+  <link rel="stylesheet" href="./styles.css?v=16">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -662,6 +662,10 @@
         <strong id="contentWidthValue">720px</strong>
       </label>
       <input class="range-input" id="contentWidthRange" type="range" min="560" max="960" step="20">
+      <label class="auto-width-row">
+        <input id="autoContentWidth" type="checkbox" checked>
+        <span>随侧栏宽度自动调整正文</span>
+      </label>
 
       <button class="secondary-button wide" type="button" id="resetReadingSettingsButton">恢复默认</button>
     </form>
@@ -705,6 +709,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=15"></script>
+  <script src="./app.js?v=16"></script>
 </body>
 </html>

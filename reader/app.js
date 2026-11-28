@@ -8,8 +8,9 @@
   const LAST_DOCUMENT_KEY = "cizhe.reader.last-document.v1";
   const READING_ACTIVITY_KEY = "cizhe.reader.activity.v1";
   const DB_NAME = "cizhe-reader";
-  const DB_VERSION = 5;
+  const DB_VERSION = 6;
   const DOCUMENT_STORE = "documents";
+  const DOCUMENT_FILES_STORE = "documentFiles";
   const TRANSLATION_STORE = "translations";
   const QA_MESSAGES_STORE = "qaMessages";
   const ANNOTATION_STORE = "annotations";
@@ -61,7 +62,12 @@
     libraryQuery: "",
     libraryDocuments: [],
     leftPanelVisible: true,
-    rightPanelVisible: true
+    rightPanelVisible: true,
+    pdfDocument: null,
+    pdfLoadingPromise: null,
+    pdfPreviewObserver: null,
+    splitOriginalDocId: null,
+    pdfUnavailable: false
   };
 
   let pdfjsPromise = null;
@@ -137,6 +143,7 @@
     lineHeightValue: document.querySelector("#lineHeightValue"),
     contentWidthRange: document.querySelector("#contentWidthRange"),
     contentWidthValue: document.querySelector("#contentWidthValue"),
+    autoContentWidth: document.querySelector("#autoContentWidth"),
     resetReadingSettingsButton: document.querySelector("#resetReadingSettingsButton"),
     themeButton: document.querySelector("#themeButton"),
     lookupPanel: document.querySelector("#lookupPanel"),
@@ -268,6 +275,7 @@
       fontSize: 19,
       lineHeight: 1.85,
       contentWidth: 720,
+      contentWidthMode: "auto",
       leftPanelWidth: 220,
       rightPanelWidth: 360,
       theme: "light",
@@ -313,15 +321,22 @@
     root.dataset.theme = state.settings.theme;
     root.style.setProperty("--reader-font-size", `${state.settings.fontSize}px`);
     root.style.setProperty("--reader-line-height", state.settings.lineHeight);
-    root.style.setProperty("--reader-width", `${state.settings.contentWidth}px`);
+    root.style.setProperty(
+      "--reader-width",
+      state.settings.contentWidthMode === "auto" ? "none" : `${state.settings.contentWidth}px`
+    );
     root.style.setProperty("--left-panel-width", `${state.settings.leftPanelWidth}px`);
     root.style.setProperty("--right-panel-width", `${state.settings.rightPanelWidth}px`);
     elements.fontSizeRange.value = state.settings.fontSize;
     elements.lineHeightRange.value = state.settings.lineHeight;
     elements.contentWidthRange.value = state.settings.contentWidth;
+    elements.autoContentWidth.checked = state.settings.contentWidthMode !== "fixed";
+    elements.contentWidthRange.disabled = state.settings.contentWidthMode !== "fixed";
     elements.fontSizeValue.textContent = `${state.settings.fontSize}px`;
     elements.lineHeightValue.textContent = Number(state.settings.lineHeight).toFixed(2);
-    elements.contentWidthValue.textContent = `${state.settings.contentWidth}px`;
+    elements.contentWidthValue.textContent = state.settings.contentWidthMode === "auto"
+      ? "自动"
+      : `${state.settings.contentWidth}px`;
   }
 
   function showToast(message, duration = 3200) {
@@ -364,6 +379,9 @@
           summaries.createIndex("docId", "docId");
           summaries.createIndex("createdAt", "createdAt");
         }
+        if (!db.objectStoreNames.contains(DOCUMENT_FILES_STORE)) {
+          db.createObjectStore(DOCUMENT_FILES_STORE, { keyPath: "docId" });
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -387,6 +405,27 @@
       const request = db.transaction(DOCUMENT_STORE, "readonly")
         .objectStore(DOCUMENT_STORE)
         .get(id);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function saveDocumentFile(fileRecord) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(DOCUMENT_FILES_STORE, "readwrite");
+      transaction.objectStore(DOCUMENT_FILES_STORE).put(fileRecord);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  async function getDocumentFile(docId) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(DOCUMENT_FILES_STORE, "readonly")
+        .objectStore(DOCUMENT_FILES_STORE)
+        .get(docId);
       request.onsuccess = () => resolve(request.result || null);
       request.onerror = () => reject(request.error);
     });
@@ -560,6 +599,7 @@
     const db = await openDatabase();
     const stores = [
       DOCUMENT_STORE,
+      DOCUMENT_FILES_STORE,
       ANNOTATION_STORE,
       TRANSLATION_STORE,
       QA_MESSAGES_STORE,
@@ -568,7 +608,8 @@
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(stores, "readwrite");
       transaction.objectStore(DOCUMENT_STORE).delete(docId);
-      for (const storeName of stores.slice(1)) {
+      transaction.objectStore(DOCUMENT_FILES_STORE).delete(docId);
+      for (const storeName of stores.slice(1).filter((name) => name !== DOCUMENT_FILES_STORE)) {
         const store = transaction.objectStore(storeName);
         const cursorRequest = store.index("docId").openCursor(IDBKeyRange.only(docId));
         cursorRequest.onsuccess = () => {
@@ -1216,30 +1257,210 @@
     if (elements.splitReader.hidden) return;
     const originalScroll = elements.splitOriginalContent.scrollTop;
     const translationScroll = elements.splitTranslationContent.scrollTop;
-    const originalFragment = document.createDocumentFragment();
     const translationFragment = document.createDocumentFragment();
+    for (const block of state.blocks) {
+      const translation = getCachedTranslation(block);
+      const translatedBlock = document.createElement(
+        block.type === "heading" ? "h3" : block.type === "quote" ? "blockquote" : block.type === "code" ? "pre" : "p"
+      );
+      translatedBlock.className = [
+        "split-translation-block",
+        block.type === "heading" ? "split-translation-heading" : "",
+        block.type === "list" ? "split-translation-list" : "",
+        block.type === "quote" ? "split-translation-quote" : "",
+        block.type === "code" ? "split-translation-code" : "",
+        translation ? "" : "split-translation-missing"
+      ].filter(Boolean).join(" ");
+      translatedBlock.dataset.splitBlockId = block.blockId;
+      translatedBlock.textContent = block.type === "code"
+        ? block.text
+        : translation || "尚未翻译";
+      translationFragment.appendChild(translatedBlock);
+    }
+    elements.splitTranslationContent.replaceChildren(translationFragment);
+
+    if (state.document.format === "pdf") {
+      if (state.pdfDocument) {
+        if (state.splitOriginalDocId !== state.document.id) {
+          renderPdfPagePreviews();
+        }
+      } else if (!state.pdfUnavailable) {
+        elements.splitOriginalContent.replaceChildren(createSplitNotice("正在准备原始 PDF 页面…"));
+        ensurePdfDocument().then((pdf) => {
+          if (!pdf) {
+            state.pdfUnavailable = true;
+          }
+          if (!elements.splitReader.hidden) renderSplitView();
+        }).catch(() => {
+          state.pdfUnavailable = true;
+          renderSplitView();
+        });
+      } else {
+        renderTextOriginalFallback("未找到原版 PDF 文件。旧版导入的文档需要重新导入一次。");
+      }
+    } else if (state.document.format === "docx" && state.document.sourceHtml) {
+      renderDocxOriginal();
+    } else {
+      const originalFragment = document.createDocumentFragment();
+      for (const block of state.blocks) {
+        const blockElement = elements.documentBlocks.querySelector(
+          `[data-block-id="${CSS.escape(block.blockId)}"]`
+        );
+        if (!blockElement) continue;
+        const originalClone = blockElement.cloneNode(true);
+        originalClone.classList.remove("is-translation-hidden");
+        originalFragment.appendChild(originalClone);
+      }
+      elements.splitOriginalContent.replaceChildren(originalFragment);
+    }
+    requestAnimationFrame(() => {
+      elements.splitOriginalContent.scrollTop = originalScroll;
+      elements.splitTranslationContent.scrollTop = translationScroll;
+    });
+  }
+
+  function createSplitNotice(message) {
+    const notice = document.createElement("div");
+    notice.className = "split-source-notice";
+    notice.textContent = message;
+    return notice;
+  }
+
+  function renderTextOriginalFallback(message) {
+    const fragment = document.createDocumentFragment();
+    fragment.appendChild(createSplitNotice(message));
     for (const block of state.blocks) {
       const blockElement = elements.documentBlocks.querySelector(
         `[data-block-id="${CSS.escape(block.blockId)}"]`
       );
       if (!blockElement) continue;
-      const originalClone = blockElement.cloneNode(true);
-      originalClone.classList.remove("is-translation-hidden");
-      originalFragment.appendChild(originalClone);
-
-      const translation = getCachedTranslation(block);
-      const translatedBlock = document.createElement(block.type === "heading" ? "h3" : "p");
-      translatedBlock.className = `split-translation-block ${block.type === "heading" ? "split-translation-heading" : ""} ${translation ? "" : "split-translation-missing"}`;
-      translatedBlock.dataset.splitBlockId = block.blockId;
-      translatedBlock.textContent = translation || "尚未翻译";
-      translationFragment.appendChild(translatedBlock);
+      const clone = blockElement.cloneNode(true);
+      clone.classList.remove("is-translation-hidden");
+      fragment.appendChild(clone);
     }
-    elements.splitOriginalContent.replaceChildren(originalFragment);
-    elements.splitTranslationContent.replaceChildren(translationFragment);
-    requestAnimationFrame(() => {
-      elements.splitOriginalContent.scrollTop = originalScroll;
-      elements.splitTranslationContent.scrollTop = translationScroll;
+    elements.splitOriginalContent.replaceChildren(fragment);
+  }
+
+  async function ensurePdfDocument() {
+    if (state.pdfDocument) return state.pdfDocument;
+    if (!state.document || state.document.format !== "pdf") return null;
+    if (state.pdfLoadingPromise) return state.pdfLoadingPromise;
+    state.pdfLoadingPromise = (async () => {
+      const fileRecord = await getDocumentFile(state.document.id);
+      if (!fileRecord?.blob) return null;
+      const pdfjs = await loadPdfJs();
+      const data = new Uint8Array(await fileRecord.blob.arrayBuffer());
+      state.pdfDocument = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
+      return state.pdfDocument;
+    })().catch(() => null);
+    return state.pdfLoadingPromise;
+  }
+
+  function renderPdfPagePreviews() {
+    const pdf = state.pdfDocument;
+    if (!pdf) return;
+    if (state.pdfPreviewObserver) state.pdfPreviewObserver.disconnect();
+    state.splitOriginalDocId = state.document.id;
+    const fragment = document.createDocumentFragment();
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      const page = document.createElement("div");
+      page.className = "pdf-preview-page";
+      page.dataset.pdfPage = String(pageNumber);
+      const label = document.createElement("span");
+      label.className = "pdf-page-label";
+      label.textContent = `PAGE ${pageNumber}`;
+      page.appendChild(label);
+      fragment.appendChild(page);
+    }
+    elements.splitOriginalContent.replaceChildren(fragment);
+    state.pdfPreviewObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) renderPdfPreviewPage(entry.target);
+      }
+    }, {
+      root: elements.splitOriginalContent,
+      rootMargin: "500px 0px"
     });
+    elements.splitOriginalContent.querySelectorAll(".pdf-preview-page")
+      .forEach((page) => state.pdfPreviewObserver.observe(page));
+  }
+
+  async function renderPdfPreviewPage(container) {
+    if (!state.pdfDocument || container.dataset.rendered === "true" || container.dataset.rendering === "true") return;
+    container.dataset.rendering = "true";
+    try {
+      const pageNumber = Number(container.dataset.pdfPage);
+      const page = await state.pdfDocument.getPage(pageNumber);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const width = Math.max(320, elements.splitOriginalContent.clientWidth - 38);
+      const scale = width / baseViewport.width;
+      const viewport = page.getViewport({ scale });
+      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.floor(viewport.width * ratio);
+      canvas.height = Math.floor(viewport.height * ratio);
+      canvas.style.width = "100%";
+      canvas.style.height = "auto";
+      const context = canvas.getContext("2d");
+      await page.render({
+        canvasContext: context,
+        viewport,
+        transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0]
+      }).promise;
+      container.appendChild(canvas);
+      container.dataset.rendered = "true";
+      container.classList.add("is-rendered");
+      state.pdfPreviewObserver?.unobserve(container);
+    } finally {
+      delete container.dataset.rendering;
+    }
+  }
+
+  function renderDocxOriginal() {
+    const dom = new DOMParser().parseFromString(state.document.sourceHtml, "text/html");
+    dom.querySelectorAll("script, style, iframe, object, embed, form, input, button, textarea").forEach((node) => node.remove());
+    dom.querySelectorAll("*").forEach((element) => {
+      for (const attribute of [...element.attributes]) {
+        if (/^on/i.test(attribute.name)) element.removeAttribute(attribute.name);
+        if (["href", "src"].includes(attribute.name) && /^\s*javascript:/i.test(attribute.value)) {
+          element.removeAttribute(attribute.name);
+        }
+      }
+    });
+    const wrapper = document.createElement("div");
+    wrapper.className = "docx-source-content";
+    wrapper.innerHTML = dom.body.innerHTML;
+    makeWordsInteractive(wrapper);
+    elements.splitOriginalContent.replaceChildren(wrapper);
+  }
+
+  function makeWordsInteractive(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.parentElement?.closest("button, script, style")) continue;
+      if (/[A-Za-z]+(?:['’\-][A-Za-z]+)*/.test(node.nodeValue)) textNodes.push(node);
+    }
+    for (const textNode of textNodes) {
+      const text = textNode.nodeValue;
+      const pattern = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
+      let cursor = 0;
+      let match;
+      const fragment = document.createDocumentFragment();
+      while ((match = pattern.exec(text)) !== null) {
+        fragment.appendChild(document.createTextNode(text.slice(cursor, match.index)));
+        const word = document.createElement("button");
+        word.type = "button";
+        word.className = "reader-word";
+        word.dataset.term = match[0];
+        word.textContent = match[0];
+        fragment.appendChild(word);
+        cursor = match.index + match[0].length;
+      }
+      fragment.appendChild(document.createTextNode(text.slice(cursor)));
+      textNode.replaceWith(fragment);
+    }
   }
 
   function syncTranslationControls() {
@@ -2029,7 +2250,15 @@
     }
   }
 
-  async function openDocumentText({ title, text, format, existingId = null, progress = 0 }) {
+  async function openDocumentText({
+    title,
+    text,
+    format,
+    existingId = null,
+    progress = 0,
+    sourceFile = null,
+    sourceHtml = ""
+  }) {
     const bytes = new Blob([text]).size;
     if (bytes > MAX_TEXT_BYTES) {
       showToast("第一版单篇文档建议不超过 1.5 MB，请先拆分后再导入");
@@ -2048,6 +2277,7 @@
       title: title?.trim() || "未命名文章",
       text: cleanText,
       format: format || detectFormat("", cleanText),
+      sourceHtml: sourceHtml || "",
       createdAt: existingId ? undefined : now,
       updatedAt: now,
       progress: progress || 0
@@ -2058,6 +2288,15 @@
       record.progress = old?.progress || 0;
     }
     await saveDocument(record);
+    if (sourceFile) {
+      await saveDocumentFile({
+        docId: id,
+        format: record.format,
+        fileName: sourceFile.name || `${record.title}.${record.format}`,
+        mimeType: sourceFile.type || "application/octet-stream",
+        blob: sourceFile
+      });
+    }
     localStorage.setItem(LAST_DOCUMENT_KEY, id);
     await showDocument(record);
   }
@@ -2073,6 +2312,12 @@
     state.qaAbort = null;
     state.summaryRunning = false;
     state.summaryAbort = null;
+    if (state.pdfPreviewObserver) state.pdfPreviewObserver.disconnect();
+    state.pdfPreviewObserver = null;
+    state.pdfDocument = null;
+    state.pdfLoadingPromise = null;
+    state.splitOriginalDocId = null;
+    state.pdfUnavailable = false;
     state.qaMessages = [];
     state.qaSelection = null;
     state.document = record;
@@ -2129,6 +2374,12 @@
     state.qaAbort = null;
     state.summaryRunning = false;
     state.summaryAbort = null;
+    if (state.pdfPreviewObserver) state.pdfPreviewObserver.disconnect();
+    state.pdfPreviewObserver = null;
+    state.pdfDocument = null;
+    state.pdfLoadingPromise = null;
+    state.splitOriginalDocId = null;
+    state.pdfUnavailable = false;
     state.document = null;
     state.blocks = [];
     state.outline = [];
@@ -2817,7 +3068,7 @@
     setImportProgress(0.82, "正在整理阅读段落", "图片和复杂浮动排版暂不显示。");
     const text = docxHtmlToText(result.value);
     if (!text) throw new Error("DOCX 中没有提取到可阅读文字");
-    return { text, warnings: result.messages || [] };
+    return { text, html: result.value, warnings: result.messages || [] };
   }
 
   async function handleFile(file) {
@@ -2842,18 +3093,22 @@
     try {
       elements.dropZone.hidden = true;
       let text = "";
+      let sourceFile = null;
+      let sourceHtml = "";
       if (format === "pdf") {
         const parsed = await parsePdfFile(file);
         text = parsed.text;
+        sourceFile = file;
       } else if (format === "docx") {
         const parsed = await parseDocxFile(file);
         text = parsed.text;
+        sourceHtml = parsed.html;
       } else {
         setImportProgress(0.3, "正在读取文本", "正在准备阅读段落。");
         text = await file.text();
       }
       const title = file.name.replace(/\.(txt|md|markdown|pdf|docx)$/i, "");
-      await openDocumentText({ title, text, format });
+      await openDocumentText({ title, text, format, sourceFile, sourceHtml });
       showToast("文档已导入");
       hideImportProgress(350);
     } catch (error) {
@@ -3152,13 +3407,21 @@
   }
 
   async function collectBackupData() {
-    const [documents, translations, qaMessages, annotations, summaries] = await Promise.all([
+    const [documents, documentFilesRaw, translations, qaMessages, annotations, summaries] = await Promise.all([
       getAllRecords(DOCUMENT_STORE),
+      getAllRecords(DOCUMENT_FILES_STORE),
       getAllRecords(TRANSLATION_STORE),
       getAllRecords(QA_MESSAGES_STORE),
       getAllRecords(ANNOTATION_STORE),
       getAllRecords(SUMMARY_STORE)
     ]);
+    const documentFiles = await Promise.all(documentFilesRaw.map(async (file) => ({
+      docId: file.docId,
+      format: file.format,
+      fileName: file.fileName,
+      mimeType: file.mimeType,
+      dataUrl: file.blob ? await blobToDataUrl(file.blob) : ""
+    })));
     let words = [];
     try {
       const stored = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
@@ -3172,6 +3435,7 @@
       exportedAt: new Date().toISOString(),
       data: {
         documents,
+        documentFiles,
         translations,
         qaMessages,
         annotations,
@@ -3180,6 +3444,15 @@
         readingActivity: loadJson(READING_ACTIVITY_KEY, {})
       }
     };
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
   }
 
   async function renderDataStats() {
@@ -3286,6 +3559,7 @@
     const db = await openDatabase();
     const stores = [
       DOCUMENT_STORE,
+      DOCUMENT_FILES_STORE,
       TRANSLATION_STORE,
       QA_MESSAGES_STORE,
       ANNOTATION_STORE,
@@ -3298,9 +3572,11 @@
       }
       for (const storeName of stores) {
         const store = transaction.objectStore(storeName);
-        const key = storeName === DOCUMENT_STORE || storeName === QA_MESSAGES_STORE || storeName === ANNOTATION_STORE
-          ? "id"
-          : "key";
+        const key = storeName === DOCUMENT_FILES_STORE
+          ? "docId"
+          : storeName === DOCUMENT_STORE || storeName === QA_MESSAGES_STORE || storeName === ANNOTATION_STORE
+            ? "id"
+            : "key";
         for (const record of records[storeName] || []) {
           if (record?.[key]) store.put(record);
         }
@@ -3332,10 +3608,22 @@
       for (const field of arrays) {
         if (!Array.isArray(incoming[field])) throw new Error(`备份缺少 ${field} 数据`);
       }
+      const incomingDocumentFiles = await Promise.all(
+        (Array.isArray(incoming.documentFiles) ? incoming.documentFiles : [])
+          .filter((record) => record?.docId && record?.dataUrl)
+          .map(async (record) => ({
+            docId: record.docId,
+            format: record.format,
+            fileName: record.fileName,
+            mimeType: record.mimeType || "application/octet-stream",
+            blob: await dataUrlToBlob(record.dataUrl)
+          }))
+      );
 
-      const [currentDocuments, currentTranslations, currentQa, currentAnnotations, currentSummaries] =
+      const [currentDocuments, currentDocumentFiles, currentTranslations, currentQa, currentAnnotations, currentSummaries] =
         await Promise.all([
           getAllRecords(DOCUMENT_STORE),
+          getAllRecords(DOCUMENT_FILES_STORE),
           getAllRecords(TRANSLATION_STORE),
           getAllRecords(QA_MESSAGES_STORE),
           getAllRecords(ANNOTATION_STORE),
@@ -3347,6 +3635,12 @@
           incoming.documents,
           "id",
           (record) => new Date(record.lastOpenedAt || record.updatedAt || 0).getTime()
+        ),
+        [DOCUMENT_FILES_STORE]: mergeRecordsById(
+          currentDocumentFiles,
+          incomingDocumentFiles,
+          "docId",
+          () => 1
         ),
         [TRANSLATION_STORE]: mergeRecordsById(
           currentTranslations,
@@ -3374,6 +3668,7 @@
         )
       } : {
         [DOCUMENT_STORE]: incoming.documents,
+        [DOCUMENT_FILES_STORE]: incomingDocumentFiles,
         [TRANSLATION_STORE]: incoming.translations,
         [QA_MESSAGES_STORE]: incoming.qaMessages,
         [ANNOTATION_STORE]: incoming.annotations,
@@ -3417,6 +3712,11 @@
     } finally {
       elements.fullBackupInput.value = "";
     }
+  }
+
+  async function dataUrlToBlob(dataUrl) {
+    const response = await fetch(dataUrl);
+    return response.blob();
   }
 
   function updateSelectionToolbar(event) {
@@ -3483,7 +3783,8 @@
     }
     const word = event.target.closest("[data-term]");
     if (!word) return;
-    const block = word.closest("[data-block-id]");
+    const block = word.closest("[data-block-id]") ||
+      word.closest("p, h1, h2, h3, h4, h5, h6, li, blockquote, td");
     const blockText = block?.textContent?.trim() || "";
     elements.documentView.querySelectorAll(".reader-word.is-active")
       .forEach((item) => item.classList.remove("is-active"));
@@ -3783,10 +4084,16 @@
       saveReaderSettings();
       applyReaderSettings();
     });
+    elements.autoContentWidth.addEventListener("change", () => {
+      state.settings.contentWidthMode = elements.autoContentWidth.checked ? "auto" : "fixed";
+      saveReaderSettings();
+      applyReaderSettings();
+    });
     elements.resetReadingSettingsButton.addEventListener("click", () => {
       state.settings.fontSize = 19;
       state.settings.lineHeight = 1.85;
       state.settings.contentWidth = 720;
+      state.settings.contentWidthMode = "auto";
       saveReaderSettings();
       applyReaderSettings();
     });
