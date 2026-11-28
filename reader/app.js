@@ -7,7 +7,9 @@
   const LOOKUP_CACHE_KEY = "cizhe.reader.lookups.v1";
   const LAST_DOCUMENT_KEY = "cizhe.reader.last-document.v1";
   const DB_NAME = "cizhe-reader";
+  const DB_VERSION = 2;
   const DOCUMENT_STORE = "documents";
+  const TRANSLATION_STORE = "translations";
   const MAX_TEXT_BYTES = 1.5 * 1024 * 1024;
   const MAX_PDF_BYTES = 40 * 1024 * 1024;
   const MAX_DOCX_BYTES = 20 * 1024 * 1024;
@@ -28,13 +30,16 @@
     document: null,
     blocks: [],
     outline: [],
+    translations: new Map(),
     selected: null,
     result: null,
     lookupBusy: false,
     dbPromise: null,
     saveTimer: 0,
     toastTimer: 0,
-    progressFrame: 0
+    progressFrame: 0,
+    translationRunning: false,
+    translationAbort: null
   };
 
   let pdfjsPromise = null;
@@ -49,6 +54,10 @@
     articleWordCount: document.querySelector("#articleWordCount"),
     articleSavedAt: document.querySelector("#articleSavedAt"),
     documentBlocks: document.querySelector("#documentBlocks"),
+    translationModeControl: document.querySelector("#translationModeControl"),
+    translateDocumentButton: document.querySelector("#translateDocumentButton"),
+    stopTranslationButton: document.querySelector("#stopTranslationButton"),
+    translationStatus: document.querySelector("#translationStatus"),
     readingProgressBar: document.querySelector("#readingProgressBar"),
     outlinePanel: document.querySelector("#outlinePanel"),
     outlineList: document.querySelector("#outlineList"),
@@ -156,6 +165,7 @@
       lineHeight: 1.85,
       contentWidth: 720,
       theme: "light",
+      translationMode: "original",
       ...loadJson(READER_SETTINGS_KEY, {})
     };
   }
@@ -218,12 +228,17 @@
   function openDatabase() {
     if (state.dbPromise) return state.dbPromise;
     state.dbPromise = new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 1);
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(DOCUMENT_STORE)) {
           const store = db.createObjectStore(DOCUMENT_STORE, { keyPath: "id" });
           store.createIndex("updatedAt", "updatedAt");
+        }
+        if (!db.objectStoreNames.contains(TRANSLATION_STORE)) {
+          const translations = db.createObjectStore(TRANSLATION_STORE, { keyPath: "key" });
+          translations.createIndex("docId", "docId");
+          translations.createIndex("updatedAt", "updatedAt");
         }
       };
       request.onsuccess = () => resolve(request.result);
@@ -263,6 +278,28 @@
         resolve((request.result || []).sort((a, b) => b.updatedAt - a.updatedAt));
       };
       request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function getTranslations(docId) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(TRANSLATION_STORE, "readonly")
+        .objectStore(TRANSLATION_STORE)
+        .index("docId")
+        .getAll(docId);
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function saveTranslation(translation) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(TRANSLATION_STORE, "readwrite");
+      transaction.objectStore(TRANSLATION_STORE).put(translation);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
     });
   }
 
@@ -411,7 +448,8 @@
         : renderWordText(block.text);
       const headingClass = block.type === "heading" ? `block-heading level-${block.level}` : "";
       const tag = block.type === "heading" ? `h${block.level}` : "p";
-      return `<${tag} class="reader-block ${block.type === "list" ? "block-list" : ""} ${block.type === "quote" ? "block-quote" : ""} ${block.type === "code" ? "block-code" : ""} ${headingClass}" data-block-id="${escapeHtml(block.blockId)}">${content}</${tag}>`;
+      return `<${tag} class="reader-block ${block.type === "list" ? "block-list" : ""} ${block.type === "quote" ? "block-quote" : ""} ${block.type === "code" ? "block-code" : ""} ${headingClass}" data-block-id="${escapeHtml(block.blockId)}">${content}</${tag}>
+        <div class="block-translation" data-translation-for="${escapeHtml(block.blockId)}" hidden></div>`;
     }).join("");
   }
 
@@ -435,6 +473,199 @@
 
   function countWords(text) {
     return (text.match(/[A-Za-z]+(?:['’\-][A-Za-z]+)*/g) || []).length;
+  }
+
+  function isTranslatableBlock(block) {
+    return block.type !== "code" && /[A-Za-z]/.test(block.text) && block.text.trim().length > 1;
+  }
+
+  function translationCacheKey(block) {
+    if (!state.document) return "";
+    return [
+      state.document.id,
+      block.blockId,
+      state.api.model,
+      hashText(block.text)
+    ].join("|");
+  }
+
+  function getCachedTranslation(block) {
+    const entry = state.translations.get(translationCacheKey(block));
+    return entry?.text || "";
+  }
+
+  async function loadCachedTranslations() {
+    state.translations = new Map();
+    if (!state.document) {
+      renderTranslations();
+      syncTranslationControls();
+      return;
+    }
+    try {
+      const cached = await getTranslations(state.document.id);
+      for (const entry of cached) {
+        if (entry.model === state.api.model && entry.sourceHash === hashText(
+          state.blocks.find((block) => block.blockId === entry.blockId)?.text || ""
+        )) {
+          state.translations.set(entry.key, entry);
+        }
+      }
+    } catch {
+      state.translations = new Map();
+    }
+    renderTranslations();
+    syncTranslationControls();
+  }
+
+  function renderTranslations() {
+    const mode = state.settings.translationMode || "original";
+    elements.translationModeControl.querySelectorAll("button").forEach((button) => {
+      button.classList.toggle("is-selected", button.dataset.translationMode === mode);
+    });
+    elements.documentBlocks.querySelectorAll(".reader-block").forEach((blockElement) => {
+      const block = state.blocks.find((item) => item.blockId === blockElement.dataset.blockId);
+      if (!block) return;
+      const translation = getCachedTranslation(block);
+      const container = elements.documentBlocks.querySelector(
+        `[data-translation-for="${CSS.escape(block.blockId)}"]`
+      );
+      if (!container) return;
+      container.textContent = translation;
+      container.hidden = !translation || mode === "original";
+      blockElement.classList.toggle("is-translation-hidden", mode === "translated" && Boolean(translation));
+    });
+  }
+
+  function setTranslationMode(mode) {
+    if (!["original", "paired", "translated"].includes(mode)) return;
+    state.settings.translationMode = mode;
+    saveReaderSettings();
+    renderTranslations();
+  }
+
+  function syncTranslationControls() {
+    const blocks = state.blocks.filter(isTranslatableBlock);
+    const translated = blocks.filter((block) => getCachedTranslation(block)).length;
+    elements.documentBlocks.classList.toggle("is-translating", state.translationRunning);
+    elements.stopTranslationButton.hidden = !state.translationRunning;
+    elements.translateDocumentButton.hidden = state.translationRunning;
+    elements.translateDocumentButton.disabled = state.translationRunning || blocks.length === 0;
+    elements.translateDocumentButton.textContent = translated > 0 && translated < blocks.length
+      ? "继续翻译"
+      : "翻译全文";
+    if (state.translationRunning) return;
+    elements.translationStatus.textContent = !blocks.length
+      ? "没有可翻译段落"
+      : translated
+        ? `${translated} / ${blocks.length} 段已翻译`
+        : "尚未翻译";
+  }
+
+  async function translateBlockBatch(blocks, signal) {
+    const system = `你是专业英文到简体中文翻译器。
+把输入的每个段落准确翻译成简体中文，并保持原意、语气和专业术语。
+只返回合法 JSON，不要 Markdown，不要解释：
+{"items":[{"id":"1","text":"中文译文"}]}
+要求：
+1. id 必须与输入完全一致。
+2. 每个段落都返回，不合并、不拆分、不省略。
+3. 不要添加译注、总结或解释。
+4. 标题也要翻译，但不要增加 Markdown 符号。`;
+    const content = await requestChatCompletion([
+      { role: "system", content: system },
+      {
+        role: "user",
+        content: JSON.stringify({
+          targetLanguage: "简体中文",
+          paragraphs: blocks.map((block, index) => ({
+            id: String(index + 1),
+            text: block.text
+          }))
+        })
+      }
+    ], Math.max(1400, blocks.length * 520), state.api, signal);
+    const parsed = parseModelJson(content);
+    if (!Array.isArray(parsed.items)) throw new Error("翻译结果缺少 items 数组");
+    const byId = new Map(parsed.items.map((item) => [String(item.id), String(item.text || "").trim()]));
+    return blocks.map((block, index) => ({
+      block,
+      text: byId.get(String(index + 1)) || ""
+    }));
+  }
+
+  async function translateDocument() {
+    if (!state.document || state.translationRunning) return;
+    if (!isApiConfigured()) {
+      openApiDialog();
+      showToast("先配置 DeepSeek API");
+      return;
+    }
+    const blocks = state.blocks.filter(isTranslatableBlock);
+    const missing = blocks.filter((block) => !getCachedTranslation(block));
+    if (!blocks.length) {
+      showToast("这篇文档没有可翻译的文字");
+      return;
+    }
+    if (!missing.length) {
+      setTranslationMode("paired");
+      showToast("全部段落已有缓存译文");
+      return;
+    }
+
+    state.translationRunning = true;
+    state.translationAbort = new AbortController();
+    syncTranslationControls();
+    let completed = 0;
+    let failedBatches = 0;
+    try {
+      for (let index = 0; index < missing.length; index += 8) {
+        if (state.translationAbort.signal.aborted) throw new DOMException("Aborted", "AbortError");
+        const batch = missing.slice(index, index + 8);
+        elements.translationStatus.textContent = `正在翻译 ${Math.min(index + batch.length, missing.length)} / ${missing.length}…`;
+        const results = await translateBlockBatch(batch, state.translationAbort.signal);
+        for (const item of results) {
+          if (!item.text) {
+            failedBatches += 1;
+            continue;
+          }
+          const key = translationCacheKey(item.block);
+          const entry = {
+            key,
+            docId: state.document.id,
+            blockId: item.block.blockId,
+            sourceHash: hashText(item.block.text),
+            model: state.api.model,
+            text: item.text,
+            updatedAt: Date.now()
+          };
+          state.translations.set(key, entry);
+          await saveTranslation(entry);
+          completed += 1;
+        }
+        renderTranslations();
+        syncTranslationControls();
+      }
+      if (completed) {
+        setTranslationMode("paired");
+        showToast(`已翻译 ${completed} 个段落并保存到本机`);
+      } else {
+        throw new Error("模型没有返回可用译文");
+      }
+      if (failedBatches) showToast(`有 ${failedBatches} 个段落未返回，可稍后继续翻译`, 4500);
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        elements.translationStatus.textContent = `已停止，完成 ${completed} 段`;
+        showToast("翻译已停止，已完成的译文会保留");
+      } else {
+        elements.translationStatus.textContent = "翻译暂停";
+        showToast(formatApiError(error), 5000);
+      }
+    } finally {
+      state.translationRunning = false;
+      state.translationAbort = null;
+      renderTranslations();
+      syncTranslationControls();
+    }
   }
 
   async function openDocumentText({ title, text, format, existingId = null, progress = 0 }) {
@@ -471,8 +702,12 @@
   }
 
   async function showDocument(record) {
+    if (state.translationAbort) state.translationAbort.abort();
+    state.translationRunning = false;
+    state.translationAbort = null;
     state.document = record;
     state.blocks = parseBlocks(record.text, record.id);
+    state.translations = new Map();
     state.selected = null;
     state.result = null;
     elements.documentTitle.textContent = record.title;
@@ -489,6 +724,9 @@
     elements.documentView.hidden = false;
     closeLookup();
     updateApiState();
+    renderTranslations();
+    syncTranslationControls();
+    loadCachedTranslations().catch(() => {});
     window.scrollTo({ top: 0 });
     requestAnimationFrame(() => {
       restoreProgress(record.progress || 0);
@@ -496,9 +734,13 @@
   }
 
   function showWelcome() {
+    if (state.translationAbort) state.translationAbort.abort();
+    state.translationRunning = false;
+    state.translationAbort = null;
     state.document = null;
     state.blocks = [];
     state.outline = [];
+    state.translations = new Map();
     elements.documentTitle.textContent = "轻读模式";
     elements.documentView.hidden = true;
     elements.welcomeView.hidden = false;
@@ -507,6 +749,7 @@
     elements.dropZone.hidden = false;
     elements.importProgress.hidden = true;
     closeLookup();
+    syncTranslationControls();
     window.scrollTo({ top: 0 });
   }
 
@@ -742,9 +985,11 @@
     return /\/chat\/completions$/i.test(trimmed) ? trimmed : `${trimmed}/chat/completions`;
   }
 
-  async function requestChatCompletion(messages, maxTokens = 700, config = state.api) {
+  async function requestChatCompletion(messages, maxTokens = 700, config = state.api, externalSignal = null) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 90000);
+    const abortFromExternal = () => controller.abort();
+    externalSignal?.addEventListener("abort", abortFromExternal, { once: true });
     try {
       const headers = { "Content-Type": "application/json" };
       if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
@@ -776,6 +1021,7 @@
       throw new Error("接口响应中没有模型输出");
     } finally {
       clearTimeout(timeout);
+      externalSignal?.removeEventListener("abort", abortFromExternal);
     }
   }
 
@@ -856,6 +1102,7 @@
     saveApiConfig();
     elements.apiDialog.close();
     updateApiState();
+    if (state.document) loadCachedTranslations().catch(() => {});
     showToast("DeepSeek 设置已保存");
   }
 
@@ -1294,6 +1541,15 @@
     elements.closeLookupButton.addEventListener("click", closeLookup);
     elements.lookupSheetHandle.addEventListener("click", closeLookup);
 
+    elements.translationModeControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-translation-mode]");
+      if (button) setTranslationMode(button.dataset.translationMode);
+    });
+    elements.translateDocumentButton.addEventListener("click", translateDocument);
+    elements.stopTranslationButton.addEventListener("click", () => {
+      if (state.translationAbort) state.translationAbort.abort();
+    });
+
     [elements.openApiFromEmptyButton, elements.configureApiButton].forEach((button) => {
       button.addEventListener("click", openApiDialog);
     });
@@ -1403,6 +1659,7 @@
   applyReaderSettings();
   elements.outlineList.innerHTML = `<p class="outline-empty">导入文档后，这里会显示标题目录。</p>`;
   bindEvents();
+  syncTranslationControls();
   restoreLastDocument();
   registerServiceWorker();
 })();
