@@ -59,7 +59,9 @@
     summaryRunning: false,
     summaryAbort: null,
     libraryQuery: "",
-    libraryDocuments: []
+    libraryDocuments: [],
+    leftPanelVisible: true,
+    rightPanelVisible: true
   };
 
   let pdfjsPromise = null;
@@ -141,6 +143,7 @@
     lookupEmpty: document.querySelector("#lookupEmpty"),
     lookupContent: document.querySelector("#lookupContent"),
     readerPanelTabs: document.querySelector("#readerPanelTabs"),
+    hideRightPanelButton: document.querySelector("#hideRightPanelButton"),
     lookupPane: document.querySelector("#lookupPane"),
     qaPane: document.querySelector("#qaPane"),
     summaryPane: document.querySelector("#summaryPane"),
@@ -1366,7 +1369,7 @@
     elements.lookupPane.hidden = target !== "lookup";
     elements.qaPane.hidden = target !== "qa";
     elements.summaryPane.hidden = target !== "summary";
-    if (openPanel) elements.lookupPanel.classList.add("is-open");
+    if (openPanel) setRightPanelVisible(true);
     if (target === "qa") {
       elements.qaModelHint.textContent = isApiConfigured()
         ? state.api.model
@@ -2226,6 +2229,7 @@
     state.selected = { term: clean, context: context || "", blockId: "" };
     state.result = null;
     switchReaderPanel("lookup");
+    setRightPanelVisible(true);
     elements.lookupTerm.textContent = clean;
     elements.lookupContext.innerHTML = context
       ? highlightTermInContext(context, clean)
@@ -2894,6 +2898,29 @@
   function showReaderWorkspace() {
     elements.libraryView.hidden = true;
     elements.readerLayout.hidden = false;
+  }
+
+  function setLeftPanelVisible(visible) {
+    state.leftPanelVisible = visible;
+    const overlayMode = window.matchMedia("(max-width: 1199px)").matches;
+    elements.readerLayout.classList.toggle("is-left-hidden", !visible);
+    elements.outlinePanel.classList.toggle("is-open", visible && overlayMode);
+  }
+
+  function toggleLeftPanel() {
+    if (window.matchMedia("(max-width: 1199px)").matches) {
+      const opening = !elements.outlinePanel.classList.contains("is-open");
+      setLeftPanelVisible(opening);
+      return;
+    }
+    setLeftPanelVisible(!state.leftPanelVisible);
+  }
+
+  function setRightPanelVisible(visible) {
+    state.rightPanelVisible = visible;
+    const overlayMode = window.matchMedia("(max-width: 980px)").matches;
+    elements.readerLayout.classList.toggle("is-right-hidden", !visible);
+    elements.lookupPanel.classList.toggle("is-open", visible && overlayMode);
   }
 
   async function showLibraryView() {
@@ -3645,11 +3672,9 @@
       }
     });
 
-    elements.outlineButton.addEventListener("click", () => {
-      elements.outlinePanel.classList.toggle("is-open");
-    });
+    elements.outlineButton.addEventListener("click", toggleLeftPanel);
     elements.closeOutlineButton.addEventListener("click", () => {
-      elements.outlinePanel.classList.remove("is-open");
+      setLeftPanelVisible(false);
     });
     elements.outlineList.addEventListener("click", (event) => {
       const item = event.target.closest("[data-block-id]");
@@ -3659,8 +3684,11 @@
       block.scrollIntoView({ behavior: "smooth", block: "start" });
       block.classList.remove("block-flash");
       requestAnimationFrame(() => block.classList.add("block-flash"));
-      elements.outlinePanel.classList.remove("is-open");
+      if (window.matchMedia("(max-width: 1199px)").matches) {
+        setLeftPanelVisible(false);
+      }
     });
+    elements.hideRightPanelButton.addEventListener("click", () => setRightPanelVisible(false));
 
     elements.readingSettingsButton.addEventListener("click", () => {
       elements.readingSettingsDialog.showModal();

@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=13">
+  <link rel="stylesheet" href="./styles.css?v=14">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -285,6 +285,11 @@
           <button class="is-selected" data-reader-panel="lookup">查词</button>
           <button data-reader-panel="qa">问文档</button>
           <button data-reader-panel="summary">概览</button>
+          <button class="panel-hide-button" id="hideRightPanelButton" title="收起侧栏" aria-label="收起查词侧栏">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m14 6-6 6 6 6"></path>
+            </svg>
+          </button>
         </div>
 
         <div class="lookup-pane" id="lookupPane">
@@ -698,6 +703,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=13"></script>
+  <script src="./app.js?v=14"></script>
 </body>
 </html>

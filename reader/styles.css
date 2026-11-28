@@ -314,6 +314,23 @@ html[data-theme="dark"] .moon-icon {
   margin: 0 auto;
 }
 
+.reader-layout.is-left-hidden {
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+
+.reader-layout.is-right-hidden {
+  grid-template-columns: 220px minmax(0, 1fr);
+}
+
+.reader-layout.is-left-hidden.is-right-hidden {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.reader-layout.is-left-hidden .outline-panel,
+.reader-layout.is-right-hidden .lookup-panel {
+  display: none;
+}
+
 .library-view {
   width: min(1320px, calc(100% - 40px));
   min-height: calc(100vh - 76px);
@@ -834,7 +851,7 @@ html[data-theme="dark"] .moon-icon {
 }
 
 .panel-close {
-  display: none;
+  display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
@@ -1536,13 +1553,29 @@ html[data-theme="dark"] .moon-icon {
 
 .reader-panel-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 34px;
   gap: 3px;
   margin: 0 7px 25px 0;
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface-soft);
+}
+
+.reader-panel-tabs .panel-hide-button {
+  width: 34px;
+  padding: 0;
+  color: var(--faint);
+}
+
+.reader-panel-tabs .panel-hide-button:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.reader-panel-tabs .panel-hide-button svg {
+  width: 15px;
+  height: 15px;
 }
 
 .reader-panel-tabs button {
@@ -2823,6 +2856,14 @@ select.text-field {
 
   .reader-layout {
     grid-template-columns: minmax(0, 1fr) 340px;
+  }
+
+  .reader-layout.is-left-hidden {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+
+  .reader-layout.is-right-hidden {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .outline-panel {
