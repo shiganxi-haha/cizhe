@@ -97,6 +97,7 @@
     articleSavedAt: document.querySelector("#articleSavedAt"),
     documentBlocks: document.querySelector("#documentBlocks"),
     splitReader: document.querySelector("#splitReader"),
+    pdfPairedView: document.querySelector("#pdfPairedView"),
     splitOriginalContent: document.querySelector("#splitOriginalContent"),
     splitTranslationContent: document.querySelector("#splitTranslationContent"),
     translationModeControl: document.querySelector("#translationModeControl"),
@@ -665,31 +666,40 @@
     let paragraph = [];
     let codeLines = [];
     let inCode = false;
+    let currentPdfPage = null;
 
     const pushParagraph = () => {
       const content = paragraph.join(" ").replace(/\s+/g, " ").trim();
       if (content) {
-        blocks.push(makeBlock("paragraph", cleanInlineMarkdown(content)));
+        blocks.push(makeBlock("paragraph", cleanInlineMarkdown(content), 0, currentPdfPage));
       }
       paragraph = [];
     };
 
-    const makeBlock = (type, content, level = 0) => {
+    const makeBlock = (type, content, level = 0, page = null) => {
       const index = blocks.length;
       return {
         blockId: `${docId}:${index}:${hashText(content.slice(0, 64))}`,
         index,
         type,
         level,
-        text: content
+        text: content,
+        page
       };
     };
 
     for (const rawLine of lines) {
       const line = rawLine.trimEnd();
+      const pageMarker = line.match(/^\[\[CIZHE_PAGE:(\d+)\]\]$/);
+      if (pageMarker) {
+        pushParagraph();
+        currentPdfPage = Number(pageMarker[1]);
+        blocks.push(makeBlock("page-break", "", 0, currentPdfPage));
+        continue;
+      }
       if (/^```/.test(line)) {
         if (inCode) {
-          blocks.push(makeBlock("code", codeLines.join("\n")));
+          blocks.push(makeBlock("code", codeLines.join("\n"), 0, currentPdfPage));
           codeLines = [];
           inCode = false;
         } else {
@@ -712,28 +722,28 @@
       const heading = line.match(/^(#{1,6})\s+(.+)$/);
       if (heading) {
         pushParagraph();
-        blocks.push(makeBlock("heading", cleanInlineMarkdown(heading[2].trim()), heading[1].length));
+        blocks.push(makeBlock("heading", cleanInlineMarkdown(heading[2].trim()), heading[1].length, currentPdfPage));
         continue;
       }
 
       const list = line.match(/^\s*[-*+]\s+(.+)$/);
       if (list) {
         pushParagraph();
-        blocks.push(makeBlock("list", cleanInlineMarkdown(list[1])));
+        blocks.push(makeBlock("list", cleanInlineMarkdown(list[1]), 0, currentPdfPage));
         continue;
       }
 
       const ordered = line.match(/^\s*\d+\.\s+(.+)$/);
       if (ordered) {
         pushParagraph();
-        blocks.push(makeBlock("list", cleanInlineMarkdown(ordered[1])));
+        blocks.push(makeBlock("list", cleanInlineMarkdown(ordered[1]), 0, currentPdfPage));
         continue;
       }
 
       const quote = line.match(/^\s*>\s?(.*)$/);
       if (quote) {
         pushParagraph();
-        blocks.push(makeBlock("quote", cleanInlineMarkdown(quote[1])));
+        blocks.push(makeBlock("quote", cleanInlineMarkdown(quote[1]), 0, currentPdfPage));
         continue;
       }
 
@@ -741,7 +751,7 @@
     }
 
     if (inCode && codeLines.length) {
-      blocks.push(makeBlock("code", codeLines.join("\n")));
+      blocks.push(makeBlock("code", codeLines.join("\n"), 0, currentPdfPage));
     }
     pushParagraph();
     return blocks;
@@ -764,6 +774,9 @@
 
   function renderDocumentBlocks(blocks) {
     elements.documentBlocks.innerHTML = blocks.map((block) => {
+      if (block.type === "page-break") {
+        return `<div class="pdf-page-break" data-block-id="${escapeHtml(block.blockId)}"><span>PAGE ${block.page || ""}</span></div>`;
+      }
       const content = block.type === "code"
         ? escapeHtml(block.text)
         : renderWordText(block.text);
@@ -1181,7 +1194,9 @@
   }
 
   function isTranslatableBlock(block) {
-    return block.type !== "code" && /[A-Za-z]/.test(block.text) && block.text.trim().length > 1;
+    return !["code", "page-break"].includes(block.type) &&
+      /[A-Za-z]/.test(block.text) &&
+      block.text.trim().length > 1;
   }
 
   function translationCacheKey(block) {
@@ -1227,7 +1242,9 @@
     const mode = requestedMode === "split" && window.innerWidth < 1200 ? "paired" : requestedMode;
     elements.documentView.classList.toggle("is-split-mode", mode === "split");
     elements.documentBlocks.hidden = mode === "split";
-    elements.splitReader.hidden = mode !== "split";
+    const usePdfPairs = mode === "split" && state.document.format === "pdf";
+    elements.splitReader.hidden = mode !== "split" || usePdfPairs;
+    elements.pdfPairedView.hidden = !usePdfPairs;
     elements.translationModeControl.querySelectorAll("button").forEach((button) => {
       button.classList.toggle("is-selected", button.dataset.translationMode === mode);
     });
@@ -1243,7 +1260,10 @@
       container.hidden = !translation || mode === "original";
       blockElement.classList.toggle("is-translation-hidden", mode === "translated" && Boolean(translation));
     });
-    if (mode === "split") renderSplitView();
+    if (mode === "split") {
+      if (usePdfPairs) renderPdfPairedView();
+      else renderSplitView();
+    }
   }
 
   function setTranslationMode(mode) {
@@ -1259,46 +1279,13 @@
     const translationScroll = elements.splitTranslationContent.scrollTop;
     const translationFragment = document.createDocumentFragment();
     for (const block of state.blocks) {
+      if (block.type === "page-break") continue;
       const translation = getCachedTranslation(block);
-      const translatedBlock = document.createElement(
-        block.type === "heading" ? "h3" : block.type === "quote" ? "blockquote" : block.type === "code" ? "pre" : "p"
-      );
-      translatedBlock.className = [
-        "split-translation-block",
-        block.type === "heading" ? "split-translation-heading" : "",
-        block.type === "list" ? "split-translation-list" : "",
-        block.type === "quote" ? "split-translation-quote" : "",
-        block.type === "code" ? "split-translation-code" : "",
-        translation ? "" : "split-translation-missing"
-      ].filter(Boolean).join(" ");
-      translatedBlock.dataset.splitBlockId = block.blockId;
-      translatedBlock.textContent = block.type === "code"
-        ? block.text
-        : translation || "尚未翻译";
-      translationFragment.appendChild(translatedBlock);
+      translationFragment.appendChild(createSplitTranslationElement(block, translation));
     }
     elements.splitTranslationContent.replaceChildren(translationFragment);
 
-    if (state.document.format === "pdf") {
-      if (state.pdfDocument) {
-        if (state.splitOriginalDocId !== state.document.id) {
-          renderPdfPagePreviews();
-        }
-      } else if (!state.pdfUnavailable) {
-        elements.splitOriginalContent.replaceChildren(createSplitNotice("正在准备原始 PDF 页面…"));
-        ensurePdfDocument().then((pdf) => {
-          if (!pdf) {
-            state.pdfUnavailable = true;
-          }
-          if (!elements.splitReader.hidden) renderSplitView();
-        }).catch(() => {
-          state.pdfUnavailable = true;
-          renderSplitView();
-        });
-      } else {
-        renderTextOriginalFallback("未找到原版 PDF 文件。旧版导入的文档需要重新导入一次。");
-      }
-    } else if (state.document.format === "docx" && state.document.sourceHtml) {
+    if (state.document.format === "docx" && state.document.sourceHtml) {
       renderDocxOriginal();
     } else {
       const originalFragment = document.createDocumentFragment();
@@ -1317,6 +1304,122 @@
       elements.splitOriginalContent.scrollTop = originalScroll;
       elements.splitTranslationContent.scrollTop = translationScroll;
     });
+  }
+
+  function createSplitTranslationElement(block, translation) {
+    const element = document.createElement(
+      block.type === "heading" ? "h3" : block.type === "quote" ? "blockquote" : block.type === "code" ? "pre" : "p"
+    );
+    element.className = [
+      "split-translation-block",
+      block.type === "heading" ? "split-translation-heading" : "",
+      block.type === "list" ? "split-translation-list" : "",
+      block.type === "quote" ? "split-translation-quote" : "",
+      block.type === "code" ? "split-translation-code" : "",
+      translation ? "" : "split-translation-missing"
+    ].filter(Boolean).join(" ");
+    element.dataset.splitBlockId = block.blockId;
+    element.textContent = block.type === "code"
+      ? block.text
+      : translation || "尚未翻译";
+    return element;
+  }
+
+  function getPdfPageGroups() {
+    const groups = new Map();
+    let currentPage = 1;
+    for (const block of state.blocks) {
+      if (block.type === "page-break") {
+        currentPage = block.page || currentPage;
+        if (!groups.has(currentPage)) groups.set(currentPage, []);
+        continue;
+      }
+      if (!groups.has(currentPage)) groups.set(currentPage, []);
+      if (block.text && !["code", "page-break"].includes(block.type)) {
+        groups.get(currentPage).push(block);
+      }
+    }
+    return groups;
+  }
+
+  function renderPdfPairedView() {
+    if (elements.pdfPairedView.hidden) return;
+    const groups = getPdfPageGroups();
+    const pageCount = state.pdfDocument?.numPages || Math.max(1, ...groups.keys());
+    const fragment = document.createDocumentFragment();
+    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+      const pair = document.createElement("section");
+      pair.className = "pdf-page-pair";
+      pair.dataset.pdfPairPage = String(pageNumber);
+
+      const sourceColumn = document.createElement("div");
+      sourceColumn.className = "pdf-pair-source";
+      const sourceLabel = document.createElement("span");
+      sourceLabel.className = "pdf-pair-page-label";
+      sourceLabel.textContent = `ORIGINAL · PAGE ${pageNumber}`;
+      sourceColumn.appendChild(sourceLabel);
+      const preview = document.createElement("div");
+      preview.className = "pdf-preview-page";
+      preview.dataset.pdfPage = String(pageNumber);
+      sourceColumn.appendChild(preview);
+
+      const translationColumn = document.createElement("div");
+      translationColumn.className = "pdf-pair-translation";
+      const translationLabel = document.createElement("span");
+      translationLabel.className = "pdf-pair-page-label";
+      translationLabel.textContent = `TRANSLATION · PAGE ${pageNumber}`;
+      translationColumn.appendChild(translationLabel);
+      const pageBlocks = groups.get(pageNumber) || [];
+      if (pageBlocks.length) {
+        for (const block of pageBlocks) {
+          translationColumn.appendChild(
+            createSplitTranslationElement(block, getCachedTranslation(block))
+          );
+        }
+      } else {
+        const empty = document.createElement("p");
+        empty.className = "split-translation-block split-translation-missing";
+        empty.textContent = "这一页没有可翻译文字。";
+        translationColumn.appendChild(empty);
+      }
+
+      pair.append(sourceColumn, translationColumn);
+      fragment.appendChild(pair);
+    }
+    elements.pdfPairedView.replaceChildren(fragment);
+
+    if (state.pdfDocument) {
+      setupPdfPreviewObserver();
+    } else if (!state.pdfUnavailable) {
+      elements.pdfPairedView.querySelectorAll(".pdf-preview-page").forEach((preview) => {
+        preview.replaceChildren(createSplitNotice("正在准备原始 PDF 页面…"));
+      });
+      ensurePdfDocument().then((pdf) => {
+        if (!pdf) state.pdfUnavailable = true;
+        if (!elements.pdfPairedView.hidden) renderPdfPairedView();
+      }).catch(() => {
+        state.pdfUnavailable = true;
+        renderPdfPairedView();
+      });
+    } else {
+      elements.pdfPairedView.querySelectorAll(".pdf-pair-source").forEach((source) => {
+        source.replaceChildren(createSplitNotice("未找到原版 PDF 文件。旧版导入的文档需要重新导入一次。"));
+      });
+    }
+  }
+
+  function setupPdfPreviewObserver() {
+    if (state.pdfPreviewObserver) state.pdfPreviewObserver.disconnect();
+    state.pdfPreviewObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) renderPdfPreviewPage(entry.target);
+      }
+    }, {
+      root: null,
+      rootMargin: "600px 0px"
+    });
+    elements.pdfPairedView.querySelectorAll(".pdf-preview-page")
+      .forEach((page) => state.pdfPreviewObserver.observe(page));
   }
 
   function createSplitNotice(message) {
@@ -1356,35 +1459,6 @@
     return state.pdfLoadingPromise;
   }
 
-  function renderPdfPagePreviews() {
-    const pdf = state.pdfDocument;
-    if (!pdf) return;
-    if (state.pdfPreviewObserver) state.pdfPreviewObserver.disconnect();
-    state.splitOriginalDocId = state.document.id;
-    const fragment = document.createDocumentFragment();
-    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-      const page = document.createElement("div");
-      page.className = "pdf-preview-page";
-      page.dataset.pdfPage = String(pageNumber);
-      const label = document.createElement("span");
-      label.className = "pdf-page-label";
-      label.textContent = `PAGE ${pageNumber}`;
-      page.appendChild(label);
-      fragment.appendChild(page);
-    }
-    elements.splitOriginalContent.replaceChildren(fragment);
-    state.pdfPreviewObserver = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) renderPdfPreviewPage(entry.target);
-      }
-    }, {
-      root: elements.splitOriginalContent,
-      rootMargin: "500px 0px"
-    });
-    elements.splitOriginalContent.querySelectorAll(".pdf-preview-page")
-      .forEach((page) => state.pdfPreviewObserver.observe(page));
-  }
-
   async function renderPdfPreviewPage(container) {
     if (!state.pdfDocument || container.dataset.rendered === "true" || container.dataset.rendering === "true") return;
     container.dataset.rendering = "true";
@@ -1392,7 +1466,7 @@
       const pageNumber = Number(container.dataset.pdfPage);
       const page = await state.pdfDocument.getPage(pageNumber);
       const baseViewport = page.getViewport({ scale: 1 });
-      const width = Math.max(320, elements.splitOriginalContent.clientWidth - 38);
+      const width = Math.max(320, container.clientWidth - 24);
       const scale = width / baseViewport.width;
       const viewport = page.getViewport({ scale });
       const ratio = Math.min(2, window.devicePixelRatio || 1);
@@ -1709,7 +1783,7 @@
 
   function retrieveRelevantBlocks(question, excludedIds = new Set()) {
     const candidates = state.blocks.filter(
-      (block) => block.type !== "code" && block.text.trim() && !excludedIds.has(block.blockId)
+      (block) => !["code", "page-break"].includes(block.type) && block.text.trim() && !excludedIds.has(block.blockId)
     );
     const queryTerms = tokenizeQuery(question);
     const isSummaryRequest = /总结|概括|摘要|主要结论|summar|overview|main point/i.test(question);
@@ -1762,7 +1836,7 @@
     if (selectedIndex >= 0) {
       for (const offset of [-1, 0, 1]) {
         const block = state.blocks[selectedIndex + offset];
-        if (block && block.type !== "code") selectedBlocks.push(block);
+        if (block && !["code", "page-break"].includes(block.type)) selectedBlocks.push(block);
       }
     }
     const excluded = new Set(selectedBlocks.map((block) => block.blockId));
@@ -2042,7 +2116,7 @@
       currentLength = 0;
     };
     for (const block of state.blocks) {
-      if (block.type === "code") continue;
+      if (["code", "page-break"].includes(block.type)) continue;
       if (block.type === "heading") currentTitle = block.text;
       const addition = block.text.trim();
       if (!addition) continue;
@@ -2981,7 +3055,7 @@
       const content = await page.getTextContent();
       const lines = groupPdfLines(content.items);
       const pageText = pdfLinesToMarkdown(lines);
-      if (pageText) pageTexts.push(pageText);
+      if (pageText) pageTexts.push(`[[CIZHE_PAGE:${pageNumber}]]\n${pageText}`);
       const ratio = 0.12 + (pageNumber / pdf.numPages) * 0.86;
       setImportProgress(
         ratio,
@@ -3166,6 +3240,7 @@
     const overlayMode = window.matchMedia("(max-width: 1199px)").matches;
     elements.readerLayout.classList.toggle("is-left-hidden", !visible);
     elements.outlinePanel.classList.toggle("is-open", visible && overlayMode);
+    updateReaderMaximized();
   }
 
   function toggleLeftPanel() {
@@ -3182,6 +3257,14 @@
     const overlayMode = window.matchMedia("(max-width: 980px)").matches;
     elements.readerLayout.classList.toggle("is-right-hidden", !visible);
     elements.lookupPanel.classList.toggle("is-open", visible && overlayMode);
+    updateReaderMaximized();
+  }
+
+  function updateReaderMaximized() {
+    elements.readerLayout.classList.toggle(
+      "is-maximized",
+      !state.leftPanelVisible && !state.rightPanelVisible
+    );
   }
 
   function clampPanelWidth(side, width) {

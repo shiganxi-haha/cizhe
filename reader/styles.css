@@ -328,6 +328,20 @@ html[data-theme="dark"] .moon-icon {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.reader-layout.is-maximized .reader-main {
+  padding-right: 18px;
+  padding-left: 18px;
+}
+
+.reader-layout.is-maximized .document-view {
+  padding-top: 28px;
+}
+
+.reader-layout.is-maximized .document-header {
+  margin-bottom: 22px;
+  padding-bottom: 17px;
+}
+
 .reader-layout.is-left-hidden .outline-panel,
 .reader-layout.is-right-hidden .lookup-panel {
   display: none;
@@ -1467,6 +1481,84 @@ body.is-resizing-panels {
   border-radius: 18px;
   background: var(--line);
   box-shadow: var(--shadow-small);
+}
+
+.pdf-paired-view {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.pdf-page-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface-soft);
+}
+
+.pdf-pair-source,
+.pdf-pair-translation {
+  min-width: 0;
+}
+
+.pdf-pair-page-label {
+  display: block;
+  margin-bottom: 9px;
+  color: var(--faint);
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+}
+
+.pdf-pair-source .pdf-preview-page {
+  margin-bottom: 0;
+}
+
+.pdf-pair-translation {
+  padding: 23px 22px 32px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 8px 22px rgba(35, 31, 25, 0.08);
+}
+
+.pdf-pair-translation .split-translation-block {
+  margin-bottom: 1.2em;
+}
+
+.pdf-pair-placeholder {
+  min-height: 62vh;
+  border-radius: 9px;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(46, 95, 77, 0.03) 0,
+      rgba(46, 95, 77, 0.03) 8px,
+      transparent 8px,
+      transparent 16px
+    ),
+    var(--surface);
+}
+
+.pdf-page-break {
+  margin: 2em 0 1em;
+  border: 0;
+  border-top: 1px dashed var(--line-strong);
+}
+
+.pdf-page-break span {
+  display: inline-block;
+  margin-top: -9px;
+  padding-right: 8px;
+  background: var(--paper);
+  color: var(--faint);
+  font-family: var(--sans);
+  font-size: 8px;
+  letter-spacing: 0.1em;
 }
 
 .split-pane {
@@ -3123,6 +3215,10 @@ select.text-field {
     box-shadow: 0 -20px 70px rgba(35, 31, 25, 0.2);
     transform: translateY(105%);
     transition: transform 200ms ease;
+  }
+
+  .pdf-page-pair {
+    grid-template-columns: 1fr;
   }
 
   .panel-resizer {
