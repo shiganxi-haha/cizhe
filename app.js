@@ -1591,10 +1591,14 @@
   }
 
   bindEvents();
+  const apiDeepLink = new URLSearchParams(location.search).get("api") === "1";
   const requestedView = applyPreviewParameters();
   renderAll();
   if (["study", "import", "archive"].includes(requestedView)) {
     setView(requestedView);
+  }
+  if (apiDeepLink) {
+    window.setTimeout(openApiDialog, 100);
   }
   registerServiceWorker();
 })();

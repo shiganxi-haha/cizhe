@@ -3622,11 +3622,15 @@
   }
 
   applyReaderSettings();
+  const apiDeepLink = new URLSearchParams(location.search).get("api") === "1";
   elements.outlineList.innerHTML = `<p class="outline-empty">导入文档后，这里会显示标题目录。</p>`;
   bindEvents();
   syncTranslationControls();
   syncQaControls();
   syncSummaryControls();
   restoreLastDocument();
+  if (apiDeepLink) {
+    window.setTimeout(openApiDialog, 160);
+  }
   registerServiceWorker();
 })();

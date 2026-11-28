@@ -1,4 +1,4 @@
-const CACHE_NAME = "cizhe-shell-v4";
+const CACHE_NAME = "cizhe-shell-v5";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const APP_SHELL = [
   "./styles.css?v=3",
   "./app.js",
   "./app.js?v=3",
+  "./app.js?v=4",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-180.png",
