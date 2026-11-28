@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3eee4">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="遮词">
+  <meta name="description" content="把阅读中遇到的生词变成可以遮挡自测的单词卡。">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <link rel="stylesheet" href="./styles.css">
+  <title>遮词 · 阅读生词卡</title>
+</head>
+<body>
+  <div class="paper-noise" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <button class="brand" data-view-target="study" aria-label="返回生词卡">
+        <span class="brand-mark" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+        <span class="brand-copy">
+          <strong>遮词</strong>
+          <small>阅读生词卡</small>
+        </span>
+      </button>
+
+      <nav class="main-nav" aria-label="主导航">
+        <button class="nav-button is-active" data-view-target="study">
+          生词卡
+          <span class="nav-count" id="activeNavCount">0</span>
+        </button>
+        <button class="nav-button" data-view-target="import">导入单词</button>
+        <button class="nav-button" data-view-target="archive">已掌握</button>
+      </nav>
+
+      <button class="topbar-add" data-view-target="import" aria-label="导入新单词">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 5v14M5 12h14"></path>
+        </svg>
+      </button>
+    </header>
+
+    <main>
+      <section class="view is-active" id="studyView" data-view="study">
+        <div class="study-intro">
+          <div>
+            <p class="eyebrow">YOUR READING WORDS</p>
+            <h1>今天，先认出<br><em id="heroCount">这几个词。</em></h1>
+          </div>
+          <p class="intro-copy">
+            会的词随时移走，没把握的留下来。<br>
+            点一下被遮住的部分即可查看答案。
+          </p>
+        </div>
+
+        <section class="study-toolbar" aria-label="复习设置">
+          <div class="mask-control">
+            <span class="control-label">遮挡方式</span>
+            <div class="segmented" id="maskModeControl">
+              <button data-mask-mode="show">中英全显</button>
+              <button class="is-selected" data-mask-mode="hide-zh">遮中文</button>
+              <button data-mask-mode="hide-en">遮英文</button>
+              <button data-mask-mode="hide-both">全遮</button>
+            </div>
+          </div>
+
+          <label class="search-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5"></circle>
+              <path d="m16 16 4 4"></path>
+            </svg>
+            <input id="searchInput" type="search" placeholder="搜索单词或释义" autocomplete="off">
+          </label>
+        </section>
+
+        <div class="summary-row">
+          <div class="summary-item">
+            <strong id="activeCount">0</strong>
+            <span>待复习</span>
+          </div>
+          <div class="summary-item">
+            <strong id="knownCount">0</strong>
+            <span>已掌握</span>
+          </div>
+          <div class="summary-item">
+            <strong id="weekCount">0</strong>
+            <span>本周新增</span>
+          </div>
+          <p class="summary-hint">数据保存在当前浏览器</p>
+        </div>
+
+        <div class="word-grid" id="wordGrid" aria-live="polite"></div>
+
+        <div class="empty-state" id="studyEmpty" hidden>
+          <div class="empty-illustration" aria-hidden="true">
+            <span class="empty-word">word</span>
+            <span class="empty-mask"></span>
+          </div>
+          <h2>这里还没有生词卡</h2>
+          <p>粘贴一段英文文章，或直接拍下书页，挑选你想记的词。</p>
+          <div class="empty-actions">
+            <button class="primary-button" data-view-target="import">导入我的单词</button>
+            <button class="text-button" id="loadDemoButton">先放几张示例卡</button>
+          </div>
+        </div>
+
+        <div class="empty-state compact" id="searchEmpty" hidden>
+          <h2>没有找到这个词</h2>
+          <p>换一个关键词试试。</p>
+          <button class="text-button" id="clearSearchButton">清除搜索</button>
+        </div>
+      </section>
+
+      <section class="view" id="importView" data-view="import" hidden>
+        <div class="page-heading">
+          <p class="eyebrow">ADD WORDS</p>
+          <h1>把陌生的词留下来。</h1>
+          <p>先识别文字，再由你决定哪些词值得进入词库。</p>
+        </div>
+
+        <div class="import-layout">
+          <div class="import-panel">
+            <div class="import-tabs" role="tablist" aria-label="导入方式">
+              <button class="is-active" data-import-tab="text" role="tab">粘贴文本</button>
+              <button data-import-tab="photo" role="tab">拍照识别</button>
+              <button data-import-tab="manual" role="tab">手动添加</button>
+            </div>
+
+            <div class="import-tab-panel is-active" data-import-panel="text">
+              <label class="field-label" for="sourceInput">来源 <span>可选</span></label>
+              <input class="text-field" id="sourceInput" type="text" placeholder="例如：The Economist、课本第 8 页">
+
+              <div class="textarea-heading">
+                <label class="field-label" for="importText">英文文本</label>
+                <button class="small-text-button" id="loadSampleTextButton">载入示例文章</button>
+              </div>
+              <textarea class="text-area" id="importText" rows="10" placeholder="在这里粘贴一段英文文章，或输入几个想记的单词……"></textarea>
+              <button class="primary-button wide" id="extractTextButton">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
+                  <path d="m18.5 15 .9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6Z"></path>
+                </svg>
+                提取生词
+              </button>
+            </div>
+
+            <div class="import-tab-panel" data-import-panel="photo" hidden>
+              <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
+              <input id="photoInput" type="file" accept="image/*" hidden>
+              <div class="photo-drop" id="photoDrop">
+                <div class="photo-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M4 7.5h3l1.3-2h7.4l1.3 2h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z"></path>
+                    <circle cx="12" cy="13" r="4"></circle>
+                  </svg>
+                </div>
+                <h3>拍下书页或文章</h3>
+                <p>尽量保持画面平整、光线均匀。第一次识别需要加载 OCR 引擎。</p>
+                <div class="photo-actions">
+                  <button class="primary-button" id="takePhotoButton">打开相机</button>
+                  <button class="secondary-button" id="choosePhotoButton">选择图片</button>
+                </div>
+              </div>
+              <div class="photo-preview" id="photoPreview" hidden>
+                <img id="photoPreviewImage" alt="待识别的书页">
+                <div class="ocr-progress">
+                  <div class="ocr-progress-top">
+                    <strong id="ocrStatus">准备识别</strong>
+                    <span id="ocrPercent">0%</span>
+                  </div>
+                  <div class="progress-track"><span id="ocrProgressBar"></span></div>
+                  <p id="ocrDetail">英文 OCR 在本机浏览器中运行。</p>
+                </div>
+                <button class="secondary-button wide" id="chooseAnotherPhotoButton">换一张图片</button>
+              </div>
+            </div>
+
+            <div class="import-tab-panel" data-import-panel="manual" hidden>
+              <form id="manualWordForm">
+                <label class="field-label" for="manualTerm">英文</label>
+                <input class="text-field" id="manualTerm" type="text" placeholder="例如：deliberate" required>
+
+                <label class="field-label" for="manualMeaning">中文释义</label>
+                <input class="text-field" id="manualMeaning" type="text" placeholder="例如：深思熟虑的；故意的">
+
+                <label class="field-label" for="manualContext">原句 <span>可选</span></label>
+                <textarea class="text-area compact" id="manualContext" rows="3" placeholder="你是在哪句话里遇到它的？"></textarea>
+
+                <button class="primary-button wide" type="submit">加入生词卡</button>
+              </form>
+            </div>
+          </div>
+
+          <aside class="import-note">
+            <span class="note-number">01</span>
+            <h2>先挑选，再保存</h2>
+            <p>整页导入很容易变成单词仓库。只留下现在真正想记住的词，复习会更轻松。</p>
+            <div class="note-divider"></div>
+            <span class="note-number">02</span>
+            <h2>保留原句</h2>
+            <p>有上下文的词更容易记住。提取文字时，遮词会尝试把包含该词的句子一起保存。</p>
+          </aside>
+        </div>
+
+        <section class="candidate-section" id="candidateSection" hidden>
+          <div class="candidate-heading">
+            <div>
+              <p class="eyebrow">WORD PREVIEW</p>
+              <h2>挑选要保留的词</h2>
+              <p id="candidateSummary">已发现 0 个词</p>
+            </div>
+            <div class="candidate-heading-actions">
+              <button class="small-text-button" id="toggleAllCandidatesButton">全不选</button>
+              <button class="primary-button" id="addCandidatesButton" disabled>加入词库</button>
+            </div>
+          </div>
+          <div class="candidate-list" id="candidateList"></div>
+        </section>
+      </section>
+
+      <section class="view" id="archiveView" data-view="archive" hidden>
+        <div class="page-heading archive-heading">
+          <div>
+            <p class="eyebrow">YOUR ARCHIVE</p>
+            <h1>已经认出的词。</h1>
+            <p>这里不是终点。忘记时，可以随时把它们放回生词卡。</p>
+          </div>
+          <div class="archive-count-card">
+            <strong id="archiveBigCount">0</strong>
+            <span>个词已归档</span>
+          </div>
+        </div>
+
+        <div class="archive-toolbar">
+          <div class="segmented" id="archiveFilterControl">
+            <button class="is-selected" data-archive-filter="known">已经掌握</button>
+            <button data-archive-filter="deleted">已移除</button>
+          </div>
+          <div class="archive-backup-actions">
+            <button class="small-text-button" id="exportButton">导出备份</button>
+            <button class="small-text-button" id="importBackupButton">导入备份</button>
+            <input id="backupInput" type="file" accept="application/json,.json" hidden>
+          </div>
+        </div>
+
+        <div class="archive-list" id="archiveList"></div>
+        <div class="empty-state compact" id="archiveEmpty" hidden>
+          <h2>这里还是空的</h2>
+          <p>在生词卡上点击“已会”，词就会来到这里。</p>
+          <button class="text-button" data-view-target="study">回到生词卡</button>
+        </div>
+
+        <section class="backup-note">
+          <div>
+            <strong>你的词库只保存在本机</strong>
+            <p>更换设备或清理浏览器数据前，请先导出备份。</p>
+          </div>
+          <span class="local-badge">LOCAL FIRST</span>
+        </section>
+      </section>
+    </main>
+
+    <footer class="mobile-nav">
+      <button class="is-active" data-view-target="study">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z"></path>
+          <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20"></path>
+        </svg>
+        生词卡
+      </button>
+      <button data-view-target="import">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 5v14M5 12h14"></path>
+        </svg>
+        导入
+      </button>
+      <button data-view-target="archive">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 7h16v13H4zM3 4h18v3H3z"></path>
+          <path d="M9 11h6"></path>
+        </svg>
+        已掌握
+      </button>
+    </footer>
+  </div>
+
+  <dialog class="edit-dialog" id="editDialog">
+    <form method="dialog" id="editForm">
+      <div class="dialog-heading">
+        <div>
+          <p class="eyebrow">EDIT WORD</p>
+          <h2>修改单词卡</h2>
+        </div>
+        <button class="icon-button" value="cancel" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18"></path>
+          </svg>
+        </button>
+      </div>
+      <input id="editWordId" type="hidden">
+      <label class="field-label" for="editTerm">英文</label>
+      <input class="text-field" id="editTerm" type="text" required>
+      <label class="field-label" for="editMeaning">中文释义</label>
+      <input class="text-field" id="editMeaning" type="text" placeholder="补充或修正释义">
+      <label class="field-label" for="editContext">原句</label>
+      <textarea class="text-area compact" id="editContext" rows="4"></textarea>
+      <label class="field-label" for="editSource">来源</label>
+      <input class="text-field" id="editSource" type="text">
+      <div class="dialog-actions">
+        <button class="secondary-button" value="cancel">取消</button>
+        <button class="primary-button" value="default" id="saveEditButton">保存修改</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <span id="toastMessage"></span>
+    <button id="toastAction" hidden>撤销</button>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
