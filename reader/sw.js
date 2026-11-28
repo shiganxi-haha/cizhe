@@ -1,9 +1,11 @@
-const CACHE_NAME = "cizhe-reader-v1";
+const CACHE_NAME = "cizhe-reader-v2";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
+  "./styles.css?v=2",
   "./app.js",
+  "./app.js?v=2",
   "./manifest.webmanifest",
   "../icon.svg",
   "../icon-180.png",
