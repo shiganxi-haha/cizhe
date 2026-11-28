@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=2">
+  <link rel="stylesheet" href="./styles.css?v=3">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -141,6 +141,20 @@
               <span id="articleFormat">TXT</span>
               <span id="articleWordCount">0 words</span>
               <span id="articleSavedAt"></span>
+            </div>
+            <div class="translation-tools">
+              <div class="translation-mode" id="translationModeControl">
+                <button data-translation-mode="original" class="is-selected">原文</button>
+                <button data-translation-mode="paired">上下对照</button>
+                <button data-translation-mode="translated">仅译文</button>
+              </div>
+              <button class="secondary-button translate-button" id="translateDocumentButton">
+                翻译全文
+              </button>
+              <button class="secondary-button stop-translation-button" id="stopTranslationButton" hidden>
+                停止翻译
+              </button>
+              <span class="translation-status" id="translationStatus">尚未翻译</span>
             </div>
           </header>
           <div class="document-blocks" id="documentBlocks"></div>
@@ -328,6 +342,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=2"></script>
+  <script src="./app.js?v=3"></script>
 </body>
 </html>
