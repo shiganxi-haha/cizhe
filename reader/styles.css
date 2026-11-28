@@ -1587,51 +1587,6 @@ html.is-pdf-split .document-end {
   display: none;
 }
 
-.pdf-overlay-scroll {
-  width: 100%;
-  height: 100%;
-  padding: 24px 20px 60px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-color: var(--line-strong) transparent;
-}
-
-.pdf-overlay-page {
-  width: min(1180px, 100%);
-  margin: 0 auto 34px;
-}
-
-.pdf-overlay-page .pdf-preview-page {
-  margin-bottom: 0;
-}
-
-.pdf-inline-translation-layer {
-  position: absolute;
-  z-index: 5;
-  inset: 0;
-  pointer-events: none;
-}
-
-.pdf-inline-translation {
-  position: absolute;
-  box-sizing: border-box;
-  overflow: hidden;
-  padding: 1px 4px 1px 6px;
-  border-left: 2px solid color-mix(in srgb, var(--green) 72%, transparent);
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--paper) 94%, transparent);
-  box-shadow: 0 1px 3px rgba(35, 31, 25, 0.08);
-  color: var(--ink);
-  font-family: var(--sans);
-  line-height: 1.22;
-  overflow-wrap: anywhere;
-}
-
-.pdf-inline-translation.is-auto-located {
-  border-left-color: var(--coral-deep);
-  background: color-mix(in srgb, var(--coral-soft) 88%, var(--paper));
-}
-
 .pdf-synced-pane {
   display: flex;
   min-width: 0;
@@ -1692,6 +1647,11 @@ html.is-pdf-split .document-end {
 
 .pdf-synced-source-page {
   margin-bottom: 28px;
+}
+
+.pdf-synced-source-page > .pdf-pair-page-label,
+.pdf-synced-translation-page > .pdf-pair-page-label {
+  display: none;
 }
 
 .pdf-synced-source-page:last-child {
@@ -1909,7 +1869,9 @@ html.is-pdf-split .document-end {
 }
 
 .split-translation-block.pdf-visual-block {
-  margin: 0 0 1.4em;
+  width: var(--source-width, 100%);
+  max-width: calc(100% - var(--source-left, 0%));
+  margin: 0 0 1.4em var(--source-left, 0);
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 10px;
