@@ -1200,6 +1200,10 @@ html[data-theme="dark"] .moon-icon {
   padding: 64px 0 100px;
 }
 
+.document-view.is-split-mode {
+  width: min(1100px, 100%);
+}
+
 .document-header {
   margin-bottom: 45px;
   padding-bottom: 27px;
@@ -1380,6 +1384,85 @@ html[data-theme="dark"] .moon-icon {
 
 .document-blocks.is-translating .reader-block {
   opacity: 0.75;
+}
+
+.split-reader {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--line);
+  box-shadow: var(--shadow-small);
+}
+
+.split-pane {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+.split-pane-translation {
+  background: var(--surface-soft);
+}
+
+.split-pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.split-pane-header span {
+  color: var(--faint);
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: 0.14em;
+}
+
+.split-pane-header strong {
+  font-family: var(--serif);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.split-scroll {
+  height: clamp(480px, 68vh, 760px);
+  padding: 24px 25px 45px;
+  overflow: auto;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.split-scroll .reader-block {
+  margin-bottom: 1.1em;
+}
+
+.split-translation-block {
+  margin: 0 0 1.35em;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: calc(var(--reader-font-size) * 0.82);
+  line-height: 1.82;
+  white-space: pre-wrap;
+}
+
+.split-translation-heading {
+  margin-top: 1.4em;
+  font-family: var(--serif);
+  font-size: calc(var(--reader-font-size) * 1.18);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.split-translation-missing {
+  color: var(--faint);
+  font-size: calc(var(--reader-font-size) * 0.72);
+  font-style: italic;
 }
 
 .reader-word {
@@ -2732,6 +2815,10 @@ select.text-field {
 @media (max-width: 1199px) {
   .library-doc-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .translation-mode button[data-translation-mode="split"] {
+    display: none;
   }
 
   .reader-layout {

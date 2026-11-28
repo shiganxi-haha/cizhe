@@ -88,6 +88,9 @@
     articleWordCount: document.querySelector("#articleWordCount"),
     articleSavedAt: document.querySelector("#articleSavedAt"),
     documentBlocks: document.querySelector("#documentBlocks"),
+    splitReader: document.querySelector("#splitReader"),
+    splitOriginalContent: document.querySelector("#splitOriginalContent"),
+    splitTranslationContent: document.querySelector("#splitTranslationContent"),
     translationModeControl: document.querySelector("#translationModeControl"),
     translateDocumentButton: document.querySelector("#translateDocumentButton"),
     stopTranslationButton: document.querySelector("#stopTranslationButton"),
@@ -882,6 +885,7 @@
     ).forEach((mark) => {
       mark.className = `annotation-highlight color-${annotation.color}`;
     });
+    renderSplitView();
   }
 
   function removeAnnotationMarks(annotationId) {
@@ -890,6 +894,7 @@
     ).forEach((mark) => {
       mark.replaceWith(...mark.childNodes);
     });
+    renderSplitView();
   }
 
   async function loadAnnotations() {
@@ -906,6 +911,7 @@
       for (const annotation of annotations) {
         applyAnnotationHighlight(annotation);
       }
+      renderSplitView();
     } catch {
       state.annotations = new Map();
     }
@@ -985,6 +991,7 @@
     state.annotations.set(annotation.id, annotation);
     await saveAnnotation(annotation);
     applyAnnotationHighlight(annotation);
+    renderSplitView();
     renderAnnotations();
     elements.annotationDialog.close();
     state.pendingAnnotationSelection = null;
@@ -1015,6 +1022,7 @@
     state.annotations.set(annotation.id, annotation);
     await saveAnnotation(annotation);
     applyAnnotationHighlight(annotation);
+    renderSplitView();
     renderAnnotations();
     elements.selectionToolbar.hidden = true;
     window.getSelection()?.removeAllRanges();
@@ -1034,10 +1042,11 @@
 
   function jumpToAnnotation(annotation) {
     if (state.settings.translationMode === "translated") setTranslationMode("paired");
-    const marks = [...elements.documentBlocks.querySelectorAll(
+    const visibleRoot = getVisibleOriginalRoot();
+    const marks = [...visibleRoot.querySelectorAll(
       `[data-annotation-id="${CSS.escape(annotation.id)}"]`
     )];
-    const target = marks[0] || getAnnotationBlockElement(annotation);
+    const target = marks[0] || getVisibleOriginalBlock(annotation.blockId);
     if (!target) return;
     target.scrollIntoView({ behavior: "smooth", block: "center" });
     marks.forEach((mark) => mark.classList.add("is-focused"));
@@ -1109,9 +1118,7 @@
 
   function jumpToSearchResult(blockId) {
     if (state.settings.translationMode === "translated") setTranslationMode("paired");
-    const block = elements.documentBlocks.querySelector(
-      `[data-block-id="${CSS.escape(blockId)}"]`
-    );
+    const block = getVisibleOriginalBlock(blockId);
     if (!block) return;
     elements.searchDialog.close();
     block.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1166,7 +1173,11 @@
   }
 
   function renderTranslations() {
-    const mode = state.settings.translationMode || "original";
+    const requestedMode = state.settings.translationMode || "original";
+    const mode = requestedMode === "split" && window.innerWidth < 1200 ? "paired" : requestedMode;
+    elements.documentView.classList.toggle("is-split-mode", mode === "split");
+    elements.documentBlocks.hidden = mode === "split";
+    elements.splitReader.hidden = mode !== "split";
     elements.translationModeControl.querySelectorAll("button").forEach((button) => {
       button.classList.toggle("is-selected", button.dataset.translationMode === mode);
     });
@@ -1182,13 +1193,44 @@
       container.hidden = !translation || mode === "original";
       blockElement.classList.toggle("is-translation-hidden", mode === "translated" && Boolean(translation));
     });
+    if (mode === "split") renderSplitView();
   }
 
   function setTranslationMode(mode) {
-    if (!["original", "paired", "translated"].includes(mode)) return;
+    if (!["original", "paired", "split", "translated"].includes(mode)) return;
     state.settings.translationMode = mode;
     saveReaderSettings();
     renderTranslations();
+  }
+
+  function renderSplitView() {
+    if (elements.splitReader.hidden) return;
+    const originalScroll = elements.splitOriginalContent.scrollTop;
+    const translationScroll = elements.splitTranslationContent.scrollTop;
+    const originalFragment = document.createDocumentFragment();
+    const translationFragment = document.createDocumentFragment();
+    for (const block of state.blocks) {
+      const blockElement = elements.documentBlocks.querySelector(
+        `[data-block-id="${CSS.escape(block.blockId)}"]`
+      );
+      if (!blockElement) continue;
+      const originalClone = blockElement.cloneNode(true);
+      originalClone.classList.remove("is-translation-hidden");
+      originalFragment.appendChild(originalClone);
+
+      const translation = getCachedTranslation(block);
+      const translatedBlock = document.createElement(block.type === "heading" ? "h3" : "p");
+      translatedBlock.className = `split-translation-block ${block.type === "heading" ? "split-translation-heading" : ""} ${translation ? "" : "split-translation-missing"}`;
+      translatedBlock.dataset.splitBlockId = block.blockId;
+      translatedBlock.textContent = translation || "尚未翻译";
+      translationFragment.appendChild(translatedBlock);
+    }
+    elements.splitOriginalContent.replaceChildren(originalFragment);
+    elements.splitTranslationContent.replaceChildren(translationFragment);
+    requestAnimationFrame(() => {
+      elements.splitOriginalContent.scrollTop = originalScroll;
+      elements.splitTranslationContent.scrollTop = translationScroll;
+    });
   }
 
   function syncTranslationControls() {
@@ -1967,9 +2009,7 @@
   }
 
   function jumpToCitation(blockId) {
-    const block = elements.documentBlocks.querySelector(
-      `[data-block-id="${CSS.escape(blockId)}"]`
-    );
+    const block = getVisibleOriginalBlock(blockId);
     if (!block) return;
     if (state.settings.translationMode === "translated") setTranslationMode("paired");
     block.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -2160,6 +2200,18 @@
     return safe.replace(pattern, (match) => `<mark>${match}</mark>`);
   }
 
+  function getVisibleOriginalRoot() {
+    return elements.splitReader.hidden
+      ? elements.documentBlocks
+      : elements.splitOriginalContent;
+  }
+
+  function getVisibleOriginalBlock(blockId) {
+    return getVisibleOriginalRoot().querySelector(
+      `[data-block-id="${CSS.escape(blockId)}"]`
+    );
+  }
+
   function openLookup(term, context) {
     const clean = String(term || "").replace(/\s+/g, " ").trim();
     if (!clean || !/[A-Za-z]/.test(clean)) {
@@ -2212,7 +2264,7 @@
     elements.lookupContent.hidden = true;
     elements.wordResult.hidden = true;
     elements.selectionToolbar.hidden = true;
-    elements.documentBlocks.querySelectorAll(".reader-word.is-active")
+    elements.documentView.querySelectorAll(".reader-word.is-active")
       .forEach((word) => word.classList.remove("is-active"));
   }
 
@@ -3289,6 +3341,7 @@
     window.setTimeout(() => {
       const selection = window.getSelection();
       const text = selection?.toString().replace(/\s+/g, " ").trim() || "";
+      const selectionRoot = getVisibleOriginalRoot();
       if (
         !selection ||
         selection.isCollapsed ||
@@ -3296,7 +3349,7 @@
         text.length > 800 ||
         !/[A-Za-z]/.test(text) ||
         !selection.rangeCount ||
-        !elements.documentBlocks.contains(selection.anchorNode)
+        !selectionRoot.contains(selection.anchorNode)
       ) {
         elements.selectionToolbar.hidden = true;
         return;
@@ -3335,6 +3388,26 @@
       elements.selectionToolbar.style.top = `${top}px`;
       elements.selectionToolbar.style.left = `${left}px`;
     }, event.type === "touchend" ? 120 : 10);
+  }
+
+  function handleOriginalContentClick(event) {
+    const selectedText = window.getSelection()?.toString().trim();
+    if (selectedText) return;
+    const annotationMark = event.target.closest("[data-annotation-id]");
+    if (annotationMark) {
+      const annotation = state.annotations.get(annotationMark.dataset.annotationId);
+      if (annotation) openAnnotationDialog(annotation);
+      return;
+    }
+    const word = event.target.closest("[data-term]");
+    if (!word) return;
+    const block = word.closest("[data-block-id]");
+    const blockText = block?.textContent?.trim() || "";
+    elements.documentView.querySelectorAll(".reader-word.is-active")
+      .forEach((item) => item.classList.remove("is-active"));
+    word.classList.add("is-active");
+    elements.selectionToolbar.hidden = true;
+    openLookup(word.dataset.term, extractSentence(blockText, word.dataset.term));
   }
 
   function bindEvents() {
@@ -3395,28 +3468,13 @@
       if (card) openLibraryDocument(card.dataset.libraryDoc);
     });
 
-    elements.documentBlocks.addEventListener("click", (event) => {
-      const selectedText = window.getSelection()?.toString().trim();
-      if (selectedText) return;
-      const annotationMark = event.target.closest("[data-annotation-id]");
-      if (annotationMark) {
-        const annotation = state.annotations.get(annotationMark.dataset.annotationId);
-        if (annotation) openAnnotationDialog(annotation);
-        return;
-      }
-      const word = event.target.closest("[data-term]");
-      if (!word) return;
-      const block = word.closest("[data-block-id]");
-      const blockText = block?.textContent?.trim() || "";
-      elements.documentBlocks.querySelectorAll(".reader-word.is-active")
-        .forEach((item) => item.classList.remove("is-active"));
-      word.classList.add("is-active");
-      elements.selectionToolbar.hidden = true;
-      openLookup(word.dataset.term, extractSentence(blockText, word.dataset.term));
-    });
+    elements.documentBlocks.addEventListener("click", handleOriginalContentClick);
+    elements.splitOriginalContent.addEventListener("click", handleOriginalContentClick);
 
     elements.documentBlocks.addEventListener("mouseup", updateSelectionToolbar);
     elements.documentBlocks.addEventListener("touchend", updateSelectionToolbar);
+    elements.splitOriginalContent.addEventListener("mouseup", updateSelectionToolbar);
+    elements.splitOriginalContent.addEventListener("touchend", updateSelectionToolbar);
     elements.lookupSelectionButton.addEventListener("click", () => {
       if (!state.selected) return;
       elements.selectionToolbar.hidden = true;
@@ -3596,7 +3654,7 @@
     elements.outlineList.addEventListener("click", (event) => {
       const item = event.target.closest("[data-block-id]");
       if (!item) return;
-      const block = document.querySelector(`[data-block-id="${CSS.escape(item.dataset.blockId)}"]`);
+      const block = getVisibleOriginalBlock(item.dataset.blockId);
       if (!block) return;
       block.scrollIntoView({ behavior: "smooth", block: "start" });
       block.classList.remove("block-flash");

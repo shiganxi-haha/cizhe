@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=11">
+  <link rel="stylesheet" href="./styles.css?v=13">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -238,6 +238,7 @@
               <div class="translation-mode" id="translationModeControl">
                 <button data-translation-mode="original" class="is-selected">原文</button>
                 <button data-translation-mode="paired">上下对照</button>
+                <button data-translation-mode="split">左右对照</button>
                 <button data-translation-mode="translated">仅译文</button>
               </div>
               <button class="secondary-button translate-button" id="translateDocumentButton">
@@ -253,6 +254,22 @@
             </div>
           </header>
           <div class="document-blocks" id="documentBlocks"></div>
+          <div class="split-reader" id="splitReader" hidden>
+            <section class="split-pane">
+              <header class="split-pane-header">
+                <span>ENGLISH</span>
+                <strong>原文</strong>
+              </header>
+              <div class="split-scroll" id="splitOriginalContent"></div>
+            </section>
+            <section class="split-pane split-pane-translation">
+              <header class="split-pane-header">
+                <span>TRANSLATION</span>
+                <strong>中文译文</strong>
+              </header>
+              <div class="split-scroll" id="splitTranslationContent"></div>
+            </section>
+          </div>
           <footer class="document-end">
             <span>读到这里了</span>
             <button class="secondary-button" id="endImportButton">换一篇文档</button>
@@ -681,6 +698,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=12"></script>
+  <script src="./app.js?v=13"></script>
 </body>
 </html>
