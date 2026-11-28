@@ -70,6 +70,7 @@
     pdfPreviewObserver: null,
     pdfSourceScroll: null,
     pdfTranslationScroll: null,
+    pdfOverlayScroll: null,
     pdfSyncFrame: 0,
     pdfReadingAnchor: null,
     pdfScrollOrigin: "source",
@@ -1379,18 +1380,32 @@
 
   function renderTranslations() {
     const requestedMode = state.settings.translationMode || "original";
-    const mode = requestedMode === "split" && window.innerWidth < 1200 ? "paired" : requestedMode;
-    elements.documentView.classList.toggle("is-split-mode", mode === "split");
-    elements.documentBlocks.hidden = mode === "split";
-    const usePdfPairs = mode === "split" && state.document.format === "pdf";
+    let mode = requestedMode === "split" && window.innerWidth < 1200 ? "paired" : requestedMode;
+    const isPdf = state.document?.format === "pdf";
+    if (mode === "overlay" && !isPdf) mode = "original";
+    elements.documentView.classList.toggle("is-split-mode", mode === "split" || mode === "overlay");
+    elements.documentBlocks.hidden = mode === "split" || mode === "overlay";
+    const usePdfPairs = mode === "split" && isPdf;
+    const usePdfOverlay = mode === "overlay" && isPdf;
+    const immersive = usePdfPairs || usePdfOverlay;
+    if (!usePdfOverlay) state.pdfOverlayScroll = null;
+    if (!usePdfPairs) {
+      state.pdfSourceScroll = null;
+      state.pdfTranslationScroll = null;
+    }
     const wasPdfSplit = document.documentElement.classList.contains("is-pdf-split");
-    document.documentElement.classList.toggle("is-pdf-split", usePdfPairs);
-    if (usePdfPairs && !wasPdfSplit) {
+    document.documentElement.classList.toggle("is-pdf-split", immersive);
+    document.documentElement.classList.toggle("is-pdf-overlay", usePdfOverlay);
+    if (immersive && !wasPdfSplit) {
       setLeftPanelVisible(false);
       setRightPanelVisible(false);
     }
     elements.splitReader.hidden = mode !== "split" || usePdfPairs;
-    elements.pdfPairedView.hidden = !usePdfPairs;
+    elements.pdfPairedView.hidden = !immersive;
+    const overlayButton = elements.translationModeControl.querySelector(
+      '[data-translation-mode="overlay"]'
+    );
+    if (overlayButton) overlayButton.hidden = !isPdf;
     elements.translationModeControl.querySelectorAll("button").forEach((button) => {
       button.classList.toggle("is-selected", button.dataset.translationMode === mode);
     });
@@ -1409,11 +1424,13 @@
     if (mode === "split") {
       if (usePdfPairs) renderPdfPairedView();
       else renderSplitView();
+    } else if (mode === "overlay") {
+      renderPdfOverlayView();
     }
   }
 
   function setTranslationMode(mode) {
-    if (!["original", "paired", "split", "translated"].includes(mode)) return;
+    if (!["original", "paired", "split", "overlay", "translated"].includes(mode)) return;
     clearLinkedSentence();
     state.splitSyncGuard = 0;
     state.pdfProgrammatic = { side: null, until: 0 };
@@ -1580,6 +1597,57 @@
     }
   }
 
+  function renderPdfOverlayTranslations(container, pageNumber, viewport) {
+    const surface = container.querySelector(".pdf-page-surface");
+    if (!surface) return;
+    surface.querySelector(".pdf-inline-translation-layer")?.remove();
+    const layer = document.createElement("div");
+    layer.className = "pdf-inline-translation-layer";
+    for (const block of state.blocks) {
+      if (
+        block.type === "image" ||
+        block.pdfLayout?.page !== pageNumber ||
+        !block.pdfLayout.bounds
+      ) {
+        continue;
+      }
+      const translation = getCachedTranslationEntry(block);
+      const text = String(translation?.text || "").trim();
+      if (!text) continue;
+      const bounds = block.pdfLayout.bounds;
+      const [x1, y1, x2, y2] = viewport.convertToViewportRectangle([
+        bounds.x,
+        bounds.y,
+        bounds.x + bounds.width,
+        bounds.y + bounds.height
+      ]);
+      const left = Math.min(x1, x2);
+      const top = Math.min(y1, y2);
+      const width = Math.max(8, Math.abs(x2 - x1));
+      const height = Math.max(8, Math.abs(y2 - y1));
+      const estimatedLines = Math.max(
+        1,
+        Math.ceil(text.length / Math.max(8, width / 10))
+      );
+      const fontSize = Math.max(
+        7.5,
+        Math.min(14, height / Math.max(2.2, estimatedLines * 1.35))
+      );
+      const overlay = document.createElement("div");
+      overlay.className = "pdf-inline-translation";
+      overlay.dataset.overlayBlockId = block.blockId;
+      overlay.style.left = `${left}px`;
+      overlay.style.top = `${top}px`;
+      overlay.style.width = `${width}px`;
+      overlay.style.height = `${height}px`;
+      overlay.style.fontSize = `${fontSize}px`;
+      overlay.textContent = text;
+      overlay.title = text;
+      layer.appendChild(overlay);
+    }
+    surface.appendChild(layer);
+  }
+
   function getPdfPageGroups() {
     const groups = new Map();
     let currentPage = 1;
@@ -1706,6 +1774,55 @@
     }
   }
 
+  function renderPdfOverlayView() {
+    if (elements.pdfPairedView.hidden) return;
+    const pageCount = state.pdfDocument?.numPages ||
+      Math.max(1, ...getPdfPageGroups().keys());
+    const scroll = document.createElement("div");
+    scroll.className = "pdf-overlay-scroll";
+    scroll.dataset.pdfScroll = "overlay";
+    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+      const page = document.createElement("section");
+      page.className = "pdf-overlay-page";
+      page.dataset.overlayPage = String(pageNumber);
+      const label = document.createElement("span");
+      label.className = "pdf-pair-page-label";
+      label.textContent = `ORIGINAL LAYOUT · PAGE ${pageNumber}`;
+      const preview = document.createElement("div");
+      preview.className = "pdf-preview-page";
+      preview.dataset.pdfPage = String(pageNumber);
+      page.append(label, preview);
+      scroll.appendChild(page);
+    }
+    if (!state.blocks.some((block) => block.pdfLayout)) {
+      scroll.prepend(createSplitNotice(
+        "重新解析这份 PDF 后，才能把中文放回原文坐标。"
+      ));
+    }
+    elements.pdfPairedView.replaceChildren(scroll);
+    state.pdfOverlayScroll = scroll;
+    if (state.pdfDocument) {
+      setupPdfPreviewObserver();
+    } else if (!state.pdfUnavailable) {
+      scroll.querySelectorAll(".pdf-preview-page").forEach((preview) => {
+        preview.replaceChildren(createSplitNotice("正在准备原始 PDF 页面…"));
+      });
+      ensurePdfDocument().then((pdf) => {
+        if (!pdf) state.pdfUnavailable = true;
+        if (!elements.pdfPairedView.hidden && state.settings.translationMode === "overlay") {
+          renderPdfOverlayView();
+        }
+      }).catch(() => {
+        state.pdfUnavailable = true;
+        renderPdfOverlayView();
+      });
+    } else {
+      scroll.querySelectorAll(".pdf-overlay-page").forEach((page) => {
+        page.replaceChildren(createSplitNotice("未找到原版 PDF 文件。"));
+      });
+    }
+  }
+
   function setupPdfPreviewObserver() {
     if (state.pdfPreviewObserver) state.pdfPreviewObserver.disconnect();
     state.pdfPreviewObserver = new IntersectionObserver((entries) => {
@@ -1713,7 +1830,7 @@
         if (entry.isIntersecting) renderPdfPreviewPage(entry.target);
       }
     }, {
-      root: state.pdfSourceScroll,
+      root: state.pdfOverlayScroll || state.pdfSourceScroll,
       rootMargin: "420px 0px"
     });
     elements.pdfPairedView.querySelectorAll(".pdf-preview-page")
@@ -1828,6 +1945,9 @@
       for (const { span, width: targetWidth } of textSpans) {
         const measured = span.getBoundingClientRect().width;
         if (measured > 0) span.style.transform = `scaleX(${targetWidth / measured})`;
+      }
+      if (state.settings.translationMode === "overlay") {
+        renderPdfOverlayTranslations(container, pageNumber, viewport);
       }
       container.dataset.rendered = "true";
       container.classList.add("is-rendered");
@@ -2042,8 +2162,19 @@
     if (
       !blockId ||
       state.document?.format !== "pdf" ||
-      state.settings.translationMode !== "split"
+      !["split", "overlay"].includes(state.settings.translationMode)
     ) {
+      return;
+    }
+    if (state.settings.translationMode === "overlay") {
+      focusReaderBlock(blockId);
+      const overlay = elements.pdfPairedView.querySelector(
+        `[data-overlay-block-id="${CSS.escape(blockId)}"]`
+      );
+      if (overlay) {
+        clearAutoLocatedTranslation();
+        overlay.classList.add("is-auto-located");
+      }
       return;
     }
     const block = state.blocks.find((item) => item.blockId === blockId);
@@ -2174,6 +2305,22 @@
 
   function focusReaderBlock(blockId) {
     if (!blockId) return;
+    if (
+      state.document?.format === "pdf" &&
+      state.settings.translationMode === "overlay"
+    ) {
+      clearAutoLocatedTranslation();
+      const overlay = elements.pdfPairedView.querySelector(
+        `[data-overlay-block-id="${CSS.escape(blockId)}"]`
+      );
+      const fallback = pdfSourceHit(blockId);
+      const target = overlay || fallback;
+      if (target && state.pdfOverlayScroll) {
+        scrollWithin(state.pdfOverlayScroll, target, 0.5);
+        target.classList.add("is-auto-located");
+      }
+      return;
+    }
     if (state.document?.format === "pdf" && state.settings.translationMode === "split") {
       elements.pdfPairedView.querySelectorAll(".pdf-block-hit.is-sentence-focus")
         .forEach((element) => element.classList.remove("is-sentence-focus"));
@@ -3289,6 +3436,7 @@
     state.pdfBlockImageCache = new Map();
     state.pdfSourceScroll = null;
     state.pdfTranslationScroll = null;
+    state.pdfOverlayScroll = null;
     state.pdfReadingAnchor = null;
     state.pdfScrollOrigin = "source";
     state.pdfProgrammatic = { side: null, until: 0 };
@@ -3364,6 +3512,7 @@
     state.pdfBlockImageCache = new Map();
     state.pdfSourceScroll = null;
     state.pdfTranslationScroll = null;
+    state.pdfOverlayScroll = null;
     state.pdfReadingAnchor = null;
     state.pdfScrollOrigin = "source";
     state.pdfProgrammatic = { side: null, until: 0 };
