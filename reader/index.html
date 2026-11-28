@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=2">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -95,7 +95,7 @@
           </div>
 
           <div class="import-card">
-            <input id="fileInput" type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden>
+            <input id="fileInput" type="file" accept=".txt,.md,.markdown,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
             <div class="drop-zone" id="dropZone">
               <span class="drop-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24">
@@ -104,8 +104,16 @@
                 </svg>
               </span>
               <h2>导入英文文档</h2>
-              <p>支持 TXT、Markdown。也可以把文件拖到这里。</p>
+              <p>支持 TXT、Markdown、PDF、DOCX。也可以把文件拖到这里。</p>
               <button class="primary-button" id="chooseFileButton">选择文件</button>
+            </div>
+            <div class="import-progress" id="importProgress" hidden>
+              <div class="import-progress-heading">
+                <strong id="importProgressTitle">正在解析文档</strong>
+                <span id="importProgressValue">0%</span>
+              </div>
+              <div class="import-progress-track"><span id="importProgressBar"></span></div>
+              <p id="importProgressDetail">请保持当前页面开启。</p>
             </div>
 
             <div class="paste-divider"><span>或者直接粘贴</span></div>
@@ -115,7 +123,7 @@
             <label class="field-label" for="pasteInput">英文文本</label>
             <textarea class="text-area" id="pasteInput" rows="9" placeholder="把英文文章粘贴到这里……"></textarea>
             <button class="primary-button wide" id="openPasteButton">开始阅读</button>
-            <p class="import-note">第一版专注 TXT 和 Markdown；PDF 与 DOCX 会在下一阶段加入。</p>
+            <p class="import-note">PDF 会读取文本层；扫描版 PDF 暂不支持。DOCX 会提取标题、正文、列表和表格文本。</p>
           </div>
 
           <div class="welcome-features">
@@ -320,6 +328,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js"></script>
+  <script src="./app.js?v=2"></script>
 </body>
 </html>
