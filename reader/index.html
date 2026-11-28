@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3eee4">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="遮词阅读器">
+  <meta name="description" content="阅读 TXT 和 Markdown，点击生词，用 DeepSeek 生成释义和例句，加入遮词复习。">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../icon-180.png">
+  <link rel="stylesheet" href="./styles.css">
+  <title>遮词阅读器</title>
+</head>
+<body>
+  <div class="paper-noise" aria-hidden="true"></div>
+
+  <div class="reader-shell">
+    <header class="reader-topbar">
+      <a class="reader-brand" href="../" aria-label="返回遮词生词卡">
+        <span class="brand-mark" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+        <span class="brand-copy">
+          <strong>遮词</strong>
+          <small>阅读器</small>
+        </span>
+      </a>
+
+      <div class="document-title" id="documentTitle">轻读模式</div>
+
+      <div class="reader-actions">
+        <button class="toolbar-button" id="documentsButton" title="最近阅读">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h16v13H4zM3 4h18v3H3z"></path>
+            <path d="M8 11h8M8 15h5"></path>
+          </svg>
+          <span>文档</span>
+        </button>
+        <button class="toolbar-button" id="outlineButton" title="文章目录">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 6h12M8 12h12M8 18h12"></path>
+            <circle cx="4" cy="6" r="1"></circle>
+            <circle cx="4" cy="12" r="1"></circle>
+            <circle cx="4" cy="18" r="1"></circle>
+          </svg>
+          <span>目录</span>
+        </button>
+        <button class="toolbar-button" id="readingSettingsButton" title="阅读设置">
+          <span class="aa-icon">Aa</span>
+          <span>排版</span>
+        </button>
+        <button class="toolbar-button icon-only" id="themeButton" title="切换深浅主题" aria-label="切换深浅主题">
+          <svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.5"></circle>
+            <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"></path>
+          </svg>
+          <svg class="moon-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 15.2A8.4 8.4 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"></path>
+          </svg>
+        </button>
+        <a class="back-link" href="../">
+          <span>生词卡</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12h14M14 7l5 5-5 5"></path>
+          </svg>
+        </a>
+      </div>
+      <div class="reading-progress" aria-hidden="true"><span id="readingProgressBar"></span></div>
+    </header>
+
+    <main class="reader-layout">
+      <aside class="outline-panel" id="outlinePanel">
+        <div class="outline-heading">
+          <span class="eyebrow">CONTENTS</span>
+          <button class="panel-close" id="closeOutlineButton" aria-label="关闭目录">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18"></path>
+            </svg>
+          </button>
+        </div>
+        <h2>文章目录</h2>
+        <nav class="outline-list" id="outlineList"></nav>
+      </aside>
+
+      <section class="reader-main" id="readerMain">
+        <section class="welcome-view" id="welcomeView">
+          <div class="welcome-copy">
+            <p class="eyebrow">READ · TAP · LEARN</p>
+            <h1>读一段英文，<br><em>留下几个词。</em></h1>
+            <p>导入 TXT 或 Markdown。阅读时点击单词，或选中一个短语，用 DeepSeek 查清意思并加入遮词。</p>
+          </div>
+
+          <div class="import-card">
+            <input id="fileInput" type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden>
+            <div class="drop-zone" id="dropZone">
+              <span class="drop-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="M12 16V4M7 9l5-5 5 5"></path>
+                  <path d="M4 15v5h16v-5"></path>
+                </svg>
+              </span>
+              <h2>导入英文文档</h2>
+              <p>支持 TXT、Markdown。也可以把文件拖到这里。</p>
+              <button class="primary-button" id="chooseFileButton">选择文件</button>
+            </div>
+
+            <div class="paste-divider"><span>或者直接粘贴</span></div>
+
+            <label class="field-label" for="documentTitleInput">文档标题 <span>可选</span></label>
+            <input class="text-field" id="documentTitleInput" type="text" placeholder="例如：The Economist · 今日文章">
+            <label class="field-label" for="pasteInput">英文文本</label>
+            <textarea class="text-area" id="pasteInput" rows="9" placeholder="把英文文章粘贴到这里……"></textarea>
+            <button class="primary-button wide" id="openPasteButton">开始阅读</button>
+            <p class="import-note">第一版专注 TXT 和 Markdown；PDF 与 DOCX 会在下一阶段加入。</p>
+          </div>
+
+          <div class="welcome-features">
+            <span><i>01</i> 点单词查释义</span>
+            <span><i>02</i> 自动生成例句</span>
+            <span><i>03</i> 一键加入遮词</span>
+          </div>
+        </section>
+
+        <article class="document-view" id="documentView" hidden>
+          <header class="document-header">
+            <p class="eyebrow">READING</p>
+            <h1 id="articleTitle"></h1>
+            <div class="document-meta">
+              <span id="articleFormat">TXT</span>
+              <span id="articleWordCount">0 words</span>
+              <span id="articleSavedAt"></span>
+            </div>
+          </header>
+          <div class="document-blocks" id="documentBlocks"></div>
+          <footer class="document-end">
+            <span>读到这里了</span>
+            <button class="secondary-button" id="endImportButton">换一篇文档</button>
+          </footer>
+        </article>
+      </section>
+
+      <aside class="lookup-panel" id="lookupPanel">
+        <button class="lookup-sheet-handle" id="lookupSheetHandle" aria-label="关闭查词面板">
+          <span></span>
+        </button>
+        <div class="lookup-empty" id="lookupEmpty">
+          <span class="lookup-empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
+              <path d="m18.5 15 .9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6Z"></path>
+            </svg>
+          </span>
+          <h2>点一个词试试</h2>
+          <p>点击正文里的英文单词，或选中一个短语。我会帮你生成释义、例句和例句翻译。</p>
+          <button class="text-button" id="openApiFromEmptyButton">配置 DeepSeek API</button>
+        </div>
+
+        <div class="lookup-content" id="lookupContent" hidden>
+          <div class="lookup-heading">
+            <div>
+              <p class="eyebrow">LOOK UP</p>
+              <h2 id="lookupTerm"></h2>
+            </div>
+            <button class="icon-button" id="closeLookupButton" aria-label="关闭查词结果">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18"></path>
+              </svg>
+            </button>
+          </div>
+
+          <div class="lookup-context" id="lookupContext"></div>
+
+          <div class="api-state-card" id="apiStateCard">
+            <div>
+              <strong id="apiStateTitle">DeepSeek 尚未连接</strong>
+              <p id="apiStateText">配置 API 后，可以直接生成释义与例句。</p>
+            </div>
+            <button class="small-text-button" id="configureApiButton">去配置</button>
+          </div>
+
+          <button class="ai-generate-button" id="generateWordButton">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
+              <path d="m18.5 15 .9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6Z"></path>
+            </svg>
+            生成释义与例句
+          </button>
+
+          <div class="word-result" id="wordResult" hidden>
+            <label class="field-label" for="resultMeaning">中文释义</label>
+            <textarea class="result-area" id="resultMeaning" rows="2"></textarea>
+
+            <label class="field-label" for="resultExample">英文例句</label>
+            <textarea class="result-area example-area" id="resultExample" rows="3"></textarea>
+
+            <label class="field-label" for="resultExampleZh">例句翻译</label>
+            <textarea class="result-area" id="resultExampleZh" rows="2"></textarea>
+
+            <div class="result-actions">
+              <button class="secondary-button" id="regenerateButton">重新生成</button>
+              <button class="primary-button" id="addWordButton">加入遮词</button>
+            </div>
+            <p class="result-note">AI 内容可能存在偏差，加入前可以直接在输入框中修改。</p>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div class="selection-toolbar" id="selectionToolbar" hidden>
+    <button id="lookupSelectionButton">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
+      </svg>
+      查这个词组
+    </button>
+  </div>
+
+  <dialog class="app-dialog" id="apiDialog">
+    <form id="apiForm">
+      <div class="dialog-heading">
+        <div>
+          <p class="eyebrow">DEEPSEEK API</p>
+          <h2>连接 DeepSeek</h2>
+        </div>
+        <button class="icon-button" type="button" data-close-dialog="apiDialog" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18"></path>
+          </svg>
+        </button>
+      </div>
+
+      <p class="dialog-intro">阅读器与遮词共享同一套 API 设置。密钥只保存在当前浏览器。</p>
+
+      <label class="field-label" for="apiPreset">接口预设</label>
+      <select class="text-field" id="apiPreset">
+        <option value="deepseek">DeepSeek（推荐）</option>
+        <option value="openai">OpenAI</option>
+        <option value="custom">自定义兼容接口</option>
+      </select>
+
+      <label class="field-label" for="apiBaseUrl">API 地址</label>
+      <input class="text-field" id="apiBaseUrl" type="url" placeholder="https://api.deepseek.com">
+
+      <label class="field-label" for="apiModel">模型名称</label>
+      <input class="text-field" id="apiModel" type="text" placeholder="deepseek-chat">
+
+      <label class="field-label" for="apiKey">API 密钥</label>
+      <input class="text-field" id="apiKey" type="password" placeholder="sk-..." autocomplete="off">
+
+      <label class="save-key-row">
+        <input id="apiSaveKey" type="checkbox" checked>
+        <span>在此设备保存密钥</span>
+      </label>
+
+      <p class="api-test-status" id="apiTestStatus" role="status"></p>
+
+      <div class="dialog-actions">
+        <button class="secondary-button" type="button" id="testApiButton">测试连接</button>
+        <button class="primary-button" type="submit">保存设置</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="app-dialog" id="documentsDialog">
+    <div class="dialog-heading">
+      <div>
+        <p class="eyebrow">LIBRARY</p>
+        <h2>最近阅读</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog="documentsDialog" aria-label="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="document-library" id="documentLibrary"></div>
+    <button class="primary-button wide" id="newDocumentButton">导入新文档</button>
+  </dialog>
+
+  <dialog class="app-dialog compact-dialog" id="readingSettingsDialog">
+    <form id="readingSettingsForm">
+      <div class="dialog-heading">
+        <div>
+          <p class="eyebrow">READING</p>
+          <h2>阅读排版</h2>
+        </div>
+        <button class="icon-button" type="button" data-close-dialog="readingSettingsDialog" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18"></path>
+          </svg>
+        </button>
+      </div>
+
+      <label class="range-label" for="fontSizeRange">
+        <span>字号</span>
+        <strong id="fontSizeValue">19px</strong>
+      </label>
+      <input class="range-input" id="fontSizeRange" type="range" min="16" max="28" step="1">
+
+      <label class="range-label" for="lineHeightRange">
+        <span>行距</span>
+        <strong id="lineHeightValue">1.85</strong>
+      </label>
+      <input class="range-input" id="lineHeightRange" type="range" min="1.5" max="2.3" step="0.05">
+
+      <label class="range-label" for="contentWidthRange">
+        <span>正文宽度</span>
+        <strong id="contentWidthValue">720px</strong>
+      </label>
+      <input class="range-input" id="contentWidthRange" type="range" min="560" max="960" step="20">
+
+      <button class="secondary-button wide" type="button" id="resetReadingSettingsButton">恢复默认</button>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
