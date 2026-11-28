@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=3">
+  <link rel="stylesheet" href="./styles.css?v=4">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -48,6 +48,13 @@
             <circle cx="4" cy="18" r="1"></circle>
           </svg>
           <span>目录</span>
+        </button>
+        <button class="toolbar-button" id="qaButton" title="问文档">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 5h16v12H9l-5 4V5Z"></path>
+            <path d="M8 9h8M8 13h5"></path>
+          </svg>
+          <span>问答</span>
         </button>
         <button class="toolbar-button" id="readingSettingsButton" title="阅读设置">
           <span class="aa-icon">Aa</span>
@@ -169,19 +176,25 @@
         <button class="lookup-sheet-handle" id="lookupSheetHandle" aria-label="关闭查词面板">
           <span></span>
         </button>
-        <div class="lookup-empty" id="lookupEmpty">
-          <span class="lookup-empty-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
-              <path d="m18.5 15 .9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6Z"></path>
-            </svg>
-          </span>
-          <h2>点一个词试试</h2>
-          <p>点击正文里的英文单词，或选中一个短语。我会帮你生成释义、例句和例句翻译。</p>
-          <button class="text-button" id="openApiFromEmptyButton">配置 DeepSeek API</button>
+        <div class="reader-panel-tabs" id="readerPanelTabs">
+          <button class="is-selected" data-reader-panel="lookup">查词</button>
+          <button data-reader-panel="qa">问文档</button>
         </div>
 
-        <div class="lookup-content" id="lookupContent" hidden>
+        <div class="lookup-pane" id="lookupPane">
+          <div class="lookup-empty" id="lookupEmpty">
+            <span class="lookup-empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
+                <path d="m18.5 15 .9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6Z"></path>
+              </svg>
+            </span>
+            <h2>点一个词试试</h2>
+            <p>点击正文里的英文单词，或选中一个短语。我会帮你生成释义、例句和例句翻译。</p>
+            <button class="text-button" id="openApiFromEmptyButton">配置 DeepSeek API</button>
+          </div>
+
+          <div class="lookup-content" id="lookupContent" hidden>
           <div class="lookup-heading">
             <div>
               <p class="eyebrow">LOOK UP</p>
@@ -228,17 +241,69 @@
             </div>
             <p class="result-note">AI 内容可能存在偏差，加入前可以直接在输入框中修改。</p>
           </div>
+          </div>
         </div>
+
+        <section class="qa-pane" id="qaPane" hidden>
+          <div class="qa-heading">
+            <div>
+              <p class="eyebrow">ASK THE DOCUMENT</p>
+              <h2>问这篇文档</h2>
+            </div>
+            <button class="small-text-button" id="clearQaHistoryButton">清空记录</button>
+          </div>
+
+          <div class="qa-messages" id="qaMessages">
+            <div class="qa-empty" id="qaEmpty">
+              <span class="qa-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="M4 5h16v12H9l-5 4V5Z"></path>
+                  <path d="M8 9h8M8 13h5"></path>
+                </svg>
+              </span>
+              <h3>只根据文章回答</h3>
+              <p>AI 会检索相关段落，并在回答中用 [1]、[2] 标注来源。点击角标可以回到原文。</p>
+            </div>
+          </div>
+
+          <div class="qa-selection-chip" id="qaSelectionChip" hidden>
+            <div>
+              <span>已带入选中文字</span>
+              <p id="qaSelectionText"></p>
+            </div>
+            <button class="icon-button" id="clearQaSelectionButton" aria-label="移除选中文字">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18"></path>
+              </svg>
+            </button>
+          </div>
+
+          <form class="qa-composer" id="qaForm">
+            <textarea id="qaInput" rows="3" placeholder="针对这篇文档提问，例如：作者的主要结论是什么？"></textarea>
+            <div class="qa-composer-actions">
+              <span class="qa-model-hint" id="qaModelHint">DeepSeek</span>
+              <button class="secondary-button stop-qa-button" type="button" id="stopQaButton" hidden>停止回答</button>
+              <button class="primary-button" type="submit" id="askQaButton">提问</button>
+            </div>
+          </form>
+        </section>
       </aside>
     </main>
   </div>
 
   <div class="selection-toolbar" id="selectionToolbar" hidden>
-    <button id="lookupSelectionButton">
+    <button id="lookupSelectionButton" class="selection-lookup-button">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
       </svg>
       查这个词组
+    </button>
+    <button id="askSelectionButton" class="selection-ask-button">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 5h16v12H9l-5 4V5Z"></path>
+        <path d="M8 9h8M8 13h5"></path>
+      </svg>
+      问 AI
     </button>
   </div>
 
@@ -342,6 +407,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=3"></script>
+  <script src="./app.js?v=4"></script>
 </body>
 </html>
