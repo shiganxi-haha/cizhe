@@ -2529,6 +2529,42 @@
     }
   }
 
+  async function migrateTranslationsAfterReparse(documentId, text) {
+    const cached = (await getTranslations(documentId))
+      .filter((entry) => entry.model === state.api.model);
+    if (!cached.length) return 0;
+    const blocks = parseBlocks(text, documentId);
+    const byHash = new Map();
+    for (const entry of cached) {
+      const list = byHash.get(entry.sourceHash) || [];
+      list.push(entry);
+      byHash.set(entry.sourceHash, list);
+    }
+    let migrated = 0;
+    for (const block of blocks.filter(isTranslatableBlock)) {
+      const sourceHash = hashText(block.text);
+      const candidates = byHash.get(sourceHash);
+      const previous = candidates?.shift();
+      if (!previous) continue;
+      const key = [
+        documentId,
+        block.blockId,
+        state.api.model,
+        sourceHash
+      ].join("|");
+      await saveTranslation({
+        ...previous,
+        key,
+        blockId: block.blockId,
+        sourceHash,
+        model: state.api.model,
+        updatedAt: Date.now()
+      });
+      migrated += 1;
+    }
+    return migrated;
+  }
+
   async function reparsePdfDocument() {
     if (!state.document || state.document.format !== "pdf") {
       showToast("当前文档不是 PDF");
@@ -2561,9 +2597,17 @@
         progress: previousProgress,
         updatedAt: Date.now()
       };
+      const migrated = await migrateTranslationsAfterReparse(
+        previousDocument.id,
+        parsed.text
+      );
       await saveDocument(record);
       await showDocument(record);
-      showToast("PDF 版面、图片和段落坐标已重新解析");
+      showToast(
+        migrated
+          ? `PDF 已重新解析，并保留 ${migrated} 段已有译文`
+          : "PDF 版面、图片和段落坐标已重新解析"
+      );
     } catch (error) {
       showToast(error?.message || "PDF 重新解析失败", 5000);
       elements.translationStatus.textContent = "PDF 解析失败";
