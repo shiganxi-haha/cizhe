@@ -4403,6 +4403,24 @@
     return ordered;
   }
 
+  function figureContainsBlock(figure, block) {
+    if (!figure.bounds || !block.bounds) return false;
+    const left = Math.max(figure.bounds.x, block.bounds.x);
+    const right = Math.min(
+      figure.bounds.x + figure.bounds.width,
+      block.bounds.x + block.bounds.width
+    );
+    const bottom = Math.max(figure.bounds.y, block.bounds.y);
+    const top = Math.min(
+      figure.bounds.y + figure.bounds.height,
+      block.bounds.y + block.bounds.height
+    );
+    if (right <= left || top <= bottom) return false;
+    const overlap = (right - left) * (top - bottom);
+    const area = Math.max(1, block.bounds.width * block.bounds.height);
+    return overlap / area >= 0.45;
+  }
+
   async function parsePdfFile(file, reportProgress = setImportProgress) {
     reportProgress(0.04, "正在加载 PDF 引擎", "首次使用需要下载解析组件。");
     const pdfjs = await loadPdfJs();
@@ -4427,9 +4445,14 @@
       const content = await page.getTextContent();
       const lines = orderPdfLines(groupPdfLines(content.items));
       const pageViewport = page.getViewport({ scale: 1 });
+      const textLayout = pdfLinesToLayout(lines, pageNumber);
+      const figures = await pdfImageLayouts(pdfjs, page, pageNumber);
       const pageLayout = orderPdfLayoutBlocks(
-        pdfLinesToLayout(lines, pageNumber)
-          .concat(await pdfImageLayouts(pdfjs, page, pageNumber)),
+        textLayout
+          .filter((block) =>
+            !figures.some((figure) => figureContainsBlock(figure, block))
+          )
+          .concat(figures),
         pageViewport
       );
       pageLayout.forEach((block, index) => {
