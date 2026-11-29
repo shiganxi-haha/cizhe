@@ -3,7 +3,7 @@
 ## 项目概况
 
 - 项目名称：遮词
-- 当前源码版本：v57
+- 当前源码版本：v58（阅读器）· 首页资源 v8
 - 公开仓库：https://github.com/shiganxi-haha/cizhe
 - 部署地址：https://shiganxi-haha.github.io/cizhe/
 - 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
@@ -94,6 +94,7 @@ http://127.0.0.1:8080/reader/
 - `renderPdfPreviewPage()`：渲染 PDF Canvas、文本层和 Block 热区
 - `focusReaderBlock()`：点击或选中后定位对应段落
 - `locatePdfSelectionTranslation()`：选中英文后定位中文句
+- `locateSelectionTranslation()`：原文模式下选中英文后切到对照布局并定位该句译文（悬浮工具栏「看译文」）
 - `syncPdfScroll()`：左右 PDF/译文按 Block 锚点同步滚动
 - `translateBlockBatch()`：调用模型生成原句/译句对
 - `reparsePdfDocument()`：重新解析 PDF
@@ -164,6 +165,7 @@ http://127.0.0.1:8080/reader/
 - PDF 使用固定高度双滚动区域
 - 左右栏会按当前阅读 Block 同步滚动
 - 选择英文或点击单词会定位中文段落/句
+- 原文模式下的选区工具栏带「看译文」：点一下切到上下对照（PDF 为左右对照），滚到该段并高亮选中句对应的中文；该段没有缓存译文时只切布局并提示先翻译
 - 图片按原页宽度比例和水平缩进显示
 - 图注紧跟图片，随后是左栏正文、右栏正文
 - 进入左右对照时会自动收起侧栏，形成沉浸式全屏布局

@@ -1,6 +1,6 @@
 // 改动 index.html 的 ?v= 时，同步修改下面的 V 和 CACHE_NAME。
-const V = "7";
-const CACHE_NAME = "cizhe-shell-v8";
+const V = "8";
+const CACHE_NAME = "cizhe-shell-v9";
 const APP_SHELL = [
   "./",
   "./index.html",

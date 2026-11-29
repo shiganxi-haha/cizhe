@@ -210,6 +210,7 @@
     summaryTerms: document.querySelector("#summaryTerms"),
     selectionToolbar: document.querySelector("#selectionToolbar"),
     lookupSelectionButton: document.querySelector("#lookupSelectionButton"),
+    translateSelectionButton: document.querySelector("#translateSelectionButton"),
     askSelectionButton: document.querySelector("#askSelectionButton"),
     highlightSelectionButton: document.querySelector("#highlightSelectionButton"),
     noteSelectionButton: document.querySelector("#noteSelectionButton"),
@@ -2086,6 +2087,72 @@
       state.pdfProgrammatic = { side: "translation", until: performance.now() + 520 };
       scrollWithin(state.pdfTranslationScroll, targets[0], 0.45);
     }
+  }
+
+  function matchTranslationSentences(entry, selected) {
+    const sentences = entry?.sentences || [];
+    const needle = compactReaderText(selected?.term || "");
+    if (!needle) return [];
+    const indexes = [];
+    sentences.forEach((sentence, index) => {
+      if (!sentence?.target) return;
+      const source = compactReaderText(sentence.source || "");
+      if (!source) return;
+      if (source.includes(needle) || needle.includes(source)) indexes.push(index);
+    });
+    return indexes;
+  }
+
+  function revealPairedTranslation(blockId, selected) {
+    const blockElement = elements.documentBlocks.querySelector(
+      `.reader-block[data-block-id="${CSS.escape(blockId)}"]`
+    );
+    const container = elements.documentBlocks.querySelector(
+      `[data-translation-for="${CSS.escape(blockId)}"]`
+    );
+    elements.documentBlocks.querySelectorAll(".translation-sentence.is-auto-located")
+      .forEach((element) => element.classList.remove("is-auto-located"));
+    const block = state.blocks.find((item) => item.blockId === blockId);
+    const entry = block ? getCachedTranslationEntry(block) : null;
+    const translationVisible = Boolean(container && !container.hidden);
+    const base = translationVisible ? container : blockElement;
+    if (!base) return;
+    let firstSentence = null;
+    if (translationVisible && entry?.sentences?.length) {
+      matchTranslationSentences(entry, selected).forEach((index) => {
+        const sentence = container.querySelector(
+          `.translation-sentence[data-translation-sentence="${index}"]`
+        );
+        if (!sentence) return;
+        sentence.classList.add("is-auto-located");
+        if (!firstSentence) firstSentence = sentence;
+      });
+    }
+    (firstSentence || base).scrollIntoView({ block: "center", behavior: "smooth" });
+    flashReaderBlock(base);
+  }
+
+  function locateSelectionTranslation() {
+    const selected = state.selected;
+    if (!selected?.blockId) {
+      showToast("没能定位到段落，换个位置再选一次", 3000);
+      return;
+    }
+    const isPdf = state.document?.format === "pdf";
+    const targetMode = isPdf ? "split" : "paired";
+    const block = state.blocks.find((item) => item.blockId === selected.blockId);
+    const entry = block ? getCachedTranslationEntry(block) : null;
+    if (state.settings.translationMode !== targetMode) setTranslationMode(targetMode);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if (isPdf && state.settings.translationMode === "split" && !elements.pdfPairedView.hidden) {
+          locatePdfSelectionTranslation(selected.blockId, selected.term);
+        } else {
+          revealPairedTranslation(selected.blockId, selected);
+        }
+      });
+    });
+    if (!entry) showToast("这一段还没有译文，先点「翻译全文」再回来定位", 3600);
   }
 
   async function revealPdfSourceBlock(blockId, smooth = true) {
@@ -5340,12 +5407,6 @@
           context = pdfBlock.text;
         }
       }
-      state.selected = {
-        term: text,
-        context,
-        blockId
-      };
-      if (blockId) locatePdfSelectionTranslation(blockId, text);
       if (block) {
         const prefixRange = document.createRange();
         prefixRange.selectNodeContents(block);
@@ -5361,11 +5422,23 @@
       } else {
         state.pendingAnnotationSelection = null;
       }
+      state.selected = {
+        term: text,
+        context,
+        blockId
+      };
+      if (blockId) locatePdfSelectionTranslation(blockId, text);
       elements.lookupSelectionButton.hidden = text.length > 120;
       elements.askSelectionButton.hidden = false;
+      elements.translateSelectionButton.hidden =
+        !blockId || state.settings.translationMode !== "original";
       elements.selectionToolbar.hidden = false;
+      const toolbarWidth = elements.selectionToolbar.offsetWidth || 320;
       const top = Math.max(76, rect.top - 50);
-      const left = Math.min(window.innerWidth - 150, Math.max(10, rect.left + rect.width / 2 - 60));
+      const left = Math.min(
+        window.innerWidth - toolbarWidth - 10,
+        Math.max(10, rect.left + rect.width / 2 - toolbarWidth / 2)
+      );
       elements.selectionToolbar.style.top = `${top}px`;
       elements.selectionToolbar.style.left = `${left}px`;
     }, event.type === "touchend" ? 120 : 10);
@@ -5488,6 +5561,12 @@
       elements.selectionToolbar.hidden = true;
       window.getSelection()?.removeAllRanges();
       openLookup(state.selected.term, state.selected.context);
+    });
+    elements.translateSelectionButton.addEventListener("click", () => {
+      if (!state.selected?.blockId) return;
+      elements.selectionToolbar.hidden = true;
+      window.getSelection()?.removeAllRanges();
+      locateSelectionTranslation();
     });
     elements.askSelectionButton.addEventListener("click", () => {
       if (!state.selected) return;

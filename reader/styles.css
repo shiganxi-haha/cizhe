@@ -2459,6 +2459,12 @@ html.is-pdf-split .document-end {
   color: var(--green);
 }
 
+.selection-toolbar .selection-translate-button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--green);
+}
+
 .selection-toolbar .selection-highlight-button {
   border: 1px solid var(--line);
   background: var(--surface);
@@ -2474,6 +2480,12 @@ html.is-pdf-split .document-end {
 .selection-toolbar svg {
   width: 14px;
   height: 14px;
+}
+
+@media (max-width: 720px) {
+  .selection-toolbar .selection-label {
+    display: none;
+  }
 }
 
 .qa-pane {

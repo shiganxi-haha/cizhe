@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=57">
+  <link rel="stylesheet" href="./styles.css?v=58">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -457,32 +457,40 @@
   </div>
 
   <div class="selection-toolbar" id="selectionToolbar" hidden>
-    <button id="lookupSelectionButton" class="selection-lookup-button">
+    <button id="lookupSelectionButton" class="selection-lookup-button" aria-label="查这个词组">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
       </svg>
-      查这个词组
+      <span class="selection-label">查这个词组</span>
     </button>
-    <button id="askSelectionButton" class="selection-ask-button">
+    <button id="translateSelectionButton" class="selection-translate-button" aria-label="定位译文" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 6h9M8 6c0 4-2 7-5 8"></path>
+        <path d="M5 11c1.6 2.4 3.8 4 6 4.6"></path>
+        <path d="m12 20 4-10 4 10M13.6 17h4.8"></path>
+      </svg>
+      <span class="selection-label">看译文</span>
+    </button>
+    <button id="askSelectionButton" class="selection-ask-button" aria-label="问 AI">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M4 5h16v12H9l-5 4V5Z"></path>
         <path d="M8 9h8M8 13h5"></path>
       </svg>
-      问 AI
+      <span class="selection-label">问 AI</span>
     </button>
-    <button id="highlightSelectionButton" class="selection-highlight-button">
+    <button id="highlightSelectionButton" class="selection-highlight-button" aria-label="高亮">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="m4 15 10-10 5 5-10 10H4v-5Z"></path>
         <path d="m13 7 3 3"></path>
       </svg>
-      高亮
+      <span class="selection-label">高亮</span>
     </button>
-    <button id="noteSelectionButton" class="selection-note-button">
+    <button id="noteSelectionButton" class="selection-note-button" aria-label="批注">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M5 4h14v16H5z"></path>
         <path d="M8 8h8M8 12h6"></path>
       </svg>
-      批注
+      <span class="selection-label">批注</span>
     </button>
   </div>
 
@@ -713,6 +721,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=57"></script>
+  <script src="./app.js?v=58"></script>
 </body>
 </html>
