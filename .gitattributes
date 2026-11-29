@@ -1,0 +1,18 @@
+# 行尾统一：仓库内一律 LF，检出时按文件类型转换
+* text=auto eol=lf
+
+# Windows 专用脚本检出为 CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# 二进制文件不做行尾转换和合并
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.woff binary
+*.woff2 binary
