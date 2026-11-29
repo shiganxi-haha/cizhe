@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=8">
+  <link rel="stylesheet" href="./styles.css?v=9">
   <title>遮词 · 阅读生词卡</title>
 </head>
 <body>
@@ -164,6 +164,19 @@
             <div class="import-tab-panel" data-import-panel="photo" hidden>
               <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
               <input id="photoInput" type="file" accept="image/*" hidden>
+
+              <div class="ocr-options">
+                <div class="ocr-option-row">
+                  <span class="field-label" id="ocrLangLabel">识别语言</span>
+                  <div class="segmented ocr-lang-control" id="ocrLangControl" role="group" aria-labelledby="ocrLangLabel">
+                    <button type="button" class="is-selected" data-ocr-lang="eng" aria-pressed="true">英文</button>
+                    <button type="button" data-ocr-lang="chi_sim" aria-pressed="false">中文</button>
+                    <button type="button" data-ocr-lang="eng+chi_sim" aria-pressed="false">中英</button>
+                  </div>
+                </div>
+                <p class="ocr-option-note" id="ocrLangNote">只认英文字母，速度最快。</p>
+              </div>
+
               <div class="photo-drop" id="photoDrop">
                 <div class="photo-icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24">
@@ -172,7 +185,7 @@
                   </svg>
                 </div>
                 <h3>拍下书页或文章</h3>
-                <p>尽量保持画面平整、光线均匀。第一次识别需要加载 OCR 引擎。</p>
+                <p>尽量保持画面平整、光线均匀。选好照片后可以先框选只含文字的区域。</p>
                 <div class="photo-actions">
                   <button class="primary-button" id="takePhotoButton">打开相机</button>
                   <button class="secondary-button" id="choosePhotoButton">选择图片</button>
@@ -186,7 +199,7 @@
                     <span id="ocrPercent">0%</span>
                   </div>
                   <div class="progress-track"><span id="ocrProgressBar"></span></div>
-                  <p id="ocrDetail">英文 OCR 在本机浏览器中运行。</p>
+                  <p id="ocrDetail">OCR 在本机浏览器中运行，图片不会离开这台设备。</p>
                 </div>
                 <button class="secondary-button wide" id="chooseAnotherPhotoButton">换一张图片</button>
               </div>
@@ -368,6 +381,60 @@
     </form>
   </dialog>
 
+  <dialog class="crop-dialog" id="cropDialog">
+    <div class="crop-dialog-inner">
+      <div class="dialog-heading">
+        <div>
+          <p class="eyebrow">CROP &amp; ROTATE</p>
+          <h2>框选要识别的部分</h2>
+        </div>
+        <button class="icon-button" type="button" id="cropCloseButton" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18"></path>
+          </svg>
+        </button>
+      </div>
+
+      <p class="crop-hint">拖动四角调整范围，按住框内可以整体移动。只识别框内的文字；不框选就是整张识别。</p>
+
+      <div class="crop-stage" id="cropStage">
+        <div class="crop-frame" id="cropFrame">
+          <canvas id="cropCanvas" aria-label="待裁剪的照片"></canvas>
+          <div class="crop-box" id="cropBox">
+            <span class="crop-handle" data-handle="nw"></span>
+            <span class="crop-handle" data-handle="ne"></span>
+            <span class="crop-handle" data-handle="sw"></span>
+            <span class="crop-handle" data-handle="se"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="crop-tools">
+        <button class="text-button" type="button" id="cropRotateLeft">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 10a8 8 0 1 1 2.3 5.6"></path>
+            <path d="M4 5v5h5"></path>
+          </svg>
+          向左转
+        </button>
+        <button class="text-button" type="button" id="cropRotateRight">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 10a8 8 0 1 0-2.3 5.6"></path>
+            <path d="M20 5v5h-5"></path>
+          </svg>
+          向右转
+        </button>
+        <button class="text-button" type="button" id="cropResetButton">重新框选</button>
+        <span class="crop-size" id="cropSizeLabel"></span>
+      </div>
+
+      <div class="crop-actions">
+        <button class="secondary-button" type="button" id="cropCancelButton">取消</button>
+        <button class="primary-button" type="button" id="cropConfirmButton">识别这块区域</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog class="edit-dialog api-dialog" id="apiDialog">
     <form id="apiSettingsForm">
       <div class="dialog-heading">
@@ -440,6 +507,6 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./app.js?v=8"></script>
+  <script src="./app.js?v=9"></script>
 </body>
 </html>

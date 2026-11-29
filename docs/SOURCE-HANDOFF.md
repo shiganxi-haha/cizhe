@@ -3,7 +3,7 @@
 ## 项目概况
 
 - 项目名称：遮词
-- 当前源码版本：v58（阅读器）· 首页资源 v8
+- 当前源码版本：v58（阅读器）· 首页资源 v9
 - 公开仓库：https://github.com/shiganxi-haha/cizhe
 - 部署地址：https://shiganxi-haha.github.io/cizhe/
 - 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
@@ -170,6 +170,30 @@ http://127.0.0.1:8080/reader/
 - 图注紧跟图片，随后是左栏正文、右栏正文
 - 进入左右对照时会自动收起侧栏，形成沉浸式全屏布局
 
+## 拍照识别（生词卡导入）
+
+首页「导入单词 → 拍照识别」这条链路，全部在浏览器本地完成：
+
+```text
+选图/拍照 → 裁剪对话框（框选 + 旋转）→ canvas 导出 JPEG → Tesseract 识别
+        → 写入粘贴文本框 → extractCandidates() 提取生词
+```
+
+关键函数（都在根目录 `app.js`）：
+
+- `openCropEditor()`：读图后打开裁剪对话框，默认整张
+- `buildCropWorkCanvas()`：按旋转角度把原图画到工作画布，长边封顶 `CROP_MAX_SIDE`（2400）
+- `fitCropCanvas()`：把工作画布缩放绘制到可见 canvas，先按视口估算一次，再用对话框实际剩余高度修正一次，避免弹窗出现滚动条
+- `rotateCrop()`：±90°，同时把归一化裁剪框映射到新坐标系（`x' = 1 - y - h`）
+- `confirmCrop()` → `canvasToJpegBlob()`：按归一化框裁出 JPEG（质量 0.94）。`toBlob` 在部分 WebView 不可靠，2.5 秒没回调就回落到 `toDataURL`
+- `runPhotoOcr()`：按 `OCR_LANGS` 里的语言列表 `createWorker(langs, 1, …)`，识别完写回文本框
+
+裁剪框坐标一律用 0–1 的归一化值，跟显示尺寸、设备像素比解耦；不要改成像素值，否则换窗口大小后框会漂。
+
+识别语言存在 `localStorage` 的 `cizhe.settings.v1.ocrLang`，取值 `eng` / `chi_sim` / `eng+chi_sim`。中文模型由 Tesseract 自行下载并缓存到 IndexedDB，第一次切换语言会明显变慢。
+
+只选中文时不会调用 `extractCandidates()`——那里只认 `[A-Za-z]`，中文页面提取不出生词，文本会留在文本框里供复制。
+
 ## API 配置
 
 配置页：
@@ -195,6 +219,8 @@ http://127.0.0.1:8080/reader/
 - 重新解析后会按原文哈希迁移已有译文，但原文本身变化时可能无法复用
 - 扫描版 PDF 仍不支持
 - 没有账号系统、服务端数据库或跨设备同步
+- 中文 OCR 只输出文本，不参与生词提取（提取规则只匹配英文字母）
+- 拍照识别按整张或矩形区域处理，没有透视矫正，倾斜拍摄会降低准确率
 
 ## 建议其他 AI 修改时优先检查
 

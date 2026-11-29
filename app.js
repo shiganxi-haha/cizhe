@@ -5,6 +5,26 @@
   const SETTINGS_KEY = "cizhe.settings.v1";
   const API_CONFIG_KEY = "cizhe.deepseek.v1";
   const OCR_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+  const CROP_MAX_SIDE = 2400;
+  const CROP_MIN_SIZE = 0.05;
+
+  const OCR_LANGS = {
+    eng: {
+      label: "英文",
+      workers: ["eng"],
+      note: "只认英文字母，速度最快，适合英文书页与文献。"
+    },
+    chi_sim: {
+      label: "中文",
+      workers: ["chi_sim"],
+      note: "只认简体中文。中文模型比英文大得多，首次识别要下载模型、等待更久；识别出的是中文文本，不会提取英文生词。"
+    },
+    "eng+chi_sim": {
+      label: "中英",
+      workers: ["eng", "chi_sim"],
+      note: "中英文一起认，适合中英对照的教材和双语论文。中文模型首次下载较慢，识别速度也比只认英文慢。"
+    }
+  };
 
   const API_PRESETS = {
     deepseek: {
@@ -184,6 +204,7 @@
     candidateSource: "粘贴文本",
     archiveFilter: "known",
     photoUrl: "",
+    crop: null,
     ocrWorker: null,
     ocrRunning: false,
     aiBusy: false,
@@ -218,6 +239,8 @@
     candidateAiStatus: document.querySelector("#candidateAiStatus"),
     cameraInput: document.querySelector("#cameraInput"),
     photoInput: document.querySelector("#photoInput"),
+    ocrLangControl: document.querySelector("#ocrLangControl"),
+    ocrLangNote: document.querySelector("#ocrLangNote"),
     photoDrop: document.querySelector("#photoDrop"),
     photoPreview: document.querySelector("#photoPreview"),
     photoPreviewImage: document.querySelector("#photoPreviewImage"),
@@ -225,6 +248,13 @@
     ocrPercent: document.querySelector("#ocrPercent"),
     ocrProgressBar: document.querySelector("#ocrProgressBar"),
     ocrDetail: document.querySelector("#ocrDetail"),
+    cropDialog: document.querySelector("#cropDialog"),
+    cropStage: document.querySelector("#cropStage"),
+    cropFrame: document.querySelector("#cropFrame"),
+    cropCanvas: document.querySelector("#cropCanvas"),
+    cropBox: document.querySelector("#cropBox"),
+    cropSizeLabel: document.querySelector("#cropSizeLabel"),
+    cropConfirmButton: document.querySelector("#cropConfirmButton"),
     manualWordForm: document.querySelector("#manualWordForm"),
     manualTerm: document.querySelector("#manualTerm"),
     manualMeaning: document.querySelector("#manualMeaning"),
@@ -278,9 +308,11 @@
   }
 
   function loadSettings() {
-    const defaults = { maskMode: "hide-zh" };
+    const defaults = { maskMode: "hide-zh", ocrLang: "eng" };
     try {
-      return { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+      const stored = { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+      if (!OCR_LANGS[stored.ocrLang]) stored.ocrLang = defaults.ocrLang;
+      return stored;
     } catch {
       return defaults;
     }
@@ -393,6 +425,7 @@
     renderStudy();
     renderArchive();
     applyMaskModeToButtons();
+    syncOcrLang();
     updateApiUi();
   }
 
@@ -1236,53 +1269,373 @@
     return tesseractLoadPromise;
   }
 
-  async function handlePhoto(file) {
-    if (!file || !file.type.startsWith("image/")) {
+  function clampNumber(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function syncOcrLang() {
+    const langKey = OCR_LANGS[state.settings.ocrLang] ? state.settings.ocrLang : "eng";
+    state.settings.ocrLang = langKey;
+    elements.ocrLangControl.querySelectorAll("[data-ocr-lang]").forEach((button) => {
+      const active = button.dataset.ocrLang === langKey;
+      button.classList.toggle("is-selected", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    elements.ocrLangNote.textContent = OCR_LANGS[langKey].note;
+    elements.cropConfirmButton.textContent = langKey === "eng" ? "识别这块区域" : `识别这块区域（${OCR_LANGS[langKey].label}）`;
+  }
+
+  function applyOcrLang(lang) {
+    if (!OCR_LANGS[lang]) return;
+    state.settings.ocrLang = lang;
+    saveSettings();
+    syncOcrLang();
+  }
+
+  function loadImageFile(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const image = new Image();
+      image.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(image);
+      };
+      image.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("这张图片打不开，换一张试试"));
+      };
+      image.src = url;
+    });
+  }
+
+  async function openCropEditor(file) {
+    if (!file) return;
+    if (!file.type || !file.type.startsWith("image/")) {
       showToast("请选择一张图片");
       return;
     }
+    if (state.ocrRunning) return;
+
+    let image;
+    try {
+      image = await loadImageFile(file);
+    } catch (error) {
+      showToast(error.message || "这张图片打不开");
+      return;
+    }
+
+    state.crop = { file, image, rotation: 0, rect: { x: 0, y: 0, w: 1, h: 1 }, work: null };
+    buildCropWorkCanvas();
+    layoutCropBox();
+    if (!elements.cropDialog.open) elements.cropDialog.showModal();
+    requestAnimationFrame(() => {
+      fitCropCanvas();
+      layoutCropBox();
+    });
+  }
+
+  function buildCropWorkCanvas() {
+    const crop = state.crop;
+    if (!crop) return;
+    const { image, rotation } = crop;
+    const srcW = image.naturalWidth || image.width;
+    const srcH = image.naturalHeight || image.height;
+    if (!srcW || !srcH) return;
+
+    const swap = rotation % 180 !== 0;
+    const outW = swap ? srcH : srcW;
+    const outH = swap ? srcW : srcH;
+    const scale = Math.min(1, CROP_MAX_SIDE / Math.max(outW, outH));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(outW * scale));
+    canvas.height = Math.max(1, Math.round(outH * scale));
+
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate((rotation * Math.PI) / 180);
+    ctx.drawImage(image, (-srcW * scale) / 2, (-srcH * scale) / 2, srcW * scale, srcH * scale);
+    crop.work = canvas;
+  }
+
+  function fitCropCanvas() {
+    const crop = state.crop;
+    if (!crop || !crop.work) return;
+    const canvas = elements.cropCanvas;
+    const host = elements.cropStage.parentElement;
+    const hostStyle = window.getComputedStyle(host);
+    const hostPadding = parseFloat(hostStyle.paddingLeft || "0") + parseFloat(hostStyle.paddingRight || "0");
+    const maxWidth = Math.max(160, host.clientWidth - hostPadding - 26);
+
+    const paint = (budget) => {
+      const scale = Math.min(maxWidth / crop.work.width, budget / crop.work.height);
+      const width = Math.max(1, Math.round(crop.work.width * scale));
+      const height = Math.max(1, Math.round(crop.work.height * scale));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(crop.work, 0, 0, canvas.width, canvas.height);
+    };
+
+    paint(Math.max(200, Math.min(window.innerHeight - 300, 560)));
+
+    const dialog = elements.cropDialog;
+    if (!dialog.open) return;
+    const stageHeight = elements.cropStage.getBoundingClientRect().height;
+    if (stageHeight > 0) {
+      const chrome = dialog.scrollHeight - stageHeight;
+      paint(Math.max(150, dialog.clientHeight - chrome - 24));
+    }
+  }
+
+  function layoutCropBox() {
+    const crop = state.crop;
+    if (!crop) return;
+    const { rect } = crop;
+    const box = elements.cropBox;
+    box.style.left = `${rect.x * 100}%`;
+    box.style.top = `${rect.y * 100}%`;
+    box.style.width = `${rect.w * 100}%`;
+    box.style.height = `${rect.h * 100}%`;
+    if (crop.work) {
+      const width = Math.round(rect.w * crop.work.width);
+      const height = Math.round(rect.h * crop.work.height);
+      elements.cropSizeLabel.textContent = `${width} × ${height}`;
+    }
+  }
+
+  function rotateCrop(step) {
+    const crop = state.crop;
+    if (!crop) return;
+    const rect = crop.rect;
+    if (step === 90) {
+      crop.rect = { x: 1 - rect.y - rect.h, y: rect.x, w: rect.h, h: rect.w };
+    } else {
+      crop.rect = { x: rect.y, y: 1 - rect.x - rect.w, w: rect.h, h: rect.w };
+    }
+    crop.rotation = (((crop.rotation + step) % 360) + 360) % 360;
+    buildCropWorkCanvas();
+    fitCropCanvas();
+    layoutCropBox();
+  }
+
+  function resetCropBox() {
+    if (!state.crop) return;
+    state.crop.rect = { x: 0, y: 0, w: 1, h: 1 };
+    layoutCropBox();
+  }
+
+  const cropDrag = { mode: "", rect: null, x: 0, y: 0 };
+
+  function startCropDrag(event) {
+    if (!state.crop || event.button > 0) return;
+    const handle = event.target.closest("[data-handle]");
+    const inBox = event.target.closest("#cropBox");
+    if (!handle && !inBox) return;
+    const frameRect = elements.cropFrame.getBoundingClientRect();
+    if (!frameRect.width || !frameRect.height) return;
+    cropDrag.mode = handle ? handle.dataset.handle : "move";
+    cropDrag.rect = { ...state.crop.rect };
+    cropDrag.x = (event.clientX - frameRect.left) / frameRect.width;
+    cropDrag.y = (event.clientY - frameRect.top) / frameRect.height;
+    try {
+      elements.cropFrame.setPointerCapture(event.pointerId);
+    } catch {}
+    event.preventDefault();
+  }
+
+  function moveCropDrag(event) {
+    if (!cropDrag.mode || !state.crop) return;
+    const frameRect = elements.cropFrame.getBoundingClientRect();
+    if (!frameRect.width || !frameRect.height) return;
+    const dx = (event.clientX - frameRect.left) / frameRect.width - cropDrag.x;
+    const dy = (event.clientY - frameRect.top) / frameRect.height - cropDrag.y;
+    const start = cropDrag.rect;
+    let rect;
+
+    if (cropDrag.mode === "move") {
+      rect = {
+        x: clampNumber(start.x + dx, 0, Math.max(0, 1 - start.w)),
+        y: clampNumber(start.y + dy, 0, Math.max(0, 1 - start.h)),
+        w: start.w,
+        h: start.h
+      };
+    } else {
+      let left = start.x;
+      let top = start.y;
+      let right = start.x + start.w;
+      let bottom = start.y + start.h;
+      if (cropDrag.mode.includes("w")) left = clampNumber(start.x + dx, 0, right - CROP_MIN_SIZE);
+      if (cropDrag.mode.includes("e")) right = clampNumber(right + dx, left + CROP_MIN_SIZE, 1);
+      if (cropDrag.mode.includes("n")) top = clampNumber(start.y + dy, 0, bottom - CROP_MIN_SIZE);
+      if (cropDrag.mode.includes("s")) bottom = clampNumber(bottom + dy, top + CROP_MIN_SIZE, 1);
+      rect = { x: left, y: top, w: right - left, h: bottom - top };
+    }
+
+    state.crop.rect = rect;
+    layoutCropBox();
+    event.preventDefault();
+  }
+
+  function endCropDrag(event) {
+    if (!cropDrag.mode) return;
+    cropDrag.mode = "";
+    cropDrag.rect = null;
+    try {
+      elements.cropFrame.releasePointerCapture(event.pointerId);
+    } catch {}
+  }
+
+  function closeCropDialog() {
+    state.crop = null;
+    cropDrag.mode = "";
+    cropDrag.rect = null;
+    if (elements.cropDialog.open) elements.cropDialog.close();
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    const parts = String(dataUrl).split(",");
+    const mime = (parts[0].match(/:(.*?);/) || [])[1] || "image/jpeg";
+    const binary = atob(parts[1] || "");
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return new Blob([bytes], { type: mime });
+  }
+
+  function canvasToJpegBlob(canvas, quality = 0.94) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (blob) => {
+        if (settled) return;
+        settled = true;
+        resolve(blob);
+      };
+      const fallback = () => {
+        try {
+          finish(dataUrlToBlob(canvas.toDataURL("image/jpeg", quality)));
+        } catch {
+          finish(null);
+        }
+      };
+      if (typeof canvas.toBlob !== "function") {
+        fallback();
+        return;
+      }
+      const timer = window.setTimeout(fallback, 2500);
+      try {
+        canvas.toBlob((blob) => {
+          window.clearTimeout(timer);
+          if (blob) finish(blob);
+          else fallback();
+        }, "image/jpeg", quality);
+      } catch {
+        window.clearTimeout(timer);
+        fallback();
+      }
+    });
+  }
+
+  async function confirmCrop() {
+    const crop = state.crop;
+    if (!crop || !crop.work) return;
+    const { work, rect } = crop;
+    const cropped = rect.x > 0.002 || rect.y > 0.002 || rect.w < 0.995 || rect.h < 0.995;
+
+    const sx = clampNumber(Math.round(rect.x * work.width), 0, work.width - 1);
+    const sy = clampNumber(Math.round(rect.y * work.height), 0, work.height - 1);
+    const sw = clampNumber(Math.round(rect.w * work.width), 1, work.width - sx);
+    const sh = clampNumber(Math.round(rect.h * work.height), 1, work.height - sy);
+
+    const out = document.createElement("canvas");
+    out.width = sw;
+    out.height = sh;
+    const ctx = out.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, sw, sh);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(work, sx, sy, sw, sh, 0, 0, sw, sh);
+
+    const blob = await canvasToJpegBlob(out);
+    if (!blob) {
+      showToast("图片处理失败，请换一张图片");
+      return;
+    }
+
+    const rawName = String(crop.file.name || "photo");
+    const baseName = rawName.replace(/\.[^.]+$/, "") || "photo";
+    const file = new File([blob], `${baseName}-crop.jpg`, { type: "image/jpeg" });
+    closeCropDialog();
+    await runPhotoOcr(file, cropped);
+  }
+
+  async function runPhotoOcr(file, cropped) {
     if (state.ocrRunning) return;
     if (state.ocrWorker) {
       await state.ocrWorker.terminate().catch(() => {});
       state.ocrWorker = null;
     }
 
+    const langKey = OCR_LANGS[state.settings.ocrLang] ? state.settings.ocrLang : "eng";
+    const lang = OCR_LANGS[langKey];
+
     if (state.photoUrl) URL.revokeObjectURL(state.photoUrl);
     state.photoUrl = URL.createObjectURL(file);
     elements.photoPreviewImage.src = state.photoUrl;
     elements.photoDrop.hidden = true;
     elements.photoPreview.hidden = false;
-    setOcrProgress(0, "正在加载识别引擎", "第一次使用需要下载英文识别组件。");
+    setOcrProgress(0, "正在加载识别引擎", `识别语言：${lang.label}。整个过程在本机浏览器完成，图片不会上传。`);
     state.ocrRunning = true;
 
     try {
       const Tesseract = await loadTesseract();
-      state.ocrWorker = await Tesseract.createWorker("eng", 1, {
+      state.ocrWorker = await Tesseract.createWorker(lang.workers, 1, {
         logger: (message) => {
-          if (message.status === "recognizing text") {
+          const status = String(message.status || "");
+          if (status === "recognizing text") {
             setOcrProgress(
               message.progress || 0,
               "正在读取图片",
               "识别在本机浏览器中完成，图片不会上传到本站服务器。"
             );
-          } else if (message.status) {
+          } else if (status.includes("language") || status.includes("traineddata")) {
             setOcrProgress(
-              message.progress || 0,
-              "正在准备识别",
-              "请保持当前页面开启。"
+              message.progress || 0.02,
+              `正在下载${lang.label}模型`,
+              "第一次用这个语言需要下载模型，之后再识别会快很多。"
             );
+          } else if (status) {
+            setOcrProgress(message.progress || 0, "正在准备识别", "请保持当前页面开启。");
           }
         }
       });
+
       setOcrProgress(0.08, "正在识别文字", "完成后会自动进入选词步骤。");
       const result = await state.ocrWorker.recognize(file);
       const text = String(result?.data?.text || "").replace(/\n{3,}/g, "\n\n").trim();
       if (!text) throw new Error("没有识别到文字，请尝试更清晰、更平整的照片");
 
-      setOcrProgress(1, "识别完成", "已经提取出文字，正在整理生词。");
+      const charCount = text.replace(/\s+/g, "").length;
+      const scope = cropped ? "框选区域" : "整张图片";
+      const name = String(file.name || "");
       elements.importText.value = text;
-      elements.sourceInput.value = `照片识别 · ${file.name && file.name !== "image.jpg" ? file.name : formatDate(new Date().toISOString())}`;
+      elements.sourceInput.value = `照片识别 · ${name && name !== "image.jpg" ? name : formatDate(new Date().toISOString())}`;
       setImportTab("text");
+
+      if (langKey === "chi_sim") {
+        setOcrProgress(1, "识别完成", "已提取中文文本，在上面的文本框里，可以直接复制使用。");
+        showToast(`已从${scope}识别 ${charCount} 个中文字符。这一页只提取英文生词，中文文本请直接复制。`, "", null, 5600);
+        return;
+      }
+
+      setOcrProgress(1, "识别完成", "已经提取出文字，正在整理生词。");
       extractCandidates(text, elements.sourceInput.value);
     } catch (error) {
       setOcrProgress(0, "识别失败", error.message || "请换一张图片，或改用粘贴文本。");
@@ -1511,8 +1864,45 @@
       elements.photoPreview.hidden = true;
       elements.photoDrop.hidden = false;
     });
-    elements.cameraInput.addEventListener("change", () => handlePhoto(elements.cameraInput.files[0]));
-    elements.photoInput.addEventListener("change", () => handlePhoto(elements.photoInput.files[0]));
+    elements.cameraInput.addEventListener("change", () => {
+      const file = elements.cameraInput.files[0];
+      elements.cameraInput.value = "";
+      openCropEditor(file);
+    });
+    elements.photoInput.addEventListener("change", () => {
+      const file = elements.photoInput.files[0];
+      elements.photoInput.value = "";
+      openCropEditor(file);
+    });
+
+    elements.ocrLangControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-ocr-lang]");
+      if (button) applyOcrLang(button.dataset.ocrLang);
+    });
+
+    elements.cropFrame.addEventListener("pointerdown", startCropDrag);
+    elements.cropFrame.addEventListener("pointermove", moveCropDrag);
+    elements.cropFrame.addEventListener("pointerup", endCropDrag);
+    elements.cropFrame.addEventListener("pointercancel", endCropDrag);
+    document.querySelector("#cropRotateLeft").addEventListener("click", () => rotateCrop(-90));
+    document.querySelector("#cropRotateRight").addEventListener("click", () => rotateCrop(90));
+    document.querySelector("#cropResetButton").addEventListener("click", resetCropBox);
+    document.querySelector("#cropConfirmButton").addEventListener("click", confirmCrop);
+    document.querySelector("#cropCancelButton").addEventListener("click", closeCropDialog);
+    document.querySelector("#cropCloseButton").addEventListener("click", closeCropDialog);
+    elements.cropDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeCropDialog();
+    });
+    elements.cropDialog.addEventListener("click", (event) => {
+      if (event.target === elements.cropDialog) closeCropDialog();
+    });
+    window.addEventListener("resize", () => {
+      if (state.crop && elements.cropDialog.open) {
+        fitCropCanvas();
+        layoutCropBox();
+      }
+    });
 
     elements.manualWordForm.addEventListener("submit", async (event) => {
       event.preventDefault();
