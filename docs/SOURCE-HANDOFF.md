@@ -66,6 +66,15 @@ http://127.0.0.1:8080/reader/
 
 注意 `serve.ps1` 默认监听 `0.0.0.0:4173`（为了在同一 Wi-Fi 的 iPad 上测试），会把整个目录暴露给局域网。只在本机调试时用 `python -m http.server` 并绑定 `127.0.0.1`。
 
+## 部署
+
+- 推送到 `main` 分支即可，GitHub Pages 自动从仓库根目录发布，30-60 秒重建完成
+- 仓库根目录就是站点根目录，没有构建步骤，也没有 `dist/`
+- `.nojekyll` 必须保留，否则 Pages 会走 Jekyll，以下划线开头的文件会被忽略
+- 页面以子路径 `/cizhe/` 发布，所有资源引用必须是相对路径；写成 `/app.js` 会在子路径下 404
+- 不要提交 PDF、API Key、浏览器 profile、测试依赖目录
+- 重建后核对版本是否生效：`curl -s https://shiganxi-haha.github.io/cizhe/sw.js | head -3`，看 `CACHE_NAME` 是否已递增
+
 ## 数据和隐私
 
 - 生词、阅读设置、API 配置主要保存在 `localStorage`
