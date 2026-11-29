@@ -273,6 +273,11 @@
     ocrWorker: null,
     ocrRunning: false,
     aiBusy: false,
+    review: {
+      running: false,
+      queued: false,
+      issues: []
+    },
     generatingWordIds: new Set()
   };
 
@@ -307,6 +312,16 @@
     addCandidatesButton: document.querySelector("#addCandidatesButton"),
     generateCandidatesAIButton: document.querySelector("#generateCandidatesAIButton"),
     candidateAiStatus: document.querySelector("#candidateAiStatus"),
+    proofreadBar: document.querySelector("#proofreadBar"),
+    proofreadStatus: document.querySelector("#proofreadStatus"),
+    proofreadButton: document.querySelector("#proofreadButton"),
+    reviewDialog: document.querySelector("#reviewDialog"),
+    reviewIntro: document.querySelector("#reviewIntro"),
+    reviewList: document.querySelector("#reviewList"),
+    reviewListFade: document.querySelector("#reviewListFade"),
+    reviewProgress: document.querySelector("#reviewProgress"),
+    reviewAcceptAllButton: document.querySelector("#reviewAcceptAllButton"),
+    reviewSaveButton: document.querySelector("#reviewSaveButton"),
     cameraInput: document.querySelector("#cameraInput"),
     photoInput: document.querySelector("#photoInput"),
     ocrLangControl: document.querySelector("#ocrLangControl"),
@@ -505,6 +520,11 @@
 
   function escapeRegex(value) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  function replaceTermInText(text, from, to) {
+    if (!text || !from || !to) return text;
+    return text.replace(new RegExp(`\\b${escapeRegex(from)}\\b`, "gi"), to);
   }
 
   function formatDate(isoDate) {
@@ -1226,12 +1246,15 @@
 
     state.candidates = candidates;
     state.candidateSource = source || "粘贴文本";
+    state.review.issues = [];
     renderCandidates();
     translateCandidateMeanings(candidates);
     elements.candidateSection.hidden = false;
+    updateProofreadBar("正在准备校对识别结果…", "busy", "校对中");
     requestAnimationFrame(() => {
       elements.candidateSection.scrollIntoView({ behavior: "smooth", block: "start" });
     });
+    proofreadCandidates({ auto: true });
   }
 
   function getContextSentence(text, matchIndex, matchLength) {
@@ -1253,7 +1276,10 @@
         <div class="candidate-main">
           <div class="candidate-word-line">
             <strong class="candidate-word">${escapeHtml(candidate.term)}</strong>
-            <span class="candidate-count">${candidate.count > 1 ? `出现 ${candidate.count} 次` : ""}</span>
+            <span class="candidate-tags">
+              ${candidate.corrected ? `<span class="candidate-badge">已更正</span>` : ""}
+              <span class="candidate-count">${candidate.count > 1 ? `出现 ${candidate.count} 次` : ""}</span>
+            </span>
           </div>
           <p class="candidate-context">${highlightTerm(candidate.context, candidate.term)}</p>
           <input class="meaning-input" data-candidate-meaning value="${escapeHtml(candidate.meaning)}" placeholder="待补充中文释义" aria-label="${escapeHtml(candidate.term)} 的中文释义">
@@ -1301,9 +1327,357 @@
     await Promise.all(Array.from({ length: Math.min(3, missing.length) }, worker));
   }
 
+  const REVIEW_MAX_ISSUES = 12;
+
   function cssEscape(value) {
     if (window.CSS?.escape) return CSS.escape(value);
     return String(value).replace(/["\\]/g, "\\$&");
+  }
+
+  function updateProofreadBar(message, tone = "", buttonLabel = "重新检查") {
+    elements.proofreadBar.hidden = !message;
+    if (!message) return;
+    elements.proofreadStatus.textContent = message;
+    elements.proofreadBar.classList.toggle("is-warning", tone === "warning");
+    elements.proofreadBar.classList.toggle("is-busy", tone === "busy");
+    elements.proofreadButton.textContent = buttonLabel;
+    elements.proofreadButton.disabled = tone === "busy";
+  }
+
+  async function requestProofreadIssues(config, candidates) {
+    const system = `你是英语词典校对员，正在处理从照片 OCR 或粘贴文本里提取出来的英文词条。
+任务：找出确定是识别错误或拼写错误的词条，给出最可能的正确写法。
+
+只返回你有把握的错误，正常单词一律不要返回。宁可漏报，也不要误报。
+
+只返回合法 JSON，不要使用 Markdown 代码块，不要添加解释。格式必须是：
+{"issues":[
+  {
+    "term":"识别出的原词，必须与输入完全一致",
+    "suggestTerm":"更可能的正确拼写，没有把握就留空",
+    "suggestMeaning":"修正后的完整中文释义，没有建议就留空",
+    "reason":"不超过 20 个字的中文说明"
+  }
+]}
+
+判断标准：
+1. 形近字母替换、大小写混乱、连字断开、重复或漏掉字母才算识别错误，例如 rn→m、cl→d、1→l、0→o、vv→w、li→h。
+2. 真实存在的单词（生僻词、专业术语、人名地名）不要改，即使你不熟悉。
+3. 中文释义里的错别字可以修正（如「锻练」→「锻炼」），但不要改写释义内容。
+4. 没有错误的词条不要出现在结果里。
+5. 最多返回 ${REVIEW_MAX_ISSUES} 条，按可疑程度排序。`;
+
+    const user = JSON.stringify({
+      words: candidates.map((candidate) => ({
+        term: candidate.term,
+        meaning: candidate.meaning || ""
+      }))
+    });
+
+    const content = await requestChatCompletion(config, [
+      { role: "system", content: system },
+      { role: "user", content: user }
+    ], 1200);
+    const parsed = parseModelJson(content);
+    return Array.isArray(parsed.issues) ? parsed.issues : [];
+  }
+
+  function collectReviewIssues(items, candidates) {
+    const byKey = new Map(candidates.map((candidate) => [candidate.key, candidate]));
+    const issues = [];
+    const seen = new Set();
+
+    for (const item of items) {
+      const key = normalizeEnglishToken(String(item?.term || "").trim()).toLowerCase();
+      const candidate = byKey.get(key);
+      if (!candidate || seen.has(key)) continue;
+
+      const suggestTerm = normalizeEnglishToken(String(item?.suggestTerm || "").trim());
+      const suggestMeaning = String(item?.suggestMeaning || "").trim().slice(0, 160);
+      const termChanged = Boolean(suggestTerm) && suggestTerm.toLowerCase() !== candidate.term.toLowerCase();
+      const meaningChanged = Boolean(suggestMeaning) && suggestMeaning !== candidate.meaning;
+      if (!termChanged && !meaningChanged) continue;
+
+      seen.add(key);
+      issues.push({
+        key,
+        term: candidate.term,
+        meaning: candidate.meaning,
+        suggestTerm: termChanged ? suggestTerm : "",
+        suggestMeaning: meaningChanged ? suggestMeaning : "",
+        kind: termChanged && meaningChanged ? "both" : termChanged ? "term" : "meaning",
+        reason: String(item?.reason || "").trim().slice(0, 60),
+        choice: "pending"
+      });
+    }
+
+    return issues.slice(0, REVIEW_MAX_ISSUES);
+  }
+
+  async function proofreadCandidates({ auto = false } = {}) {
+    if (!state.candidates.length) return;
+    if (state.review.running) {
+      // 上一次校对还没回来（比如刚导入完又换了一段），等它结束后补跑
+      state.review.queued = true;
+      return;
+    }
+
+    if (!isApiConfigured()) {
+      updateProofreadBar("配置 AI 接口后，导入时会自动检查识别错的单词和释义。", "", "去配置");
+      if (!auto) {
+        openApiDialog();
+        showToast("先配置 AI 接口，才能检查识别错误");
+      }
+      return;
+    }
+
+    state.review.running = true;
+    updateProofreadBar("AI 正在校对识别结果，稍等一下…", "busy", "校对中");
+
+    try {
+      const snapshot = state.candidates;
+      const items = await requestProofreadIssues(state.api, snapshot.slice(0, 80));
+      // 校对期间又导入了一次，这一批结果作废
+      if (state.candidates !== snapshot) return;
+      const issues = collectReviewIssues(items, snapshot);
+      if (!issues.length) {
+        updateProofreadBar("AI 校对完成，没有发现识别错误。", "", "重新检查");
+        if (!auto) showToast("没有发现识别错误");
+        return;
+      }
+      state.review.issues = issues;
+      updateProofreadBar(`发现 ${issues.length} 处可疑写法，等你确认。`, "warning", `处理 ${issues.length} 处`);
+      openReviewDialog();
+    } catch (error) {
+      updateProofreadBar(`校对失败：${formatApiError(error)}`, "warning", "重试");
+      if (!auto) showToast(formatApiError(error));
+    } finally {
+      state.review.running = false;
+      elements.proofreadButton.disabled = false;
+      if (state.review.queued) {
+        state.review.queued = false;
+        proofreadCandidates({ auto: true });
+      }
+    }
+  }
+
+  function openReviewDialog() {
+    if (!state.review.issues.length) return;
+    renderReviewList();
+    if (!elements.reviewDialog.open) elements.reviewDialog.showModal();
+    requestAnimationFrame(syncReviewFade);
+  }
+
+  function syncReviewFade() {
+    const list = elements.reviewList;
+    const scrollable = list.scrollHeight - list.clientHeight > 2;
+    const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 2;
+    elements.reviewListFade.hidden = !scrollable || atBottom;
+  }
+
+  function closeReviewDialog() {
+    if (elements.reviewDialog.open) elements.reviewDialog.close();
+    if (!state.review.issues.length) return;
+    const pending = state.review.issues.filter((issue) => issue.choice === "pending").length;
+    if (pending) {
+      updateProofreadBar(`还有 ${pending} 处可疑写法等你确认。`, "warning", `处理 ${pending} 处`);
+    } else {
+      updateProofreadBar("校对结果还没保存，可以继续确认。", "warning", "继续确认");
+    }
+  }
+
+  function renderReviewList() {
+    const issues = state.review.issues;
+    const decided = issues.filter((issue) => issue.choice !== "pending").length;
+    elements.reviewIntro.textContent =
+      `AI 在识别结果里发现 ${issues.length} 处可能出错的地方。确认后会按你的选择更新词条，改过的词会重新生成释义。`;
+    elements.reviewList.innerHTML = issues.map((issue, index) => reviewCardHtml(issue, index)).join("");
+    elements.reviewProgress.textContent = decided === 0
+      ? `已确认 0 / ${issues.length} 处 · 先选一个处理方式`
+      : `已确认 ${decided} / ${issues.length} 处`;
+    elements.reviewSaveButton.disabled = decided === 0;
+    elements.reviewAcceptAllButton.disabled = issues.length === 0;
+    requestAnimationFrame(syncReviewFade);
+  }
+
+  function reviewCardHtml(issue, index) {
+    const kindLabel = issue.kind === "both" ? "英文 + 释义" : issue.kind === "meaning" ? "释义" : "英文";
+    const nextTerm = issue.suggestTerm || issue.term;
+    const nextMeaning = issue.suggestMeaning || issue.meaning;
+    const acceptLabel = issue.kind === "term"
+      ? `用「${nextTerm}」`
+      : issue.kind === "meaning"
+        ? "用建议释义"
+        : "两项都用建议";
+    const customOpen = issue.choice === "custom";
+    const rows = [];
+
+    if (issue.kind !== "meaning") {
+      rows.push(`
+        <div class="review-line">
+          <span class="review-label">英文</span>
+          <span class="review-old">${escapeHtml(issue.term)}</span>
+          <span class="review-arrow" aria-hidden="true">→</span>
+          <span class="review-new">${escapeHtml(issue.suggestTerm || issue.term)}</span>
+        </div>
+      `);
+    }
+    if (issue.kind !== "term") {
+      rows.push(`
+        <div class="review-line">
+          <span class="review-label">释义</span>
+          <span class="review-old">${escapeHtml(issue.meaning || "（空）")}</span>
+          <span class="review-arrow" aria-hidden="true">→</span>
+          <span class="review-new">${escapeHtml(issue.suggestMeaning || issue.meaning || "重新生成")}</span>
+        </div>
+      `);
+    }
+
+    return `
+      <div class="review-card${issue.choice === "pending" ? "" : ` is-${issue.choice}`}" data-review-index="${index}">
+        <div class="review-card-head">
+          <span class="review-kind">${kindLabel}</span>
+          <span class="review-reason">${escapeHtml(issue.reason || "疑似识别错误")}</span>
+        </div>
+        <div class="review-compare">${rows.join("")}</div>
+        <div class="review-choices">
+          <button type="button" class="review-chip" data-review-choice="accept" aria-pressed="${issue.choice === "accept"}">${escapeHtml(acceptLabel)}</button>
+          <button type="button" class="review-chip" data-review-choice="keep" aria-pressed="${issue.choice === "keep"}">保留原样</button>
+          <button type="button" class="review-chip" data-review-choice="custom" aria-pressed="${customOpen}">自己改</button>
+        </div>
+        <div class="review-custom"${customOpen ? "" : " hidden"}>
+          <label>英文<input class="review-input" data-review-field="term" value="${escapeHtml(issue.customTerm ?? nextTerm)}" autocomplete="off" spellcheck="false"></label>
+          <label>中文释义<input class="review-input" data-review-field="meaning" value="${escapeHtml(issue.customMeaning ?? nextMeaning)}" autocomplete="off"></label>
+          <p class="review-custom-hint">留空表示不改这一项；保存后 AI 会按你填的英文重新给释义。</p>
+        </div>
+      </div>
+    `;
+  }
+
+  function setReviewChoice(index, choice) {
+    const issue = state.review.issues[index];
+    if (!issue) return;
+    issue.choice = choice;
+    const scrollTop = elements.reviewList.scrollTop;
+    renderReviewList();
+    elements.reviewList.scrollTop = scrollTop;
+    syncReviewFade();
+    if (choice === "custom") {
+      const card = elements.reviewList.querySelector(`[data-review-index="${index}"]`);
+      card?.querySelector('[data-review-field="term"]')?.focus();
+    }
+  }
+
+  function dedupeCandidates() {
+    const existing = new Set(state.words.map((word) => word.term.toLowerCase()));
+    const seen = new Set();
+    for (const candidate of state.candidates) {
+      if (!candidate.key) continue;
+      if (existing.has(candidate.key)) {
+        candidate.selected = false;
+        candidate.existing = true;
+        continue;
+      }
+      if (seen.has(candidate.key)) {
+        candidate.selected = false;
+        continue;
+      }
+      seen.add(candidate.key);
+    }
+  }
+
+  async function applyReviewChoices() {
+    const decided = state.review.issues.filter((issue) => issue.choice !== "pending");
+    if (!decided.length) {
+      closeReviewDialog();
+      return;
+    }
+
+    const corrected = [];
+    for (const issue of decided) {
+      const candidate = state.candidates.find((item) => item.key === issue.key);
+      if (!candidate) continue;
+
+      let nextTerm = candidate.term;
+      let nextMeaning = candidate.meaning;
+      const customMeaning = String(issue.customMeaning || "").trim();
+
+      if (issue.choice === "accept") {
+        if (issue.suggestTerm) nextTerm = issue.suggestTerm;
+        if (issue.suggestMeaning) nextMeaning = issue.suggestMeaning;
+      } else if (issue.choice === "custom") {
+        const customTerm = normalizeEnglishToken(String(issue.customTerm || "").trim());
+        if (customTerm) nextTerm = customTerm;
+        if (customMeaning) nextMeaning = customMeaning;
+      }
+
+      const termChanged = nextTerm.toLowerCase() !== candidate.term.toLowerCase();
+      if (!termChanged && nextMeaning === candidate.meaning) continue;
+
+      if (termChanged) {
+        // 换了词，旧音标、旧原句和旧释义都可能对不上，留给 AI 重新生成
+        candidate.phonetic = "";
+        if (!customMeaning) nextMeaning = "";
+        candidate.context = replaceTermInText(candidate.context, issue.term, nextTerm);
+        candidate.term = nextTerm;
+        candidate.key = nextTerm.toLowerCase();
+      }
+
+      candidate.meaning = nextMeaning;
+      candidate.corrected = true;
+      corrected.push(candidate);
+    }
+
+    if (!corrected.length) {
+      state.review.issues = [];
+      closeReviewDialog();
+      updateProofreadBar("已按你的选择保留原样，没有修改词条。", "", "重新检查");
+      showToast("没有需要修改的地方");
+      return;
+    }
+
+    dedupeCandidates();
+    state.review.issues = [];
+    closeReviewDialog();
+    renderCandidates();
+    updateProofreadBar(`已更正 ${corrected.length} 处，正在补上释义…`, "busy", "处理中");
+    await enrichCorrectedCandidates(corrected);
+  }
+
+  async function enrichCorrectedCandidates(list) {
+    const targets = list.filter((candidate) => candidate.selected !== false);
+    if (!targets.length) {
+      updateProofreadBar(`已更正 ${list.length} 处，这些词已取消勾选。`, "", "重新检查");
+      return;
+    }
+
+    const missing = targets.filter((candidate) => !candidate.meaning);
+    if (missing.length && isApiConfigured()) {
+      try {
+        for (let index = 0; index < missing.length; index += 6) {
+          const batch = missing.slice(index, index + 6);
+          const items = await generateVocabularyDetails(state.api, batch);
+          const byKey = new Map(
+            items.map((item) => [String(item.term || "").trim().toLowerCase(), item])
+          );
+          batch.forEach((candidate, offset) => {
+            applyGeneratedDetails(candidate, byKey.get(candidate.key) || items[offset]);
+          });
+          renderCandidates();
+        }
+      } catch (error) {
+        showToast(formatApiError(error));
+      }
+    }
+
+    const stillMissing = targets.filter((candidate) => !candidate.meaning);
+    if (stillMissing.length) {
+      await translateCandidateMeanings(stillMissing);
+      renderCandidates();
+    }
+
+    updateProofreadBar(`已更正 ${list.length} 处，释义已按新词更新。`, "", "重新检查");
+    showToast(`已更正 ${list.length} 处识别错误`);
   }
 
   async function translateWord(term) {
@@ -1650,6 +2024,7 @@
     const newWords = selected.map((candidate, index) => normalizeWord({
       id: makeId(),
       term: candidate.term,
+      phonetic: candidate.phonetic || "",
       meaning: candidate.meaning || BUILT_IN_MEANINGS[candidate.key] || "",
       context: candidate.context,
       example: candidate.example || "",
@@ -1662,7 +2037,9 @@
     state.words.push(...newWords);
     saveWords();
     state.candidates = [];
+    state.review.issues = [];
     elements.candidateSection.hidden = true;
+    updateProofreadBar("");
     elements.importText.value = "";
     renderAll();
     setView("study");
@@ -2347,6 +2724,46 @@
 
     elements.addCandidatesButton.addEventListener("click", addSelectedCandidates);
     elements.generateCandidatesAIButton.addEventListener("click", aiEnrichSelectedCandidates);
+
+    elements.proofreadButton.addEventListener("click", () => {
+      if (state.review.issues.length) {
+        openReviewDialog();
+        return;
+      }
+      proofreadCandidates({ auto: false });
+    });
+    document.querySelector("#reviewCloseButton").addEventListener("click", closeReviewDialog);
+    document.querySelector("#reviewLaterButton").addEventListener("click", closeReviewDialog);
+    elements.reviewSaveButton.addEventListener("click", applyReviewChoices);
+    elements.reviewAcceptAllButton.addEventListener("click", () => {
+      state.review.issues.forEach((issue) => {
+        issue.choice = "accept";
+      });
+      renderReviewList();
+    });
+    elements.reviewList.addEventListener("click", (event) => {
+      const chip = event.target.closest("[data-review-choice]");
+      if (!chip) return;
+      const card = chip.closest("[data-review-index]");
+      setReviewChoice(Number(card?.dataset.reviewIndex), chip.dataset.reviewChoice);
+    });
+    elements.reviewList.addEventListener("input", (event) => {
+      const field = event.target.closest("[data-review-field]");
+      if (!field) return;
+      const card = field.closest("[data-review-index]");
+      const issue = state.review.issues[Number(card?.dataset.reviewIndex)];
+      if (!issue) return;
+      if (field.dataset.reviewField === "term") issue.customTerm = field.value;
+      else issue.customMeaning = field.value;
+    });
+    elements.reviewList.addEventListener("scroll", syncReviewFade, { passive: true });
+    elements.reviewDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeReviewDialog();
+    });
+    elements.reviewDialog.addEventListener("click", (event) => {
+      if (event.target === elements.reviewDialog) closeReviewDialog();
+    });
 
     elements.apiSettingsButton.addEventListener("click", openApiDialog);
     elements.closeApiDialogButton.addEventListener("click", () => elements.apiDialog.close());

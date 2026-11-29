@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=12">
+  <link rel="stylesheet" href="./styles.css?v=13">
   <title>遮词 · 阅读生词卡</title>
 </head>
 <body>
@@ -335,6 +335,21 @@
               <button class="primary-button" id="addCandidatesButton" disabled>加入词库</button>
             </div>
           </div>
+          <div class="proofread-bar" id="proofreadBar" hidden>
+            <div class="proofread-copy">
+              <span class="proofread-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="M4 20h4.2L19 9.2a2.1 2.1 0 0 0-3-3L5.2 17 4 20Z"></path>
+                  <path d="m13.6 7.4 3 3"></path>
+                </svg>
+              </span>
+              <div class="proofread-copy-text">
+                <strong id="proofreadTitle">识别校对</strong>
+                <p id="proofreadStatus">导入后 AI 会自动检查识别错的单词和释义。</p>
+              </div>
+            </div>
+            <button class="secondary-button" id="proofreadButton" type="button">检查</button>
+          </div>
           <div class="ai-generate-bar">
             <div class="ai-generate-copy">
               <span class="ai-icon" aria-hidden="true">
@@ -481,6 +496,35 @@
     </form>
   </dialog>
 
+  <dialog class="edit-dialog review-dialog" id="reviewDialog">
+    <div class="review-inner">
+      <div class="dialog-heading">
+        <div>
+          <p class="eyebrow">SPELLING REVIEW</p>
+          <h2>先确认识别结果</h2>
+        </div>
+        <button class="icon-button" type="button" id="reviewCloseButton" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18"></path>
+          </svg>
+        </button>
+      </div>
+      <p class="review-intro" id="reviewIntro"></p>
+      <div class="review-list-wrap">
+        <div class="review-list" id="reviewList"></div>
+        <div class="review-list-fade" id="reviewListFade" hidden aria-hidden="true"></div>
+      </div>
+      <div class="review-toolbar">
+        <button class="small-text-button" type="button" id="reviewAcceptAllButton">全部采用建议</button>
+        <span id="reviewProgress">已确认 0 / 0 处</span>
+      </div>
+      <div class="dialog-actions">
+        <button class="secondary-button" type="button" id="reviewLaterButton">稍后处理</button>
+        <button class="primary-button" type="button" id="reviewSaveButton">保存更正</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog class="crop-dialog" id="cropDialog">
     <div class="crop-dialog-inner">
       <div class="dialog-heading">
@@ -607,6 +651,6 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./app.js?v=12"></script>
+  <script src="./app.js?v=13"></script>
 </body>
 </html>

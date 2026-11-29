@@ -3,7 +3,7 @@
 ## 项目概况
 
 - 项目名称：遮词
-- 当前源码版本：v58（阅读器）· 首页资源 v12
+- 当前源码版本：v58（阅读器）· 首页资源 v13
 - 公开仓库：https://github.com/shiganxi-haha/cizhe
 - 部署地址：https://shiganxi-haha.github.io/cizhe/
 - 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
@@ -201,6 +201,37 @@ http://127.0.0.1:8080/reader/
 识别语言存在 `localStorage` 的 `cizhe.settings.v1.ocrLang`，取值 `eng` / `chi_sim` / `eng+chi_sim`。中文模型由 Tesseract 自行下载并缓存到 IndexedDB，第一次切换语言会明显变慢。
 
 只选中文时不会调用 `extractCandidates()`——那里只认 `[A-Za-z]`，中文页面提取不出生词，文本会留在文本框里供复制。
+
+## 识别校对（导入后确认错词）
+
+OCR 和粘贴文本都会误识别（`rn`→`m`、`l`→`1`、`cl`→`d`、丢字母等）。所以 `extractCandidates()` 提取完候选词后会触发一次 AI 校对，把可疑项做成弹窗让用户确认。
+
+```text
+extractCandidates() → proofreadCandidates({auto:true}) → requestProofreadIssues()
+   → collectReviewIssues() → openReviewDialog()
+   → 每条选「采用建议 / 保留原样 / 自己改」→ applyReviewChoices()
+   → dedupeCandidates() → enrichCorrectedCandidates()（改过的词重新生成释义与音标）
+```
+
+关键函数（都在根目录 `app.js`）：
+
+- `proofreadCandidates({auto})`：入口。未配置 API 时只更新提示条（「去配置」），不会发请求；`auto=true` 只在导入时用，用户点提示条按钮时传 `false`
+- `requestProofreadIssues()`：一次 chat completion 处理最多 80 个候选词，只回 `{"issues":[…]}`；提示词明确要求「宁可漏报不要误报」，专业术语、人名不改
+- `collectReviewIssues()`：把模型结果按 `candidate.key` 对回候选词，只保留 term 或 meaning 真的发生变化的项，最多 12 条
+- `openReviewDialog()` / `renderReviewList()` / `reviewCardHtml()`：弹窗渲染，卡片结构为「识别为 → 可能为」+ 三个选择 chip
+- `setReviewChoice()`：切换处理方式；选「自己改」时展开英文 / 释义输入框并把焦点放到英文
+- `applyReviewChoices()`：把决定写回 `state.candidates`；换词的清空 `phonetic`、清空旧释义、用 `replaceTermInText()` 把原句里旧拼写换成新拼写，并更新 `candidate.key`
+- `dedupeCandidates()`：改完可能撞上已有词库或彼此重复，撞上的取消勾选
+- `enrichCorrectedCandidates()`：改过的词按 6 个一批调 `generateVocabularyDetails()` 补释义与音标，失败回落 `translateCandidateMeanings()`
+
+状态说明：
+
+- `state.review.issues` 是当前待确认列表，`choice` 取 `pending` / `accept` / `keep` / `custom`；
+- 关掉弹窗不清空 issues，「稍后处理」后提示条会显示「还有 N 处可疑写法等你确认」，点按钮重新打开；
+- 候选词上加 `candidate.corrected = true` 后，列表里显示「已更正」小标签；
+- `state.review.running` 防重入，校对期间提示条按钮禁用。
+
+注意：校对是自动触发的（`extractCandidates()` 末尾），每导入一次会多消耗一次模型调用；不想自动跑就删掉那一行，只保留提示条按钮手动触发。
 
 ## 词书（内置词汇表）
 
