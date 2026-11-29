@@ -1,0 +1,195 @@
+# 遮词源码交接说明
+
+## 项目概况
+
+- 项目名称：遮词
+- 当前源码版本：v57
+- 公开仓库：https://github.com/shiganxi-haha/cizhe
+- 部署地址：https://shiganxi-haha.github.io/cizhe/
+- 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
+- 技术栈：原生 HTML、CSS、JavaScript、IndexedDB、Service Worker
+- 构建步骤：没有打包步骤，源码就是可直接部署的静态网站
+- PDF 引擎：PDF.js 4.10.38，通过 CDN 动态加载
+- DOCX 引擎：Mammoth.js 1.9.0，通过 CDN 动态加载
+- OCR：浏览器端 Tesseract.js 5
+
+## 目录结构
+
+```text
+/
+├─ index.html          生词卡首页、DeepSeek 配置入口
+├─ app.js              生词卡、OCR、API 配置等逻辑
+├─ styles.css          生词卡样式
+├─ manifest.webmanifest
+├─ sw.js               首页 PWA 缓存
+├─ serve.ps1           本机预览用的静态服务器（PowerShell）
+├─ start-preview.cmd   Windows 双击启动 serve.ps1
+├─ icon.svg / icon-180.png / icon-512.png
+├─ .nojekyll           GitHub Pages 关闭 Jekyll，子路径部署用
+├─ README.md
+├─ docs/
+│  └─ SOURCE-HANDOFF.md  本文件
+└─ reader/
+   ├─ index.html       阅读器页面
+   ├─ app.js           阅读器主逻辑（主要修改文件）
+   ├─ styles.css       阅读器样式
+   ├─ manifest.webmanifest
+   └─ sw.js            阅读器 PWA 缓存
+```
+
+## 本地运行
+
+不能直接双击 `reader/index.html`，因为 ES Module、PDF.js 和 Service Worker 需要 HTTP 服务。
+
+在项目根目录启动任意静态服务器：
+
+```powershell
+# Windows：双击 start-preview.cmd，或
+powershell -ExecutionPolicy Bypass -File .\serve.ps1
+```
+
+```powershell
+npx serve .
+```
+
+或者：
+
+```powershell
+python -m http.server 8080
+```
+
+然后打开：
+
+```text
+http://127.0.0.1:8080/reader/
+```
+
+注意 `serve.ps1` 默认监听 `0.0.0.0:4173`（为了在同一 Wi-Fi 的 iPad 上测试），会把整个目录暴露给局域网。只在本机调试时用 `python -m http.server` 并绑定 `127.0.0.1`。
+
+## 数据和隐私
+
+- 生词、阅读设置、API 配置主要保存在 `localStorage`
+- 文档、原始 PDF、译文、批注、问答记录保存在 IndexedDB
+- IndexedDB 名称：`cizhe-reader`
+- 数据只保存在当前浏览器，没有账号同步
+- DeepSeek API Key 由用户在本机配置，源码和发布包中不包含密钥
+- **例外：内置词表 `BUILT_IN_MEANINGS` 没覆盖、且当前还没有释义的单词，会回落到公共翻译接口 `api.mymemory.translated.net`（`app.js` 的 `translateWord()`，由 `hydrateMissingMeanings()` 调用），词条原文会被发送给第三方。** 只有词条本身外发，不含上下文和文档内容；阅读器（`reader/`）不走这条回落
+- 不要把用户的 IndexedDB 数据、浏览器 profile 或 API Key 附给第三方
+
+## 阅读器核心入口
+
+主要逻辑都在 `reader/app.js`：
+
+- `renderTranslations()`：切换原文、上下对照、左右对照、仅译文
+- `renderPdfPairedView()`：PDF 沉浸式左右对照布局
+- `renderPdfPreviewPage()`：渲染 PDF Canvas、文本层和 Block 热区
+- `focusReaderBlock()`：点击或选中后定位对应段落
+- `locatePdfSelectionTranslation()`：选中英文后定位中文句
+- `syncPdfScroll()`：左右 PDF/译文按 Block 锚点同步滚动
+- `translateBlockBatch()`：调用模型生成原句/译句对
+- `reparsePdfDocument()`：重新解析 PDF
+
+## PDF 解析流程
+
+入口：`parsePdfFile()`
+
+1. `groupPdfLines()` 将 PDF.js 文本项组合成行。
+2. 行内出现大于约 8pt 的间隔时拆分成独立片段，避免左右栏被拼成一行。
+3. `orderPdfLines()` 识别左栏、右栏和跨栏内容。
+4. 同一阅读带先输出左栏，再输出右栏。
+5. `pdfLinesToLayout()` 将行组合为标题、列表、段落和公式块。
+6. `pdfImageLayouts()` 识别位图和矢量 Figure：
+   - `paintImage...` 用于嵌入图片
+   - `constructPath` 用于纯矢量 Figure
+   - 附近矢量区域会聚合成完整图片块
+7. `figureContainsBlock()` 剔除 Figure 内部文字标签，避免标签被重复翻译。
+8. `orderPdfLayoutBlocks()` 按跨栏区、左栏、右栏组织最终 Block 顺序。
+9. 每个 Block 保存页码、矩形坐标、列、页面宽度和稳定 ID。
+
+验证用例：一份双栏、栏间距约 11pt、Figure 为纯矢量绘制的 Nature 论文 PDF（第 5 页即为此类版面）。这份测试文件体积较大且涉及版权，不放进公开仓库，请自备同类样本。
+
+## 版本号与缓存版本
+
+改完资源后必须递增版本号，否则用户拿到的是旧文件。两套编号互相独立，不要混用：
+
+| 位置 | 要改什么 | 处数 |
+| --- | --- | --- |
+| 首页 | `index.html` 里 `styles.css?v=` 和 `app.js?v=` 两处 | 2 |
+| 首页 | `sw.js` 的 `V`（同时把 `CACHE_NAME` 的 `cizhe-shell-vN` 递增） | 2 |
+| 阅读器 | `reader/index.html` 里 `styles.css?v=` 和 `app.js?v=` 两处 | 2 |
+| 阅读器 | `reader/sw.js` 的 `READER_VERSION` | 1 |
+
+`reader/sw.js` 的 `CACHE_NAME` 和 `APP_SHELL` 里的预缓存 URL 都由 `READER_VERSION` 推出，不要再手写 `?v=`；首页 `sw.js` 同理由 `V` 推出。
+
+只改 `sw.js` 里的常量而不改 `index.html` 的 `?v=`，页面仍会请求旧 URL，缓存里存的还是旧文件；只改 `index.html` 而不改常量，SW 会把旧 URL 当成新文件预缓存。两处必须一起改。
+
+## 翻译数据结构
+
+缓存条目大致结构：
+
+```json
+{
+  "key": "documentId|blockId|model|sourceHash",
+  "docId": "document-id",
+  "blockId": "block-id",
+  "sourceHash": "source-hash",
+  "model": "deepseek-chat",
+  "status": "complete",
+  "text": "整段中文译文",
+  "sentences": [
+    {
+      "source": "English sentence.",
+      "target": "中文译句。",
+      "start": 0,
+      "end": 17,
+      "anchor": "English sentence."
+    }
+  ]
+}
+```
+
+其中 `start`、`end` 是句子在压缩后原文中的字符范围，用于 PDF 文本层高亮和英文/中文互跳。
+
+## 左右对照布局
+
+- PDF 使用固定高度双滚动区域
+- 左右栏会按当前阅读 Block 同步滚动
+- 选择英文或点击单词会定位中文段落/句
+- 图片按原页宽度比例和水平缩进显示
+- 图注紧跟图片，随后是左栏正文、右栏正文
+- 进入左右对照时会自动收起侧栏，形成沉浸式全屏布局
+
+## API 配置
+
+配置页：
+
+```text
+/?api=1
+```
+
+前端请求函数：
+
+- `requestChatCompletion()`：非流式请求
+- `streamChatCompletion()`：流式问答请求
+- `getChatEndpoint()`：拼接 `/chat/completions`
+
+默认预设是 DeepSeek，也支持 OpenAI 兼容接口和自定义接口。
+
+## 已知限制
+
+- 双栏识别目前针对常见两栏论文，尚未完整覆盖三栏、侧注和复杂浮动版面
+- 矢量 Figure 使用路径聚类启发式，可能遗漏非常稀疏的图形
+- 表格可能被识别为图片，这是当前为保证版式保留而接受的行为
+- 原文/译文只能做到段落级同步，无法保证每一行像素级对齐
+- 重新解析后会按原文哈希迁移已有译文，但原文本身变化时可能无法复用
+- 扫描版 PDF 仍不支持
+- 没有账号系统、服务端数据库或跨设备同步
+
+## 建议其他 AI 修改时优先检查
+
+1. 先打开真实 PDF，不要只用纯文本样例。
+2. 修改列顺序时检查 `groupPdfLines()`、`orderPdfLines()`、`orderPdfLayoutBlocks()` 三个函数。
+3. 修改 Figure 时检查 `pdfImageLayouts()` 和 `figureContainsBlock()`。
+4. 修改阅读顺序或任何前端资源后，按上面「版本号与缓存版本」一节四处同步递增，不要只改其中一半。
+5. 不要删除旧 IndexedDB 翻译数据，必要时通过 `reparsePdfDocument()` 迁移。
+6. 不要提交用户 API Key、PDF 文件、浏览器 profile 或测试依赖目录。

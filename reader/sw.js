@@ -1,11 +1,12 @@
-const CACHE_NAME = "cizhe-reader-v57";
+// 改版本时只需同步两处：reader/index.html 里的两个 ?v=，以及下面的 READER_VERSION。
+// CACHE_NAME 和预缓存 URL 都由 READER_VERSION 推出，不要再单独改。
+const READER_VERSION = "57";
+const CACHE_NAME = `cizhe-reader-v${READER_VERSION}`;
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css",
-  "./styles.css?v=57",
-  "./app.js",
-  "./app.js?v=57",
+  `./styles.css?v=${READER_VERSION}`,
+  `./app.js?v=${READER_VERSION}`,
   "./manifest.webmanifest",
   "../icon.svg",
   "../icon-180.png",
