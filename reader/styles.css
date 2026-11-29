@@ -3920,3 +3920,138 @@ select.text-field {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* ---------------- 账号与跨设备同步 ---------------- */
+
+.account-button.is-signed-in {
+  border-color: rgba(46, 95, 77, 0.28);
+  background: var(--green-soft);
+  color: var(--green-deep);
+}
+
+.account-button.is-syncing svg {
+  animation: reader-account-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes reader-account-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.account-dialog {
+  width: min(520px, calc(100% - 30px));
+  padding: 24px;
+}
+
+.account-dialog > .dialog-heading {
+  margin: 0;
+  padding-top: 0;
+}
+
+.account-unavailable {
+  margin: 0 0 14px;
+  padding: 11px 13px;
+  border: 1px solid rgba(185, 99, 73, 0.3);
+  border-radius: 11px;
+  background: var(--coral-soft);
+  color: var(--coral-deep);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.account-code-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.account-code-row .text-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.account-code-row .secondary-button {
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+
+.account-code-row .secondary-button:disabled {
+  border-color: var(--line);
+  color: var(--faint);
+  cursor: not-allowed;
+}
+
+.account-error {
+  min-height: 17px;
+  margin: 9px 0 0;
+  color: var(--coral-deep);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.account-submit {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.account-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 17px 0;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.account-divider::before,
+.account-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.account-wechat {
+  width: 100%;
+}
+
+.account-note {
+  margin: 16px 0 0;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.account-identity {
+  margin: 2px 0 0;
+  color: var(--green-deep);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.account-sync-meta {
+  margin: 7px 0 14px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.account-dialog .dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 20px;
+}
+
+@media (max-width: 720px) {
+  .account-dialog {
+    padding: 20px;
+  }
+
+  .account-code-row .secondary-button {
+    padding: 0 10px;
+    font-size: 11px;
+  }
+}

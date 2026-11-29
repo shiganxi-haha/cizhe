@@ -79,7 +79,8 @@
     pdfUnavailable: false,
     splitSyncGuard: 0,
     splitSyncFrame: 0,
-    linkedSentenceHighlight: null
+    linkedSentenceHighlight: null,
+    syncApplying: false
   };
 
   let pdfjsPromise = null;
@@ -253,6 +254,19 @@
     return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   }
 
+  // 把本地改动通知给同步层（reader/sync.js）。同步层不存在或正在写入远端数据时直接跳过，
+  // 任何异常都不允许影响本地保存。
+  function notifySync(kind, payload) {
+    if (state.syncApplying) return;
+    const host = window.CizheReaderSync;
+    if (!host || typeof host.noteChange !== "function") return;
+    try {
+      host.noteChange(kind, payload || {});
+    } catch {
+      /* 同步是附加能力，失败不能中断阅读 */
+    }
+  }
+
   function escapeHtml(value) {
     return String(value ?? "")
       .replaceAll("&", "&amp;")
@@ -316,6 +330,7 @@
 
   function saveReaderSettings() {
     localStorage.setItem(READER_SETTINGS_KEY, JSON.stringify(state.settings));
+    notifySync("prefs");
   }
 
   function saveLookupCache() {
@@ -409,7 +424,10 @@
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(DOCUMENT_STORE, "readwrite");
       transaction.objectStore(DOCUMENT_STORE).put(documentRecord);
-      transaction.oncomplete = resolve;
+      transaction.oncomplete = () => {
+        notifySync("doc", { docId: documentRecord.id });
+        resolve();
+      };
       transaction.onerror = () => reject(transaction.error);
     });
   }
@@ -430,7 +448,10 @@
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(DOCUMENT_FILES_STORE, "readwrite");
       transaction.objectStore(DOCUMENT_FILES_STORE).put(fileRecord);
-      transaction.oncomplete = resolve;
+      transaction.oncomplete = () => {
+        notifySync("doc-file", { docId: fileRecord.docId });
+        resolve();
+      };
       transaction.onerror = () => reject(transaction.error);
     });
   }
@@ -487,7 +508,10 @@
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(TRANSLATION_STORE, "readwrite");
       transaction.objectStore(TRANSLATION_STORE).put(translation);
-      transaction.oncomplete = resolve;
+      transaction.oncomplete = () => {
+        notifySync("record", { type: "translation", id: translation.key, docId: translation.docId });
+        resolve();
+      };
       transaction.onerror = () => reject(transaction.error);
     });
   }
@@ -511,7 +535,10 @@
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(QA_MESSAGES_STORE, "readwrite");
       transaction.objectStore(QA_MESSAGES_STORE).put(message);
-      transaction.oncomplete = resolve;
+      transaction.oncomplete = () => {
+        notifySync("record", { type: "qa", id: message.id, docId: message.docId });
+        resolve();
+      };
       transaction.onerror = () => reject(transaction.error);
     });
   }
@@ -529,7 +556,10 @@
         cursor.continue();
       };
       request.onerror = () => reject(request.error);
-      transaction.oncomplete = resolve;
+      transaction.oncomplete = () => {
+        notifySync("records-cleared", { type: "qa", docId });
+        resolve();
+      };
       transaction.onerror = () => reject(transaction.error);
     });
   }
@@ -562,7 +592,10 @@
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(ANNOTATION_STORE, "readwrite");
       transaction.objectStore(ANNOTATION_STORE).put(annotation);
-      transaction.oncomplete = resolve;
+      transaction.oncomplete = () => {
+        notifySync("record", { type: "annotation", id: annotation.id, docId: annotation.docId });
+        resolve();
+      };
       transaction.onerror = () => reject(transaction.error);
     });
   }
@@ -572,7 +605,10 @@
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(ANNOTATION_STORE, "readwrite");
       transaction.objectStore(ANNOTATION_STORE).delete(id);
-      transaction.oncomplete = resolve;
+      transaction.oncomplete = () => {
+        notifySync("record-delete", { type: "annotation", id });
+        resolve();
+      };
       transaction.onerror = () => reject(transaction.error);
     });
   }
@@ -605,7 +641,10 @@
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(SUMMARY_STORE, "readwrite");
       transaction.objectStore(SUMMARY_STORE).put(summary);
-      transaction.oncomplete = resolve;
+      transaction.oncomplete = () => {
+        notifySync("record", { type: "summary", id: summary.key, docId: summary.docId });
+        resolve();
+      };
       transaction.onerror = () => reject(transaction.error);
     });
   }
@@ -634,7 +673,10 @@
           cursor.continue();
         };
       }
-      transaction.oncomplete = resolve;
+      transaction.oncomplete = () => {
+        notifySync("doc-delete", { docId });
+        resolve();
+      };
       transaction.onerror = () => reject(transaction.error);
     });
   }
@@ -2669,6 +2711,7 @@
         parsed.text
       );
       await saveDocument(record);
+      notifySync("doc-content", { docId: record.id });
       await showDocument(record);
       showToast(
         migrated
@@ -3394,6 +3437,7 @@
         blob: sourceFile
       });
     }
+    notifySync("doc-content", { docId: id });
     localStorage.setItem(LAST_DOCUMENT_KEY, id);
     await showDocument(record);
   }
@@ -4788,6 +4832,7 @@
     const recentKeys = Object.keys(activity).sort().slice(-90);
     const trimmed = Object.fromEntries(recentKeys.map((date) => [date, activity[date]]));
     localStorage.setItem(READING_ACTIVITY_KEY, JSON.stringify(trimmed));
+    notifySync("prefs");
   }
 
   function showReaderWorkspace() {
@@ -5827,6 +5872,170 @@
       }
     });
   }
+
+  /* ---------------- 跨设备同步的读写桥 ---------------- */
+
+  const SYNC_STORE_KEYS = {
+    [DOCUMENT_STORE]: "id",
+    [DOCUMENT_FILES_STORE]: "docId",
+    [TRANSLATION_STORE]: "key",
+    [QA_MESSAGES_STORE]: "id",
+    [ANNOTATION_STORE]: "id",
+    [SUMMARY_STORE]: "key"
+  };
+
+  function rawPut(storeName, record) {
+    return openDatabase().then((db) => new Promise((resolve, reject) => {
+      const transaction = db.transaction(storeName, "readwrite");
+      transaction.objectStore(storeName).put(record);
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => reject(transaction.error);
+    }));
+  }
+
+  function rawDelete(storeName, key) {
+    return openDatabase().then((db) => new Promise((resolve, reject) => {
+      const transaction = db.transaction(storeName, "readwrite");
+      transaction.objectStore(storeName).delete(key);
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => reject(transaction.error);
+    }));
+  }
+
+  function rawDeleteByDoc(storeName, docId) {
+    return openDatabase().then((db) => new Promise((resolve, reject) => {
+      const transaction = db.transaction(storeName, "readwrite");
+      const request = transaction.objectStore(storeName).index("docId").openCursor(IDBKeyRange.only(docId));
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        cursor.delete();
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error);
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => reject(transaction.error);
+    }));
+  }
+
+  function rawGetByKeys(storeName, keys) {
+    if (!keys.length) return Promise.resolve([]);
+    // 注意：不要用 getAll(keys)。Chrome 对"键数组"形式的查询会返回空结果，
+    // 这里逐条 get 再在一个事务里聚合，行为稳定。
+    return openDatabase().then((db) => new Promise((resolve, reject) => {
+      const transaction = db.transaction(storeName, "readonly");
+      const store = transaction.objectStore(storeName);
+      const results = [];
+      for (const key of keys) {
+        const request = store.get(key);
+        request.onsuccess = () => {
+          if (request.result !== undefined) results.push(request.result);
+        };
+      }
+      transaction.oncomplete = () => resolve(results);
+      transaction.onerror = () => reject(transaction.error);
+    }));
+  }
+
+  function rawPutMany(storeName, records) {
+    if (!records.length) return Promise.resolve(true);
+    return openDatabase().then((db) => new Promise((resolve, reject) => {
+      const transaction = db.transaction(storeName, "readwrite");
+      const store = transaction.objectStore(storeName);
+      for (const record of records) store.put(record);
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => reject(transaction.error);
+    }));
+  }
+
+  function bridgeSetApplying(value) {
+    state.syncApplying = Boolean(value);
+  }
+
+  function bridgeApplySettings(incoming) {
+    if (!incoming || typeof incoming !== "object") return;
+    state.settings = { ...state.settings, ...incoming };
+    saveReaderSettings();
+    applyReaderSettings();
+  }
+
+  function bridgeReadPrefs() {
+    return {
+      settings: { ...state.settings },
+      readingActivity: loadJson(READING_ACTIVITY_KEY, {}),
+      lastDocumentId: localStorage.getItem(LAST_DOCUMENT_KEY) || ""
+    };
+  }
+
+  function bridgeApplyPrefs(prefs) {
+    if (!prefs || typeof prefs !== "object") return;
+    if (prefs.settings && typeof prefs.settings === "object") {
+      state.settings = { ...state.settings, ...prefs.settings };
+      localStorage.setItem(READER_SETTINGS_KEY, JSON.stringify(state.settings));
+      applyReaderSettings();
+    }
+    if (prefs.readingActivity && typeof prefs.readingActivity === "object") {
+      localStorage.setItem(READING_ACTIVITY_KEY, JSON.stringify(prefs.readingActivity));
+    }
+    if (prefs.lastDocumentId && !localStorage.getItem(LAST_DOCUMENT_KEY)) {
+      localStorage.setItem(LAST_DOCUMENT_KEY, prefs.lastDocumentId);
+    }
+  }
+
+  async function bridgeRefresh({ libraryChanged = false, documentIds = [] } = {}) {
+    if (libraryChanged && !elements.libraryView.hidden) {
+      await renderLibrary().catch(() => {});
+    }
+    const currentId = state.document?.id;
+    if (!currentId || !documentIds.includes(currentId)) return;
+    const fresh = await getDocument(currentId).catch(() => null);
+    if (!fresh) {
+      // 云端已删除当前文档
+      state.document = null;
+      elements.documentTitle.textContent = "阅读文档库";
+      await showLibraryView().catch(() => {});
+      return;
+    }
+    if (state.translationRunning || state.qaStreaming || state.summaryRunning) return;
+    await showDocument(fresh).catch(() => {});
+  }
+
+  window.CizheReaderBridge = {
+    stores: {
+      documents: DOCUMENT_STORE,
+      documentFiles: DOCUMENT_FILES_STORE,
+      translations: TRANSLATION_STORE,
+      qaMessages: QA_MESSAGES_STORE,
+      annotations: ANNOTATION_STORE,
+      summaries: SUMMARY_STORE
+    },
+    storeKeys: SYNC_STORE_KEYS,
+    setApplying: bridgeSetApplying,
+    listDocuments,
+    getDocument,
+    getDocumentFile,
+    getAllRecords,
+    getTranslations,
+    getQaMessages,
+    getAnnotations,
+    getSummaryRecords,
+    putRecord: rawPut,
+    putRecords: rawPutMany,
+    getByKeys: rawGetByKeys,
+    deleteRecord: rawDelete,
+    deleteByDoc: rawDeleteByDoc,
+    deleteDocumentCascade,
+    readPrefs: bridgeReadPrefs,
+    applyPrefs: bridgeApplyPrefs,
+    applySettings: bridgeApplySettings,
+    refresh: bridgeRefresh,
+    currentDocumentId: () => state.document?.id || null,
+    libraryVisible: () => !elements.libraryView.hidden,
+    toast: (message, duration) => showToast(message, duration),
+    countWords,
+    formatLabel,
+    hashText
+  };
 
   function registerServiceWorker() {
     if (!("serviceWorker" in navigator) || location.protocol === "file:") return;

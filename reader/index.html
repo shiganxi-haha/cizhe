@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=58">
+  <link rel="stylesheet" href="./styles.css?v=59">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -75,6 +75,13 @@
           <svg class="moon-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M20 15.2A8.4 8.4 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"></path>
           </svg>
+        </button>
+        <button class="toolbar-button account-button" id="readerAccountButton" title="账号与同步">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="8" r="3.5"></circle>
+            <path d="M4.8 20c0-3.5 3.3-5.9 7.2-5.9s7.2 2.4 7.2 5.9"></path>
+          </svg>
+          <span id="readerAccountLabel">登录</span>
         </button>
         <a class="back-link" href="../">
           <span>生词卡</span>
@@ -494,6 +501,58 @@
     </button>
   </div>
 
+  <dialog class="app-dialog account-dialog" id="readerAccountDialog">
+    <div class="dialog-heading">
+      <div>
+        <p class="eyebrow">ACCOUNT · SYNC</p>
+        <h2>账号与同步</h2>
+      </div>
+      <button class="icon-button" id="closeReaderAccount" type="button" aria-label="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+
+    <div id="readerSignedOutView">
+      <p class="dialog-intro">
+        登录后，文档、原文、译文、批注、问答和阅读设置都会跟着账号走。换一台设备登录同一账号，进度还在原处。
+      </p>
+      <p class="account-unavailable" id="readerAccountUnavailable" hidden></p>
+
+      <label class="field-label" for="readerAccountPhone">手机号</label>
+      <input class="text-field" id="readerAccountPhone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="11 位手机号">
+
+      <label class="field-label" for="readerAccountCode">验证码</label>
+      <div class="account-code-row">
+        <input class="text-field" id="readerAccountCode" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="短信验证码">
+        <button class="secondary-button" id="readerAccountSendCode" type="button">获取验证码</button>
+      </div>
+
+      <p class="account-error" id="readerAccountError" role="status"></p>
+      <button class="primary-button account-submit" id="readerAccountVerify" type="button">登录并同步</button>
+
+      <div class="account-divider"><span>或</span></div>
+      <button class="secondary-button account-wechat" id="readerAccountWechat" type="button">微信扫码登录</button>
+
+      <p class="account-note" id="readerAccountNote">
+        不登录也能完整使用，数据只留在本机。登录后才会把词库、文档和阅读记录同步到账号。
+      </p>
+    </div>
+
+    <div id="readerSignedInView" hidden>
+      <p class="account-identity" id="readerAccountIdentity"></p>
+      <p class="account-sync-meta" id="readerAccountMeta"></p>
+      <p class="dialog-intro">
+        文档、原文、译文、批注、问答、概览和阅读设置都会自动同步；PDF 原件也会上传，换设备可直接打开同一份文件。
+      </p>
+      <div class="dialog-actions">
+        <button class="secondary-button" id="readerAccountSignOut" type="button">退出登录</button>
+        <button class="primary-button" id="readerAccountSyncNow" type="button">立即同步</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog class="app-dialog" id="apiDialog">
     <form id="apiForm">
       <div class="dialog-heading">
@@ -721,6 +780,8 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=58"></script>
+  <script src="../vendor/workbuddy-cloud.js?v=1"></script>
+  <script src="./app.js?v=59"></script>
+  <script src="./sync.js?v=59"></script>
 </body>
 </html>

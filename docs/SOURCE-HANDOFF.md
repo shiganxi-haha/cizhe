@@ -3,7 +3,7 @@
 ## 项目概况
 
 - 项目名称：遮词
-- 当前源码版本：v58（阅读器）· 首页资源 v13
+- 当前源码版本：v59（阅读器）· 首页资源 v15
 - 公开仓库：https://github.com/shiganxi-haha/cizhe
 - 部署地址：https://shiganxi-haha.github.io/cizhe/
 - 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
@@ -88,8 +88,8 @@ http://127.0.0.1:8080/reader/
 - 生词、阅读设置、API 配置主要保存在 `localStorage`
 - 文档、原始 PDF、译文、批注、问答记录保存在 IndexedDB
 - IndexedDB 名称：`cizhe-reader`
-- 登录账号后，**只有生词和阅读设置**会同步到云端（WorkBuddy 云服务，表 `cizhe_snapshots`，一行一用户，RLS 只允许本人读写）；文档、PDF、译文、批注、问答都不上传
-- 不登录时仍然是纯本地应用；云同步只在发布域名上可用，其它来源会显示"未开通"提示并禁用登录表单
+- 登录账号后，**词库、文档、原文、译文、批注、问答、概览、阅读设置和原始文件**都会同步到云端（WorkBuddy 云服务）：首页词库走 `cizhe_snapshots`，阅读器数据走 `cizhe_reader_docs` / `cizhe_reader_records` 加对象存储；两处都开了行级权限，只允许本人读写
+- 不登录时仍然是纯本地应用；云同步只在发布域名上可用，其它来源会显示"未开通"提示
 - DeepSeek API Key 由用户在本机配置，源码和发布包中不包含密钥
 - **例外：内置词表 `BUILT_IN_MEANINGS` 没覆盖、且当前还没有释义的单词，会回落到公共翻译接口 `api.mymemory.translated.net`（`app.js` 的 `translateWord()`，由 `hydrateMissingMeanings()` 调用），词条原文会被发送给第三方。** 只有词条本身外发，不含上下文和文档内容；阅读器（`reader/`）不走这条回落
 - 不要把用户的 IndexedDB 数据、浏览器 profile 或 API Key 附给第三方
@@ -107,6 +107,8 @@ http://127.0.0.1:8080/reader/
 - `syncPdfScroll()`：左右 PDF/译文按 Block 锚点同步滚动
 - `translateBlockBatch()`：调用模型生成原句/译句对
 - `reparsePdfDocument()`：重新解析 PDF
+- `notifySync(kind, payload)`：每次写库事务完成后通知 `reader/sync.js`
+- `window.CizheReaderBridge`：给同步层用的受控读写接口（文件末尾）
 
 ## PDF 解析流程
 
@@ -135,7 +137,7 @@ http://127.0.0.1:8080/reader/
 | --- | --- | --- |
 | 首页 | `index.html` 里 `styles.css?v=`、`app.js?v=`、`vendor/workbuddy-cloud.js?v=` 三处 | 3 |
 | 首页 | `sw.js` 的 `V`（同时把 `CACHE_NAME` 的 `cizhe-shell-vN` 递增） | 2 |
-| 阅读器 | `reader/index.html` 里 `styles.css?v=` 和 `app.js?v=` 两处 | 2 |
+| 阅读器 | `reader/index.html` 里 `styles.css?v=`、`app.js?v=`、`sync.js?v=` 三处 | 3 |
 | 阅读器 | `reader/sw.js` 的 `READER_VERSION` | 1 |
 
 `reader/sw.js` 的 `CACHE_NAME` 和 `APP_SHELL` 里的预缓存 URL 都由 `READER_VERSION` 推出，不要再手写 `?v=`；首页 `sw.js` 同理由 `V` 推出。
@@ -308,18 +310,46 @@ ability<TAB>n. 能力，能耐；才能<TAB>əˈbiliti
 
 ## 账号与跨设备同步
 
-登录后把生词和设置整包同步到云端，换设备登录同一账号即可恢复。
+首页与阅读器共用同一个云环境、同一份登录态（同源 `localStorage` 里的 session），各有一套同步代码：
+
+- 首页 `app.js`：生词与遮词设置，整包快照（表 `cizhe_snapshots`）
+- 阅读器 `reader/sync.js`：文档、原文、译文、批注、问答、概览、阅读设置与阅读活动（表 `cizhe_reader_docs` / `cizhe_reader_records` + 对象存储）
+
+公共部分：
 
 - SDK：`vendor/workbuddy-cloud.js`（`@tencent-ai/workbuddy-cloud-sdk` 的 IIFE 构建，随仓库分发，不走 CDN——CDN 挂掉会阻塞整页脚本）
-- 配置：`app.js` 顶部 `CLOUD_CONFIG`（`endpoint` / `oauthRelayBaseUrl` / `publishableKey`），来自云服务 `publicConfig`，可公开
-- 登录方式：手机号验证码（首选）、微信网页授权（`signInWithOAuth` + 回调分发）
-- 数据表：`cizhe_snapshots`，`owner_id TEXT DEFAULT auth.uid()`，唯一索引保证一人一行，四个策略都按 `owner_id = auth.uid()`
-- 同步模型：**整包快照 + 版本号乐观锁**。`payload` 含 `{v, savedAt, words, settings}`；写回时 `update ... eq(id).eq(rev)`，命中 0 行即视为冲突，拉云端合并后重推一次
+- 配置：`app.js` / `reader/sync.js` 顶部 `CLOUD_CONFIG`（`endpoint` / `oauthRelayBaseUrl` / `publishableKey`），来自云服务 `publicConfig`，可公开
+- 登录方式：手机号验证码（Otp，必须缓存 `verificationId` 与 `isExistingUser`）、微信网页授权（`signInWithOAuth` + 回调分发）
+- 未登录一律不发请求；打开弹窗时先做一次**只读探测**。注意：未登录被行级权限拒绝（401/403）是正常现象，不能据此判定"这个网址不能用"，只把其它错误当成环境不可用
+- 不在前端保存任何长期密钥；API 密钥始终只留本机
+
+### 首页：整包快照
+
+- 表 `cizhe_snapshots`，`owner_id TEXT DEFAULT auth.uid()`，唯一索引保证一人一行，四个策略都按 `owner_id = auth.uid()`
+- 模型：**整包快照 + 版本号乐观锁**。`payload` 含 `{v, savedAt, words, settings}`；写回时 `update ... eq(id).eq(rev)`，命中 0 行即视为冲突，拉云端合并后重推一次
 - 合并规则：词按 `term` 小写去重，同词取 `statusChangedAt || createdAt` 更新的一条；设置取云端
 - 触发时机：`saveWords()` / `saveSettings()` 后 1.4s 防抖推送；页面重新可见、`online` 事件时静默拉取
 - 本地元数据：`cizhe.sync.v1` 存 `{rev, userId, lastSyncedAt, localSavedAt}`，`localSavedAt > lastSyncedAt` 才认为本机有未推送改动
-- 未登录一律不发请求；当前域名不可用时会先做一次探测，失败则在弹窗里提示并禁用表单，避免白发一条短信
-- 不做的事情：阅读器文档、PDF、批注、问答不同步；没有服务端渲染；不在前端保存任何长期密钥
+
+### 阅读器：元数据 + 对象存储
+
+正文动辄上兆，塞进 `jsonb` 会让列表查询背着整篇文章，所以**元数据进数据库、正文与原始文件进对象存储**。
+
+| 存什么 | 放在哪 | 键 |
+| --- | --- | --- |
+| 文档元数据（标题/格式/进度/版本号/文件信息） | 表 `cizhe_reader_docs` | `(owner_id, doc_id)` 唯一 |
+| 译文、批注、问答、概览、阅读设置 | 表 `cizhe_reader_records` | `(owner_id, kind, record_id)` 唯一，`kind ∈ {translation, qa, annotation, summary, prefs}` |
+| 原文 + `sourceHtml` + `pdfLayout` | 对象存储 `users/<uid>/cizhe-reader/docs/<docId>.json` | 按需下载 |
+| 原始 PDF/DOCX | 对象存储 `users/<uid>/cizhe-reader/files/<docId>.bin` | 按需下载 |
+
+- 增量拉取：记录表按 `updated_at_ms` 水位线（`cizhe.reader.sync.v1.pulledRecordsAt`）分批 500 条拉取，首次全量
+- 正文只在内容签名变化时上传（`text + sourceHtml + JSON(pdfLayout)` 的哈希），并递增 `content_version`；另一端只有版本不同才重新下载正文，滚动进度不会触发正文重传
+- 冲突：一律取 `updated_at_ms` 较新的一方；**阅读进度单独取较大值**，避免先读的书被后读的覆盖回去
+- 删除：走墓碑 `deleted = true`。删文档会同时清对象存储、并把该文档下所有记录写墓碑，否则另一台设备下次同步又会把它推回来
+- 触发：`reader/app.js` 的每个写入函数在事务完成后 `notifySync(kind, payload)`；`reader/sync.js` 收集脏集合，1.2s 防抖推送。同步写库时 `bridge.setApplying(true)`，`notifySync` 会静默跳过，避免回环
+- `reader/app.js` 通过 `window.CizheReaderBridge` 暴露受控读写（`putRecord` / `putRecords` / `getByKeys` / `deleteRecord` / `deleteByDoc` / `readPrefs` / `applyPrefs` / `refresh`），同步层不直接碰 IndexedDB 细节
+- 注意：**不要用 `getAll(keys)` 做批量取**。Chrome 对"键数组"形式的查询会返回空，改用事务内逐条 `get()`（见 `rawGetByKeys`）
+- 阅读器首次加载延迟 900ms 再初始化同步，避开 `restoreLastDocument()` 的恢复流程
 
 ## 已知限制
 
@@ -329,8 +359,10 @@ ability<TAB>n. 能力，能耐；才能<TAB>əˈbiliti
 - 原文/译文只能做到段落级同步，无法保证每一行像素级对齐
 - 重新解析后会按原文哈希迁移已有译文，但原文本身变化时可能无法复用
 - 扫描版 PDF 仍不支持
-- 云同步只能同步生词和设置；阅读器里的文档、批注不同步
-- 云同步只在发布域名可用；同一份代码在其它域名下会禁用登录表单
+- 云同步会同步文档、原文、译文、批注、问答、概览、阅读设置与原始文件；API 密钥不参与同步
+- 云同步只在发布域名可用；同一份代码在其它域名下会提示"未开通"。注意未登录时的 401 属于正常状态，不要拿它当作域名不可用的判据
+- 新设备首次打开文档需要先下载原文；几十 MB 的 PDF 会有可见等待
+- 冲突统一取较新的一方，没有"以云端覆盖本机"的手动回滚入口；要回滚目前只能靠导出的完整备份
 - 中文 OCR 只输出文本，不参与生词提取（提取规则只匹配英文字母）
 - 拍照识别按整张或矩形区域处理，没有透视矫正，倾斜拍摄会降低准确率
 - 词书词表来自公开词库整理，释义只保留 1–2 个常见义项，个别词会缺义项
