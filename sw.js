@@ -1,6 +1,6 @@
 // 改动 index.html 的 ?v= 时，同步修改下面的 V 和 CACHE_NAME。
-const V = "9";
-const CACHE_NAME = "cizhe-shell-v10";
+const V = "10";
+const CACHE_NAME = "cizhe-shell-v11";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -40,8 +40,11 @@ self.addEventListener("fetch", (event) => {
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
       return fetch(event.request).then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        // 只缓存成功响应，避免把 404 或临时故障写进缓存
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
         return response;
       });
     })

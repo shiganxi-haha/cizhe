@@ -3,7 +3,7 @@
 ## 项目概况
 
 - 项目名称：遮词
-- 当前源码版本：v58（阅读器）· 首页资源 v9
+- 当前源码版本：v58（阅读器）· 首页资源 v10
 - 公开仓库：https://github.com/shiganxi-haha/cizhe
 - 部署地址：https://shiganxi-haha.github.io/cizhe/
 - 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
@@ -18,8 +18,8 @@
 ```text
 /
 ├─ index.html          生词卡首页、DeepSeek 配置入口
-├─ app.js              生词卡、OCR、API 配置等逻辑
-├─ styles.css          生词卡样式
+├─ app.js              生词卡、词书、OCR、API 配置等逻辑
+├─ styles.css          生词卡与词书样式
 ├─ manifest.webmanifest
 ├─ sw.js               首页 PWA 缓存
 ├─ serve.ps1           本机预览用的静态服务器（PowerShell）
@@ -27,6 +27,13 @@
 ├─ icon.svg / icon-180.png / icon-512.png
 ├─ .nojekyll           GitHub Pages 关闭 Jekyll，子路径部署用
 ├─ README.md
+├─ data/
+│  └─ wordbooks/      内置词书词表（高考 / 四级 / 六级 / 考研）
+│     ├─ gaokao.txt
+│     ├─ cet4.txt
+│     ├─ cet6.txt
+│     ├─ kaoyan.txt
+│     └─ README.md    词表来源与格式说明
 ├─ docs/
 │  └─ SOURCE-HANDOFF.md  本文件
 └─ reader/
@@ -194,6 +201,39 @@ http://127.0.0.1:8080/reader/
 
 只选中文时不会调用 `extractCandidates()`——那里只认 `[A-Za-z]`，中文页面提取不出生词，文本会留在文本框里供复制。
 
+## 词书（内置词汇表）
+
+首页「词书」页提供四本内置词书：高考词汇、四级词汇、六级词汇、考研词汇。选词后，词条以 `source` = 词书标题（如「高考词汇」）写进同一个 `cizhe.words.v1`，进入正常的生词卡复习流程。
+
+数据格式（`data/wordbooks/*.txt`，UTF-8、LF、无 BOM）：
+
+```text
+abandon<TAB>v. 遗弃；放弃
+ability<TAB>n. 能力，能耐；才能
+```
+
+一行一个词，`\t` 前是词条，`\t` 后是中文释义。文件按字母序排列。
+
+加载方式：
+
+- 词书是**按需拉取**的，没有打进 `app.js`，首屏不受影响；
+- 第一次打开某本词书时 `fetch()` 该 txt，解析后存在内存 `state.books.cache`；
+- `sw.js` 的 fetch 分支对同源 GET 是 cache-first，所以第二次打开（包括离线）直接命中缓存；
+- 换了词表内容后，只改 txt 不会让老用户更新——必须按「版本号与缓存版本」递增首页 `V` 和 `CACHE_NAME`，让旧缓存整体作废。
+
+关键函数（都在根目录 `app.js`）：
+
+- `WORD_BOOKS`：书名、`badge`、字数、简介、文件路径。新增词书在这里加一项即可
+- `parseBookText()`：按 `\t` 切词条与释义
+- `openBook()` / `loadBook()`：打开词书并拉取数据，失败时显示重试面板
+- `computeBookView()`：按「搜索词 + 全部/未加入/已在词库」过滤，并切出当前页（`BOOK_PAGE_SIZE` = 60）
+- `renderBookShelf()` / `renderBookList()` / `renderBookRow()`：书架与列表渲染
+- `addBookSelection()`：把勾选的词写进词库，单次最多 200 个
+
+进度按 `source` 统计（`countBookWordsInLibrary()`），所以不需要预先加载全部词书；一本书加了词，书架上的进度条会立刻变化。
+
+词条是否「已在词库」用 `term` 小写比对（`libraryTermSet()`），跨词书、跨导入方式都算重复，勾选框会禁用。
+
 ## API 配置
 
 配置页：
@@ -221,6 +261,8 @@ http://127.0.0.1:8080/reader/
 - 没有账号系统、服务端数据库或跨设备同步
 - 中文 OCR 只输出文本，不参与生词提取（提取规则只匹配英文字母）
 - 拍照识别按整张或矩形区域处理，没有透视矫正，倾斜拍摄会降低准确率
+- 词书词表来自公开词库整理，释义只保留 1–2 个常见义项，个别词会缺义项
+- 词书首次打开要联网拉取对应 txt（约 130–280 KB），之后走 Service Worker 缓存
 
 ## 建议其他 AI 修改时优先检查
 

@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=9">
+  <link rel="stylesheet" href="./styles.css?v=10">
   <title>遮词 · 阅读生词卡</title>
 </head>
 <body>
@@ -36,6 +36,7 @@
           <span class="nav-count" id="activeNavCount">0</span>
         </button>
         <a class="nav-button reader-nav-link" href="./reader/">阅读</a>
+        <button class="nav-button" data-view-target="books">词书</button>
         <button class="nav-button" data-view-target="import">导入单词</button>
         <button class="nav-button" data-view-target="archive">已掌握</button>
       </nav>
@@ -117,6 +118,7 @@
           <p>粘贴一段英文文章，或直接拍下书页，挑选你想记的词。</p>
           <div class="empty-actions">
             <button class="primary-button" data-view-target="import">导入我的单词</button>
+            <button class="text-button" data-view-target="books">从词书挑词</button>
             <button class="text-button" id="loadDemoButton">先放几张示例卡</button>
           </div>
         </div>
@@ -126,6 +128,77 @@
           <p>换一个关键词试试。</p>
           <button class="text-button" id="clearSearchButton">清除搜索</button>
         </div>
+      </section>
+
+      <section class="view" id="booksView" data-view="books" hidden>
+        <div class="page-heading books-heading" id="booksHeading">
+          <div>
+            <p class="eyebrow">WORD BOOKS</p>
+            <h1>从一本词书开始。</h1>
+            <p>按考试范围整理好的四本词书。挑一本，选中想背的词，一键放进生词卡；释义可以随时改，也可以让 AI 补充例句。</p>
+          </div>
+          <div class="archive-count-card">
+            <strong id="bookTotalCount">0</strong>
+            <span>个词书单词已入库</span>
+          </div>
+        </div>
+
+        <div class="book-shelf" id="bookShelf" aria-live="polite"></div>
+
+        <section class="book-panel" id="bookPanel" hidden>
+          <div class="book-panel-head">
+            <button class="icon-button book-back" id="bookBackButton" type="button" aria-label="返回词书列表">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M19 12H5M11 6l-6 6 6 6"></path>
+              </svg>
+            </button>
+            <div class="book-panel-copy">
+              <p class="eyebrow" id="bookPanelEyebrow">WORD BOOK</p>
+              <h2 id="bookPanelTitle">高考词汇</h2>
+              <p id="bookPanelSummary">共 0 词</p>
+            </div>
+            <label class="search-box book-search">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="11" cy="11" r="6.5"></circle>
+                <path d="m16 16 4 4"></path>
+              </svg>
+              <input id="bookSearchInput" type="search" placeholder="在词书中搜索" autocomplete="off">
+            </label>
+          </div>
+
+          <div class="book-toolbar">
+            <div class="segmented book-filter" id="bookFilterControl">
+              <button class="is-selected" data-book-filter="all" type="button">全部</button>
+              <button data-book-filter="new" type="button">未加入</button>
+              <button data-book-filter="added" type="button">已在词库</button>
+            </div>
+            <div class="book-bulk">
+              <button class="small-text-button" id="bookSelectPageButton" type="button">选中本页</button>
+              <button class="primary-button" id="bookAddButton" type="button" disabled>加入生词卡</button>
+            </div>
+          </div>
+
+          <div class="book-word-list" id="bookWordList"></div>
+
+          <div class="book-loading" id="bookLoading" hidden>
+            <span class="book-spinner" aria-hidden="true"></span>
+            <p>正在加载词书…</p>
+          </div>
+
+          <div class="book-error" id="bookError" hidden>
+            <p id="bookErrorText">词书暂时没能加载。</p>
+            <button class="secondary-button" id="bookRetryButton" type="button">重试</button>
+          </div>
+
+          <div class="book-list-foot" id="bookListFoot" hidden>
+            <button class="secondary-button" id="bookMoreButton" type="button">加载更多</button>
+            <p id="bookListInfo"></p>
+          </div>
+        </section>
+
+        <p class="book-source-note">
+          词书词表整理自公开词库，仅供学习使用。释义以考试常见义项为主，遇到不合适的释义可以直接在卡片上修改。
+        </p>
       </section>
 
       <section class="view" id="importView" data-view="import" hidden>
@@ -325,6 +398,13 @@
         </svg>
         生词卡
       </button>
+      <button data-view-target="books">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v17H6.5A2.5 2.5 0 0 0 4 22v-16.5Z"></path>
+          <path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v17h5.5A2.5 2.5 0 0 1 20 22v-16.5Z"></path>
+        </svg>
+        词书
+      </button>
       <button data-view-target="import">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 5v14M5 12h14"></path>
@@ -507,6 +587,6 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./app.js?v=9"></script>
+  <script src="./app.js?v=10"></script>
 </body>
 </html>

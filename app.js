@@ -194,6 +194,47 @@
 
   const SAMPLE_TEXT = `The best reading habit is rarely dramatic. A resilient reader chooses a few difficult passages, returns to them deliberately, and does not confuse familiarity with real understanding. When a word feels subtle or uncertain, write it down with the sentence that made it memorable. A small, curated list is easier to retain than a large collection of words you have never had to use.`;
 
+  const WORD_BOOKS = [
+    {
+      id: "gaokao",
+      title: "高考词汇",
+      badge: "高考",
+      tone: "green",
+      count: 3737,
+      desc: "高中三年核心词，覆盖高考阅读、完形与写作。",
+      file: "./data/wordbooks/gaokao.txt"
+    },
+    {
+      id: "cet4",
+      title: "四级词汇",
+      badge: "CET-4",
+      tone: "coral",
+      count: 4188,
+      desc: "四级常考词，阅读和听力里反复出现的那一批。",
+      file: "./data/wordbooks/cet4.txt"
+    },
+    {
+      id: "cet6",
+      title: "六级词汇",
+      badge: "CET-6",
+      tone: "ink",
+      count: 3991,
+      desc: "六级进阶词，长难句和学术文章里的高频面孔。",
+      file: "./data/wordbooks/cet6.txt"
+    },
+    {
+      id: "kaoyan",
+      title: "考研词汇",
+      badge: "考研",
+      tone: "sand",
+      count: 5044,
+      desc: "考研英语一、二的常见词，含学术语境常用表达。",
+      file: "./data/wordbooks/kaoyan.txt"
+    }
+  ];
+
+  const BOOK_PAGE_SIZE = 60;
+
   const state = {
     words: loadWords(),
     settings: loadSettings(),
@@ -203,6 +244,16 @@
     candidates: [],
     candidateSource: "粘贴文本",
     archiveFilter: "known",
+    books: {
+      activeId: "",
+      cache: new Map(),
+      loadingIds: new Set(),
+      errors: new Map(),
+      query: "",
+      filter: "all",
+      pageSize: BOOK_PAGE_SIZE,
+      selected: new Set()
+    },
     photoUrl: "",
     crop: null,
     ocrWorker: null,
@@ -263,6 +314,26 @@
     archiveFilterControl: document.querySelector("#archiveFilterControl"),
     archiveList: document.querySelector("#archiveList"),
     archiveEmpty: document.querySelector("#archiveEmpty"),
+    booksHeading: document.querySelector("#booksHeading"),
+    bookShelf: document.querySelector("#bookShelf"),
+    bookTotalCount: document.querySelector("#bookTotalCount"),
+    bookPanel: document.querySelector("#bookPanel"),
+    bookBackButton: document.querySelector("#bookBackButton"),
+    bookPanelEyebrow: document.querySelector("#bookPanelEyebrow"),
+    bookPanelTitle: document.querySelector("#bookPanelTitle"),
+    bookPanelSummary: document.querySelector("#bookPanelSummary"),
+    bookSearchInput: document.querySelector("#bookSearchInput"),
+    bookFilterControl: document.querySelector("#bookFilterControl"),
+    bookSelectPageButton: document.querySelector("#bookSelectPageButton"),
+    bookAddButton: document.querySelector("#bookAddButton"),
+    bookWordList: document.querySelector("#bookWordList"),
+    bookLoading: document.querySelector("#bookLoading"),
+    bookError: document.querySelector("#bookError"),
+    bookErrorText: document.querySelector("#bookErrorText"),
+    bookRetryButton: document.querySelector("#bookRetryButton"),
+    bookListFoot: document.querySelector("#bookListFoot"),
+    bookMoreButton: document.querySelector("#bookMoreButton"),
+    bookListInfo: document.querySelector("#bookListInfo"),
     exportButton: document.querySelector("#exportButton"),
     importBackupButton: document.querySelector("#importBackupButton"),
     backupInput: document.querySelector("#backupInput"),
@@ -424,6 +495,7 @@
     updateCounts();
     renderStudy();
     renderArchive();
+    renderBookShelf();
     applyMaskModeToButtons();
     syncOcrLang();
     updateApiUi();
@@ -624,6 +696,10 @@
 
     if (viewName === "study") renderStudy();
     if (viewName === "archive") renderArchive();
+    if (viewName === "books") {
+      renderBookShelf();
+      if (getActiveBook() && !elements.bookPanel.hidden) renderBookList();
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -735,8 +811,274 @@
     showToast("已放入 4 张示例卡，可以直接点按测试");
   }
 
-  function setImportTab(tabName) {
-    document.querySelectorAll("[data-import-tab]").forEach((button) => {
+  // ---------- 词书 ----------
+
+  function normalizeBookTerm(value) {
+    return String(value || "").trim().toLowerCase();
+  }
+
+  function libraryTermSet() {
+    return new Set(state.words.map((word) => normalizeBookTerm(word.term)));
+  }
+
+  function getActiveBook() {
+    return WORD_BOOKS.find((book) => book.id === state.books.activeId) || null;
+  }
+
+  function getBookRows(book) {
+    return state.books.cache.get(book.id) || [];
+  }
+
+  function countBookWordsInLibrary(book) {
+    return state.words.filter((word) => word.source === book.title).length;
+  }
+
+  function parseBookText(text) {
+    const rows = [];
+    for (const line of String(text || "").split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const tabIndex = trimmed.indexOf("\t");
+      const term = (tabIndex >= 0 ? trimmed.slice(0, tabIndex) : trimmed).trim();
+      const meaning = tabIndex >= 0 ? trimmed.slice(tabIndex + 1).trim() : "";
+      if (!term) continue;
+      rows.push({ term, key: normalizeBookTerm(term), meaning });
+    }
+    return rows;
+  }
+
+  function renderBookShelf() {
+    const total = WORD_BOOKS.reduce((sum, book) => sum + countBookWordsInLibrary(book), 0);
+    elements.bookTotalCount.textContent = total;
+    elements.booksHeading.hidden = Boolean(state.books.activeId);
+    elements.bookShelf.hidden = Boolean(state.books.activeId);
+    elements.bookShelf.innerHTML = WORD_BOOKS.map((book) => {
+      const added = countBookWordsInLibrary(book);
+      const percent = book.count ? Math.min(100, Math.round((added / book.count) * 1000) / 10) : 0;
+      return `
+        <article class="book-card" data-tone="${book.tone}">
+          <div class="book-card-top">
+            <span class="book-badge">${escapeHtml(book.badge)}</span>
+            <span class="book-card-count">${book.count.toLocaleString("zh-CN")} 词</span>
+          </div>
+          <h2>${escapeHtml(book.title)}</h2>
+          <p>${escapeHtml(book.desc)}</p>
+          <div class="book-progress" aria-hidden="true"><span style="width:${percent}%"></span></div>
+          <div class="book-card-foot">
+            <span>${added ? `已加入 ${added} 词 · ${percent}%` : "还没有从这里加词"}</span>
+            <button class="text-button" type="button" data-book-open="${book.id}">打开词书</button>
+          </div>
+        </article>
+      `;
+    }).join("");
+  }
+
+  async function openBook(bookId) {
+    const book = WORD_BOOKS.find((item) => item.id === bookId);
+    if (!book) return;
+    state.books.activeId = book.id;
+    state.books.query = "";
+    state.books.filter = "all";
+    state.books.pageSize = BOOK_PAGE_SIZE;
+    state.books.selected.clear();
+    state.books.errors.delete(book.id);
+    elements.bookSearchInput.value = "";
+    elements.bookPanelEyebrow.textContent = book.badge;
+    elements.bookPanelTitle.textContent = book.title;
+    elements.booksHeading.hidden = true;
+    elements.bookShelf.hidden = true;
+    elements.bookPanel.hidden = false;
+    syncBookFilterButtons();
+    renderBookList();
+    if (!state.books.cache.has(book.id) && !state.books.loadingIds.has(book.id)) {
+      await loadBook(book);
+    }
+  }
+
+  async function loadBook(book) {
+    state.books.loadingIds.add(book.id);
+    state.books.errors.delete(book.id);
+    renderBookList();
+    try {
+      const response = await fetch(book.file);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const rows = parseBookText(await response.text());
+      if (!rows.length) throw new Error("词书内容为空");
+      state.books.cache.set(book.id, rows);
+    } catch (error) {
+      const raw = String(error?.message || "");
+      state.books.errors.set(book.id, /failed to fetch|networkerror|load failed/i.test(raw)
+        ? "网络连接失败"
+        : raw || "未知错误");
+    } finally {
+      state.books.loadingIds.delete(book.id);
+    }
+    if (getActiveBook()?.id === book.id) renderBookList();
+    renderBookShelf();
+  }
+
+  function closeBook() {
+    state.books.activeId = "";
+    state.books.errors.clear();
+    state.books.selected.clear();
+    state.books.query = "";
+    elements.bookSearchInput.value = "";
+    elements.bookPanel.hidden = true;
+    elements.booksHeading.hidden = false;
+    elements.bookShelf.hidden = false;
+    renderBookShelf();
+  }
+
+  function computeBookView() {
+    const book = getActiveBook();
+    if (!book) return null;
+    const rows = getBookRows(book);
+    const library = libraryTermSet();
+    const query = state.books.query.trim().toLowerCase();
+    const filtered = rows.filter((row) => {
+      const added = library.has(row.key);
+      if (state.books.filter === "new" && added) return false;
+      if (state.books.filter === "added" && !added) return false;
+      if (query && !`${row.term} ${row.meaning}`.toLowerCase().includes(query)) return false;
+      return true;
+    });
+    const visible = filtered.slice(0, state.books.pageSize);
+    return { book, rows, library, filtered, visible };
+  }
+
+  function renderBookList() {
+    const book = getActiveBook();
+    if (!book) return;
+    const view = computeBookView();
+    const loading = state.books.loadingIds.has(book.id) && view.rows.length === 0;
+    const error = state.books.errors.get(book.id) || "";
+    const failed = Boolean(error);
+
+    elements.bookLoading.hidden = !loading;
+    elements.bookError.hidden = !failed;
+    if (failed) {
+      elements.bookErrorText.textContent = `词书没能加载（${error}）。首次打开需要联网，加载成功后会缓存在本机，之后离线也能用。`;
+    }
+
+    if (loading || failed) {
+      elements.bookWordList.innerHTML = "";
+      elements.bookWordList.hidden = true;
+      elements.bookListFoot.hidden = true;
+      elements.bookAddButton.disabled = true;
+      elements.bookSelectPageButton.disabled = true;
+      elements.bookPanelSummary.textContent = failed ? "加载失败" : "正在加载…";
+      return;
+    }
+
+    const addedInLibrary = view.rows.filter((row) => view.library.has(row.key)).length;
+    elements.bookPanelSummary.textContent = `共 ${view.rows.length.toLocaleString("zh-CN")} 词 · 已在词库 ${addedInLibrary} 个`;
+
+    elements.bookWordList.hidden = false;
+    if (view.filtered.length) {
+      elements.bookWordList.innerHTML = view.visible.map((row) => renderBookRow(row, view.library.has(row.key))).join("");
+    } else {
+      elements.bookWordList.innerHTML = `<p class="book-empty">${state.books.query ? "没有匹配的词，换个拼写试试。" : "这个筛选下暂时没有单词。"}</p>`;
+    }
+
+    const hasMore = view.filtered.length > view.visible.length;
+    elements.bookListFoot.hidden = !view.filtered.length;
+    elements.bookMoreButton.hidden = !hasMore;
+    elements.bookListInfo.textContent = `显示 ${view.visible.length.toLocaleString("zh-CN")} / ${view.filtered.length.toLocaleString("zh-CN")} 词`;
+    updateBookToolbar();
+  }
+
+  function renderBookRow(row, added) {
+    const selected = state.books.selected.has(row.key);
+    return `
+      <label class="book-word ${added ? "is-added" : ""} ${selected ? "is-selected" : ""}">
+        <input type="checkbox" data-book-word="${escapeHtml(row.key)}" ${selected ? "checked" : ""} ${added ? "disabled" : ""} aria-label="${escapeHtml(row.term)}">
+        <span class="book-word-main">
+          <strong class="book-term">${escapeHtml(row.term)}</strong>
+          <span class="book-meaning">${escapeHtml(row.meaning || "释义待补充")}</span>
+        </span>
+        ${added ? '<span class="book-word-state">已在词库</span>' : ""}
+      </label>
+    `;
+  }
+
+  function updateBookToolbar() {
+    const view = computeBookView();
+    if (!view) return;
+    const selectable = view.visible.filter((row) => !view.library.has(row.key));
+    const selectedCount = view.rows.filter((row) => state.books.selected.has(row.key) && !view.library.has(row.key)).length;
+    const allSelected = selectable.length > 0 && selectable.every((row) => state.books.selected.has(row.key));
+
+    elements.bookAddButton.disabled = selectedCount === 0;
+    elements.bookAddButton.textContent = selectedCount ? `加入生词卡（${selectedCount}）` : "加入生词卡";
+    elements.bookSelectPageButton.disabled = selectable.length === 0;
+    elements.bookSelectPageButton.textContent = allSelected ? "取消本页" : "选中本页";
+  }
+
+  function syncBookFilterButtons() {
+    elements.bookFilterControl.querySelectorAll("[data-book-filter]").forEach((button) => {
+      button.classList.toggle("is-selected", button.dataset.bookFilter === state.books.filter);
+    });
+  }
+
+  function setBookFilter(filter) {
+    if (!["all", "new", "added"].includes(filter)) return;
+    state.books.filter = filter;
+    state.books.pageSize = BOOK_PAGE_SIZE;
+    syncBookFilterButtons();
+    renderBookList();
+  }
+
+  function setBookQuery(value) {
+    state.books.query = String(value || "");
+    state.books.pageSize = BOOK_PAGE_SIZE;
+    renderBookList();
+  }
+
+  function toggleBookPageSelection() {
+    const view = computeBookView();
+    if (!view) return;
+    const selectable = view.visible.filter((row) => !view.library.has(row.key));
+    if (!selectable.length) return;
+    const allSelected = selectable.every((row) => state.books.selected.has(row.key));
+    selectable.forEach((row) => {
+      if (allSelected) state.books.selected.delete(row.key);
+      else state.books.selected.add(row.key);
+    });
+    renderBookList();
+  }
+
+  function addBookSelection() {
+    const view = computeBookView();
+    if (!view) return;
+    const picked = view.rows.filter((row) => state.books.selected.has(row.key) && !view.library.has(row.key));
+    if (!picked.length) {
+      showToast("先勾选要加入的单词");
+      return;
+    }
+    const limited = picked.slice(0, 200);
+    const now = Date.now();
+    const newWords = limited.map((row, index) => normalizeWord({
+      id: makeId(),
+      term: row.term,
+      meaning: row.meaning,
+      context: "",
+      example: "",
+      exampleZh: "",
+      source: view.book.title,
+      status: "active",
+      createdAt: new Date(now + index).toISOString()
+    }));
+
+    state.words.push(...newWords);
+    saveWords();
+    state.books.selected.clear();
+    renderAll();
+    renderBookList();
+    const suffix = picked.length > limited.length ? `（一次最多 200 个，本次先加入 ${limited.length} 个）` : "";
+    showToast(`已从${view.book.title}加入 ${newWords.length} 个单词${suffix}`, "去复习", () => setView("study"));
+  }
+
+  function setImportTab(tabName) {    document.querySelectorAll("[data-import-tab]").forEach((button) => {
       button.classList.toggle("is-active", button.dataset.importTab === tabName);
     });
     document.querySelectorAll("[data-import-panel]").forEach((panel) => {
@@ -1762,6 +2104,35 @@
     });
 
     elements.loadDemoButton.addEventListener("click", loadDemoWords);
+
+    elements.bookShelf.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-book-open]");
+      if (button) openBook(button.dataset.bookOpen);
+    });
+    elements.bookBackButton.addEventListener("click", closeBook);
+    elements.bookSearchInput.addEventListener("input", (event) => setBookQuery(event.target.value));
+    elements.bookFilterControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-book-filter]");
+      if (button) setBookFilter(button.dataset.bookFilter);
+    });
+    elements.bookSelectPageButton.addEventListener("click", toggleBookPageSelection);
+    elements.bookAddButton.addEventListener("click", addBookSelection);
+    elements.bookMoreButton.addEventListener("click", () => {
+      state.books.pageSize += BOOK_PAGE_SIZE;
+      renderBookList();
+    });
+    elements.bookRetryButton.addEventListener("click", () => {
+      const book = getActiveBook();
+      if (book) loadBook(book);
+    });
+    elements.bookWordList.addEventListener("change", (event) => {
+      const input = event.target.closest("[data-book-word]");
+      if (!input) return;
+      if (input.checked) state.books.selected.add(input.dataset.bookWord);
+      else state.books.selected.delete(input.dataset.bookWord);
+      input.closest(".book-word")?.classList.toggle("is-selected", input.checked);
+      updateBookToolbar();
+    });
 
     elements.wordGrid.addEventListener("click", (event) => {
       const speakTarget = event.target.closest("[data-speak]");
