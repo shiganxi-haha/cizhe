@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=11">
+  <link rel="stylesheet" href="./styles.css?v=12">
   <title>遮词 · 阅读生词卡</title>
 </head>
 <body>
@@ -82,13 +82,22 @@
             </div>
           </div>
 
-          <label class="search-box">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="11" cy="11" r="6.5"></circle>
-              <path d="m16 16 4 4"></path>
-            </svg>
-            <input id="searchInput" type="search" placeholder="搜索单词或释义" autocomplete="off">
-          </label>
+          <div class="study-extras">
+            <div class="auto-next-control">
+              <span class="switch-label" id="autoNextLabel">自动下一个</span>
+              <button class="toggle-switch" id="autoNextToggle" role="switch" aria-checked="false" aria-labelledby="autoNextLabel" title="只看一张卡，标记已会后自动换下一张">
+                <span class="toggle-thumb"></span>
+              </button>
+            </div>
+
+            <label class="search-box">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="11" cy="11" r="6.5"></circle>
+                <path d="m16 16 4 4"></path>
+              </svg>
+              <input id="searchInput" type="search" placeholder="搜索单词或释义" autocomplete="off">
+            </label>
+          </div>
         </section>
 
         <div class="summary-row">
@@ -105,6 +114,15 @@
             <span>本周新增</span>
           </div>
           <p class="summary-hint">数据保存在当前浏览器</p>
+        </div>
+
+        <div class="study-pager" id="studyPager" hidden>
+          <div class="pager-controls">
+            <button class="pager-button" id="pagerPrev" aria-label="上一个单词">上一个</button>
+            <span class="pager-count" id="pagerCount">1 / 1</span>
+            <button class="pager-button" id="pagerNext" aria-label="下一个单词">下一个</button>
+          </div>
+          <span class="pager-hint">左右方向键也能切换</span>
         </div>
 
         <div class="word-grid" id="wordGrid" aria-live="polite"></div>
@@ -444,6 +462,8 @@
       <input id="editWordId" type="hidden">
       <label class="field-label" for="editTerm">英文</label>
       <input class="text-field" id="editTerm" type="text" required>
+      <label class="field-label" for="editPhonetic">音标</label>
+      <input class="text-field" id="editPhonetic" type="text" placeholder="例如 /rɪˈzɪliənt/，留空则不显示">
       <label class="field-label" for="editMeaning">中文释义</label>
       <input class="text-field" id="editMeaning" type="text" placeholder="补充或修正释义">
       <label class="field-label" for="editContext">原句</label>
@@ -587,6 +607,6 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./app.js?v=11"></script>
+  <script src="./app.js?v=12"></script>
 </body>
 </html>

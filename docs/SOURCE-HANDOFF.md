@@ -3,7 +3,7 @@
 ## 项目概况
 
 - 项目名称：遮词
-- 当前源码版本：v58（阅读器）· 首页资源 v11
+- 当前源码版本：v58（阅读器）· 首页资源 v12
 - 公开仓库：https://github.com/shiganxi-haha/cizhe
 - 部署地址：https://shiganxi-haha.github.io/cizhe/
 - 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
@@ -209,11 +209,13 @@ http://127.0.0.1:8080/reader/
 数据格式（`data/wordbooks/*.txt`，UTF-8、LF、无 BOM）：
 
 ```text
-abandon<TAB>v. 遗弃；放弃
-ability<TAB>n. 能力，能耐；才能
+abandon<TAB>v. 遗弃；放弃<TAB>əˈbændən
+ability<TAB>n. 能力，能耐；才能<TAB>əˈbiliti
 ```
 
-一行一个词，`\t` 前是词条，`\t` 后是中文释义。文件按字母序排列。
+一行一个词：第一列词条，第二列中文释义，第三列音标（IPA，不带斜杠）。第三列可整行省略，前端 `parseBookText()` 只用 `split("\t")` 取前三段，缺音标不显示。文件按字母序排列。
+
+音标来自 ECDICT stardict 数据，生成方式见 `data/wordbooks/README.md`（含错字映射表：`^`→`ɡ`、`\`→`ɜ`、`є`→`ɛ`、`ә`→`ə`）。
 
 加载方式：
 
@@ -234,6 +236,27 @@ ability<TAB>n. 能力，能耐；才能
 进度按 `source` 统计（`countBookWordsInLibrary()`），所以不需要预先加载全部词书；一本书加了词，书架上的进度条会立刻变化。
 
 词条是否「已在词库」用 `term` 小写比对（`libraryTermSet()`），跨词书、跨导入方式都算重复，勾选框会禁用。
+
+## 遮词与自动下一个
+
+单词卡分两个遮挡组，组内元素一起遮、一起显：
+
+| 组 | 包含元素 | 说明 |
+| --- | --- | --- |
+| `en` | `.english-block`（单词 + 音标 + 朗读按钮） | 音标跟着单词一起遮 |
+| `zh` | `.meaning-block`（中文释义）、`.example-panel`（例句，`data-mask-partner="zh"`） | 例句跟着释义一起遮 |
+
+- `setMaskGroup(group, hidden)` 同时处理 `[data-mask-group]` 与 `[data-mask-partner]`，所以例句不在点击区域内，但会跟着释义一起隐藏。
+- 例句用 `display: none` 隐藏（`.example-panel.is-hidden`），不是模糊——遮住时卡片会变矮，不至于留一大块斜纹空位。
+- 遮英文时给卡片加 `is-en-hidden`，用 CSS 把原句 / 例句里 `<mark>` 包住的这个词涂成色块（`color: transparent`），避免答案从例句里漏出来。开关遮挡要用 `setMaskGroup` 而不是直接改 class，否则这个状态会不同步。
+- 释义块从 `<button>` 改成了 `<div role="button" tabindex="0">`（`button` 不能包含块级元素）；键盘回车/空格的处理在 `wordGrid` 的 keydown 里。
+
+「自动下一个」（`state.settings.autoNext`，存 `cizhe.settings.v1`）：
+
+- 打开后 `renderStudy()` 走单卡分支，只渲染 `visible[state.studyIndex]`，并显示 `#studyPager`（上一个 / n / N / 下一个）。
+- 标记已会或移除后不重置索引，下一张会顶到同一位置，所以看起来就是「自动换到下一个」；列表刷完自动回到空状态。
+- 左右方向键在 `document` 上监听，输入框、`dialog[open]` 内不响应；搜索框输入时 `state.studyIndex` 归零。
+- 关闭开关回到网格列表，`studyIndex` 一并归零。
 
 ## API 配置
 
@@ -263,7 +286,9 @@ ability<TAB>n. 能力，能耐；才能
 - 中文 OCR 只输出文本，不参与生词提取（提取规则只匹配英文字母）
 - 拍照识别按整张或矩形区域处理，没有透视矫正，倾斜拍摄会降低准确率
 - 词书词表来自公开词库整理，释义只保留 1–2 个常见义项，个别词会缺义项
-- 词书首次打开要联网拉取对应 txt（约 23–280 KB），之后走 Service Worker 缓存
+- 词书首次打开要联网拉取对应 txt（约 23–330 KB），之后走 Service Worker 缓存
+- 音标覆盖率不是 100%（医学 93%、考试类 99% 以上），缺音标的词不显示，也不会补占位
+- 音标是 ECDICT 的老式英式标注（如 `ə` 代 `ɜː`、`ɔ` 与 `ɒ` 混用），个别词与现行词典略有出入，可在卡片上手动改
 - 医学词表约 980 词，偏基础与临床通用术语，不含各专科细分病名、药物商品名
 
 ## 建议其他 AI 修改时优先检查

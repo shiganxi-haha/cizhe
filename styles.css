@@ -3056,3 +3056,181 @@ main {
     font-size: 9px;
   }
 }
+
+/* 音标、例句遮挡分组、自动下一个 */
+
+.word-phonetic {
+  display: inline-block;
+  max-width: 100%;
+  margin-left: 10px;
+  color: var(--muted);
+  font-size: 0.33em;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  vertical-align: baseline;
+}
+
+.example-panel.is-hidden {
+  display: none;
+}
+
+.maskable:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.study-extras {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.study-extras .search-box {
+  width: 240px;
+}
+
+.auto-next-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.switch-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.toggle-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 42px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--paper-deep);
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(55, 47, 36, 0.25);
+  transition: transform 160ms ease;
+}
+
+.toggle-switch.is-on {
+  border-color: var(--green);
+  background: var(--green);
+}
+
+.toggle-switch.is-on .toggle-thumb {
+  transform: translateX(18px);
+}
+
+.study-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: min(100%, 760px);
+  margin: 4px auto 16px;
+}
+
+/* 遮英文时，原句与例句里的这个词一并涂掉 */
+.word-card.is-en-hidden .context-text mark,
+.word-card.is-en-hidden .example-text mark {
+  border-radius: 3px;
+  background: rgba(46, 95, 77, 0.22);
+  color: transparent;
+  box-shadow: inset 0 0 0 1px rgba(46, 95, 77, 0.12);
+  user-select: none;
+}
+
+.pager-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pager-button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.pager-button:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface-soft);
+}
+
+.pager-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pager-count {
+  min-width: 76px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.pager-hint {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.word-grid.is-focus {
+  grid-template-columns: minmax(0, 760px);
+  justify-content: center;
+}
+
+@media (max-width: 900px) {
+  .study-extras {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .study-extras .search-box {
+    width: 100%;
+  }
+
+  .auto-next-control {
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 680px) {
+  .study-pager {
+    margin-bottom: 12px;
+  }
+
+  .pager-hint {
+    display: none;
+  }
+
+  .word-phonetic {
+    margin-left: 8px;
+    font-size: 0.3em;
+  }
+}

@@ -1,980 +1,980 @@
-ablation	n. 消融术
-abscess	n. 脓肿
-absorption	n. 吸收
-acetylcholine	n. 乙酰胆碱
-acidosis	n. 酸中毒
-acinus	n. 腺泡
-actin	n. 肌动蛋白
-acute	adj. 急性的
-adaptation	n. 适应
-addiction	n. 成瘾
-adenoma	n. 腺瘤
-adhesion	n. 黏附
-adipocyte	n. 脂肪细胞
+ablation	n. 消融术	æbˈleiʃən
+abscess	n. 脓肿	æbsis
+absorption	n. 吸收	əbˈsɒːpʃən
+acetylcholine	n. 乙酰胆碱	əˌsiːtilˈkəuliːn
+acidosis	n. 酸中毒	æsiˈdəusis
+acinus	n. 腺泡	æsinəs
+actin	n. 肌动蛋白	æktin
+acute	adj. 急性的	əˈkjuːt
+adaptation	n. 适应	ædæpˈteiʃən
+addiction	n. 成瘾	əˈdikʃən
+adenoma	n. 腺瘤	ædiˈnəumə
+adhesion	n. 黏附	ədˈhiːʒən
+adipocyte	n. 脂肪细胞	ædipəuˌsait
 adiponectin	n. 脂联素
-adjuvant	adj. 辅助的
-adrenal	adj. 肾上腺的
-afferent	adj. 传入的
-affinity	n. 亲和力
-agglutination	n. 凝集反应
-agonist	n. 激动剂
-albumin	n. 白蛋白
-aldosterone	n. 醛固酮
-alkalosis	n. 碱中毒
-allantois	n. 尿囊
-allele	n. 等位基因
-allergy	n. 变态反应
-allograft	n. 同种异体移植物
-alveolus	n. 肺泡
-amnion	n. 羊膜
-amylase	n. 淀粉酶
-amyloid	n. 淀粉样蛋白
-anabolism	n. 合成代谢
-anaerobic	adj. 厌氧的
-analgesia	n. 镇痛
-analgesic	n. 镇痛药
-anaphylaxis	n. 过敏反应
-anastomosis	n. 吻合术
-anatomy	n. 解剖学
-anemia	n. 贫血
-anesthesia	n. 麻醉
-aneurysm	n. 动脉瘤
+adjuvant	adj. 辅助的	ædʒuvənt
+adrenal	adj. 肾上腺的	əˈdriːnəl
+afferent	adj. 传入的	æfərənt
+affinity	n. 亲和力	əˈfiniti
+agglutination	n. 凝集反应	əˌgluːtiˈneiʃən
+agonist	n. 激动剂	æɡənist
+albumin	n. 白蛋白	ælbjumin
+aldosterone	n. 醛固酮	ælˈdɔstərəun
+alkalosis	n. 碱中毒	ælkəˈləusis
+allantois	n. 尿囊	əˈlæntəuis
+allele	n. 等位基因	əˈliːl
+allergy	n. 变态反应	ælədʒi
+allograft	n. 同种异体移植物	æləɡrɑːft
+alveolus	n. 肺泡	ælˈviələs
+amnion	n. 羊膜	æmniən
+amylase	n. 淀粉酶	æmileis
+amyloid	n. 淀粉样蛋白	æmilɒid
+anabolism	n. 合成代谢	əˈnæbəulizəm
+anaerobic	adj. 厌氧的	ænɛəˈrəubik
+analgesia	n. 镇痛	ænælˈdʒiːzjə
+analgesic	n. 镇痛药	ænælˈdʒiːzik
+anaphylaxis	n. 过敏反应	ænəfiˈlæksis
+anastomosis	n. 吻合术	ænəstəˈməusis
+anatomy	n. 解剖学	əˈnætəmi
+anemia	n. 贫血	əˈniːmiə
+anesthesia	n. 麻醉	ænisˈθiːziə
+aneurysm	n. 动脉瘤	ænjuərizm
 angiogenesis	n. 血管生成
-angiomyolipoma	n. 血管平滑肌脂肪瘤
+angiomyolipoma	n. 血管平滑肌脂肪瘤	ænɡɪəmaˈɪɒlɪpəmə
 angiotensinogen	n. 血管紧张素原
-anomaly	n. 异常
+anomaly	n. 异常	əˈnɒməli
 anorchia	n. 无睾症
-antagonist	n. 拮抗剂
-anterior	adj. 前面的
-antibiotic	n. 抗生素
-antibody	n. 抗体
-antifungal	adj. 抗真菌的
-antigen	n. 抗原
-antimicrobial	adj. 抗微生物的；抗菌药
-antioxidant	n. 抗氧化剂
-antiviral	adj. 抗病毒的
-anuria	n. 无尿
-aorta	n. 主动脉
-aphasia	n. 失语症
-apoptosis	n. 凋亡
-appendectomy	n. 阑尾切除术
-appendicitis	n. 阑尾炎
-appendicular	adj. 附肢的
-arrhythmia	n. 心律失常
-artery	n. 动脉
-arthroplasty	n. 关节成形术
-ascites	n. 腹水
-assay	n. 测定；试验
-ataxia	n. 共济失调
-atherosclerosis	n. 动脉粥样硬化
-atrioventricular	adj. 房室的
-atrium	n. 心房
-atrophy	n. 萎缩
+antagonist	n. 拮抗剂	ænˈtægənist
+anterior	adj. 前面的	ænˈtiəriə
+antibiotic	n. 抗生素	æntibaiˈɒtik
+antibody	n. 抗体	æntibɒdi
+antifungal	adj. 抗真菌的	æntifʌŋɡəl
+antigen	n. 抗原	æntidʒən
+antimicrobial	adj. 抗微生物的；抗菌药	æntimaiˈkrəubiəl
+antioxidant	n. 抗氧化剂	æntiˈɒksidənt
+antiviral	adj. 抗病毒的	æntiˈvaiərəl
+anuria	n. 无尿	əˈnjuəriə
+aorta	n. 主动脉	eiˈɒːtə
+aphasia	n. 失语症	əˈfeizjə
+apoptosis	n. 凋亡	æpə(p)ˈtəʊsɪs
+appendectomy	n. 阑尾切除术	æpenˈdektəmi
+appendicitis	n. 阑尾炎	əˌpendiˈsaitis
+appendicular	adj. 附肢的	æpənˈdikjulə
+arrhythmia	n. 心律失常	əˈriðmiə
+artery	n. 动脉	ɑːtəri
+arthroplasty	n. 关节成形术	ɑːθrəˌplæsti
+ascites	n. 腹水	əˈsaitiːz
+assay	n. 测定；试验	əˈsei
+ataxia	n. 共济失调	əˈtæksiə
+atherosclerosis	n. 动脉粥样硬化	æθərəuskliəˈrəusis
+atrioventricular	adj. 房室的	eitriəjvenˈtrikjjlə(r)
+atrium	n. 心房	ɑːtriəm
+atrophy	n. 萎缩	ætrəfi
 autoimmune	adj. 自身免疫的
-autoimmunity	n. 自身免疫
-autophagy	n. 自噬
-axial	adj. 轴的
-axon	n. 轴突
-azoospermia	n. 无精子症
-bacteremia	n. 菌血症
-bacteriophage	n. 噬菌体
-bacterium	n. 细菌
+autoimmunity	n. 自身免疫	ɔːtəuiˈmjuːniti
+autophagy	n. 自噬	ɔːˈtɔfədʒi
+axial	adj. 轴的	æksiəl
+axon	n. 轴突	æksɔn
+azoospermia	n. 无精子症	eiˌzəuəˈspəːmiə
+bacteremia	n. 菌血症	bæktəˈriːmiə
+bacteriophage	n. 噬菌体	bækˈtiəriəfeidʒ
+bacterium	n. 细菌	bækˈtiəriəm
 balanitis	n. 龟头炎
-baroreceptor	n. 压力感受器
-basophil	n. 嗜碱性粒细胞
-benign	adj. 良性的
+baroreceptor	n. 压力感受器	bærəuriˈseptə
+basophil	n. 嗜碱性粒细胞	beisəfil
+benign	adj. 良性的	biˈnain
 biallelic	adj. 双等位的
-bicarbonate	n. 碳酸氢盐
-bilirubin	n. 胆红素
-bioavailability	n. 生物利用度
-biochemistry	n. 生物化学
-biofilm	n. 生物被膜
-biomarker	n. 生物标志物
-biopsy	n. 活检
-biosynthesis	n. 生物合成
-bladder	n. 膀胱
-blastocyst	n. 囊胚
-bleeding	n. 出血
-blood	n. 血液
+bicarbonate	n. 碳酸氢盐	baiˈkɑːbənit
+bilirubin	n. 胆红素	biliˈruːbin
+bioavailability	n. 生物利用度	baiəuəˌveiləˈbiliti
+biochemistry	n. 生物化学	baiəuˈkemistri
+biofilm	n. 生物被膜	bɪɒfɪlm
+biomarker	n. 生物标志物	baɪɒmɑːkər
+biopsy	n. 活检	baiˌɒpsi
+biosynthesis	n. 生物合成	baiəuˈsinθisis
+bladder	n. 膀胱	blædə
+blastocyst	n. 囊胚	blæstəusist
+bleeding	n. 出血	bliːdiŋ
+blood	n. 血液	blʌd
 blood pressure	n. 血压
-bolus	n. 团注
-bone	n. 骨
-brachytherapy	n. 近距离放射治疗
-bradycardia	n. 心动过缓
-brain	n. 脑
+bolus	n. 团注	bəuləs
+bone	n. 骨	bəun
+brachytherapy	n. 近距离放射治疗	brækiˈθerəpi
+bradycardia	n. 心动过缓	brædiˈkɑːdiə
+brain	n. 脑	brein
 brainstem	n. 脑干
-bronchiole	n. 细支气管
-bronchospasm	n. 支气管痉挛
-bronchus	n. 支气管
-brucellosis	n. 布鲁氏菌病
-buffer	n. 缓冲液
-burn	n. 烧伤
-cachexia	n. 恶病质
-calcaneus	n. 跟骨
-calcification	n. 钙化
-calcium	n. 钙
+bronchiole	n. 细支气管	brɔŋkiəul
+bronchospasm	n. 支气管痉挛	brɔŋkəˌspæzm
+bronchus	n. 支气管	brɒŋkəs
+brucellosis	n. 布鲁氏菌病	bruːsiˈləusis
+buffer	n. 缓冲液	bʌfə
+burn	n. 烧伤	bəːn
+cachexia	n. 恶病质	kəˈkesiə
+calcaneus	n. 跟骨	kælˈkeiniəs
+calcification	n. 钙化	kælsəfiˈkeiʃən
+calcium	n. 钙	kælsiəm
 calmodulin	n. 钙调蛋白
 calreticulin	n. 钙网蛋白
-capillary	n. 毛细血管
-capsule	n. 荚膜
-carbohydrate	n. 碳水化合物
-carboxyhemoglobin	n. 碳氧血红蛋白
-carcinogen	n. 致癌物
-carcinoma	n. 癌
+capillary	n. 毛细血管	kæˈpiləri
+capsule	n. 荚膜	kæpsjuːl
+carbohydrate	n. 碳水化合物	kɑːbəuˈhaidreit
+carboxyhemoglobin	n. 碳氧血红蛋白	kɑːˈbɔksiˌhiːməˈɡləubin
+carcinogen	n. 致癌物	kɑːˈsinədʒən
+carcinoma	n. 癌	kɑːsiˈnəumə
 cardiac output	n. 心输出量
-cardiomyopathy	n. 心肌病
+cardiomyopathy	n. 心肌病	kɑːdiəjmaiˈɔpəθi
 cardiotocography	n. 胎心宫缩图
-carpal	adj. 腕的
+carpal	adj. 腕的	kɑːpəl
 carpometacarpal	adj. 腕掌的
-cartilage	n. 软骨
-cascade	n. 级联反应
-catabolism	n. 分解代谢
-catalysis	n. 催化
-catheter	n. 导管
-caudal	adj. 尾侧的
-causalgia	n. 灼痛
-cell	n. 细胞
-cellular	adj. 细胞的
-centrifugation	n. 离心
-centrosome	n. 中心体
-cerebellum	n. 小脑
-cerebrum	n. 大脑
-chemokine	n. 趋化因子
-chemoreceptor	n. 化学感受器
-chemotaxis	n. 趋化性
-chloride	n. 氯化物
-cholecystokinin	n. 胆囊收缩素
-cholesterol	n. 胆固醇
-cholinesterase	n. 胆碱酯酶
+cartilage	n. 软骨	kɑːtilidʒ
+cascade	n. 级联反应	kæˈskeid
+catabolism	n. 分解代谢	kəˈtæbəlizm
+catalysis	n. 催化	kəˈtælisis
+catheter	n. 导管	kæθitə
+caudal	adj. 尾侧的	kɒːdəl
+causalgia	n. 灼痛	kɒːˈzældʒiə
+cell	n. 细胞	sel
+cellular	adj. 细胞的	seljulə
+centrifugation	n. 离心	senˌtrifjuˈɡeiʃən
+centrosome	n. 中心体	sentrəsəum
+cerebellum	n. 小脑	seriˈbeləm
+cerebrum	n. 大脑	seribrəm
+chemokine	n. 趋化因子	kiːməʊˌkaɪn
+chemoreceptor	n. 化学感受器	keməuriˈseptə
+chemotaxis	n. 趋化性	keməˈtæksis
+chloride	n. 氯化物	klɒːraid
+cholecystokinin	n. 胆囊收缩素	kɔliˌsistəˈkainin
+cholesterol	n. 胆固醇	kəˈlestərɒl
+cholinesterase	n. 胆碱酯酶	kɔliˈnestəreis
 chondrocyte	n. 软骨细胞
-chorion	n. 绒毛膜
-chromatography	n. 色谱法
-chromosome	n. 染色体
-chronic	adj. 慢性的
-cilium	n. 纤毛
-circadian	adj. 昼夜节律的
-circumcision	n. 包皮环切术
-cirrhosis	n. 肝硬化
-citrate	n. 柠檬酸
-clavicle	n. 锁骨
-clearance	n. 清除率
-clone	n. 克隆；无性系
-cloning	n. 克隆技术
-coagulation	n. 凝血
-cochlea	n. 耳蜗
-codon	n. 密码子
-cognitive	adj. 认知的
-cohort	n. 队列
-collagen	n. 胶原
-colon	n. 结肠
-colony	n. 菌落
-comorbidity	n. 共病
-complement	n. 补体
-compliance	n. 顺应性
-conduction	n. 传导
-congenital	adj. 先天性的
-consolidation	n. 实变
-contraction	n. 收缩
-contraindication	n. 禁忌证
-convalescence	n. 恢复期
-cornea	n. 角膜
-coronal	adj. 冠状面的
-coronary	adj. 冠状动脉的
-cortex	n. 皮质
-corticosteroid	n. 糖皮质激素
-cortisol	n. 皮质醇
-crackles	n. 爆裂音
-cranial	adj. 颅侧的
-creatinine	n. 肌酐
-cryoprecipitate	n. 冷沉淀
-cryosurgery	n. 冷冻手术
-cryotherapy	n. 冷冻疗法
-cryptorchidism	n. 隐睾
-culture	n. 培养
-cyclooxygenase	n. 环氧合酶
-cystitis	n. 膀胱炎
+chorion	n. 绒毛膜	kɒːriɒn
+chromatography	n. 色谱法	krəuməˈtɒgrəfi
+chromosome	n. 染色体	krəuməsəum
+chronic	adj. 慢性的	krɒnik
+cilium	n. 纤毛	siliəm
+circadian	adj. 昼夜节律的	səːˈkeidiən
+circumcision	n. 包皮环切术	səːkəmˈsiʒən
+cirrhosis	n. 肝硬化	siˈrəusis
+citrate	n. 柠檬酸	sitreit
+clavicle	n. 锁骨	klævikl
+clearance	n. 清除率	kliərəns
+clone	n. 克隆；无性系	kləun
+cloning	n. 克隆技术	klɔniŋ
+coagulation	n. 凝血	kəuˌægjuˈleiʃən
+cochlea	n. 耳蜗	kɒkliə
+codon	n. 密码子	kəudən
+cognitive	adj. 认知的	kɒgnitiv
+cohort	n. 队列	kəuhɒːt
+collagen	n. 胶原	kɒlədʒin
+colon	n. 结肠	kəulən
+colony	n. 菌落	kɒləni
+comorbidity	n. 共病	kemɒrˈbɪdətɪ
+complement	n. 补体	kɒmplimənt
+compliance	n. 顺应性	kəmˈplaiəns
+conduction	n. 传导	kənˈdʌkʃən
+congenital	adj. 先天性的	kənˈdʒenitəl
+consolidation	n. 实变	kənˌsɒliˈdeiʃən
+contraction	n. 收缩	kənˈtrækʃən
+contraindication	n. 禁忌证	kɔntrəˌindiˈkeiʃən
+convalescence	n. 恢复期	kɒnvəˈlesns
+cornea	n. 角膜	kɒːniə
+coronal	adj. 冠状面的	kɒrənəl
+coronary	adj. 冠状动脉的	kɒrənəri
+cortex	n. 皮质	kɒːteks
+corticosteroid	n. 糖皮质激素	kɔtikəuˈstiərɔid
+cortisol	n. 皮质醇	kɔːtisɔl
+crackles	n. 爆裂音	krækəlz
+cranial	adj. 颅侧的	kreiniəl
+creatinine	n. 肌酐	kriːˈætiniːn
+cryoprecipitate	n. 冷沉淀	kraiəˌpriˈsipiteit
+cryosurgery	n. 冷冻手术	kraiəuˈsəːdʒəri
+cryotherapy	n. 冷冻疗法	kraiəuθerəpi
+cryptorchidism	n. 隐睾	kripˈtɔːkidizəm
+culture	n. 培养	kʌltʃə
+cyclooxygenase	n. 环氧合酶	saɪkˈluːksɪdʒəneɪs
+cystitis	n. 膀胱炎	sisˈtaitis
 cystolithiasis	n. 膀胱结石
-cystometrogram	n. 膀胱压力容积测定
-cytokine	n. 细胞因子
-cytology	n. 细胞学
-cytomegalovirus	n. 巨细胞病毒
-cytoplasm	n. 细胞质
+cystometrogram	n. 膀胱压力容积测定	sistəˈmetrəɡræm
+cytokine	n. 细胞因子	sɪtəˈkɪn
+cytology	n. 细胞学	saiˈtɒlədʒi
+cytomegalovirus	n. 巨细胞病毒	saitəˌmeɡələuˈvaiərəs
+cytoplasm	n. 细胞质	saitəplæzm
 cytoskeleton	n. 细胞骨架
-cytosol	n. 胞质溶胶
-cytotoxicity	n. 细胞毒性
+cytosol	n. 胞质溶胶	saitəusɔl
+cytotoxicity	n. 细胞毒性	saitəutɔkˈsisiti
 debridement	n. 清创术
-decompensation	n. 失代偿
-degeneration	n. 变性
-dehydration	n. 脱水
-deletion	n. 缺失
-dementia	n. 痴呆
-demyelination	n. 脱髓鞘
-dendrite	n. 树突
-dendritic	adj. 树突状的
+decompensation	n. 失代偿	diːˌkɒmpenˈseiʃən
+degeneration	n. 变性	diˌdʒenəˈreiʃən
+dehydration	n. 脱水	diːhaiˈdreiʃən
+deletion	n. 缺失	diˈliːʃən
+dementia	n. 痴呆	diˈmenʃiə
+demyelination	n. 脱髓鞘	diːˌmaiəliˈneiʃən
+dendrite	n. 树突	dendrait
+dendritic	adj. 树突状的	denˈdritik
 denervation	n. 去神经
-dependence	n. 依赖
-depolarization	n. 去极化
-dermatitis	n. 皮炎
-dermis	n. 真皮
-desmoglein	n. 桥粒芯蛋白
+dependence	n. 依赖	diˈpendəns
+depolarization	n. 去极化	diːˌpəuləraiˈzeiʃən
+dermatitis	n. 皮炎	dəːməˈtaitis
+dermis	n. 真皮	dəːmis
+desmoglein	n. 桥粒芯蛋白	dezməɡlaɪn
 desmopressin	n. 去氨加压素
-desmosome	n. 桥粒
-detoxification	n. 解毒
-diabetes	n. 糖尿病
-diacylglycerol	n. 二酰甘油
-diagnosis	n. 诊断
-dialysis	n. 透析
+desmosome	n. 桥粒	desməsəm
+detoxification	n. 解毒	diːˌtɔksifiˈkeiʃən
+diabetes	n. 糖尿病	daiəˈbiːtiːz
+diacylglycerol	n. 二酰甘油	daiæsilˈɡlisərɔl
+diagnosis	n. 诊断	daiəgˈnəusis
+dialysis	n. 透析	daiˈælisis
 diaminobenzidine	n. 二氨基联苯胺
-diaphoresis	n. 发汗
-diaphragm	n. 膈
-diastole	n. 舒张期
-diastolic	adj. 舒张期的
-differentiation	n. 分化
-diffusion	n. 扩散
-digestion	n. 消化
+diaphoresis	n. 发汗	daiəfəˈriːsis
+diaphragm	n. 膈	daiəfræm
+diastole	n. 舒张期	daiˈæstəli
+diastolic	adj. 舒张期的	daiəˈstɒlik
+differentiation	n. 分化	difərenʃiˈeiʃən
+diffusion	n. 扩散	diˈfjuːʒən
+digestion	n. 消化	diˈdʒestʃən
 dihydropyridine	n. 二氢吡啶类
-dilatation	n. 扩张
-disease	n. 疾病
-disinfection	n. 消毒
-dislocation	n. 脱位
-disorder	n. 障碍
-dissection	n. 解剖；剥离
-disseminated	adj. 播散性的
-distal	adj. 远端的
-diuresis	n. 利尿
-diuretic	n. 利尿药
-diverticulum	n. 憩室
-dizygotic	adj. 双卵的
-dizziness	n. 头晕
-dopamine	n. 多巴胺
-dorsal	adj. 背侧的
-dosage	n. 用量；剂量方案
-dose	n. 剂量
-drug	n. 药物
-duct	n. 导管；管道
-duodenum	n. 十二指肠
-duplication	n. 重复
-dysfunction	n. 功能障碍
-dysplasia	n. 发育不良
-dyspnea	n. 呼吸困难
-dystrophy	n. 营养障碍；萎缩
-dysuria	n. 排尿困难
-echocardiography	n. 超声心动图
-eclampsia	n. 子痫
-ectoderm	n. 外胚层
-edema	n. 水肿
-efferent	adj. 传出的
-efficacy	n. 效能
-effusion	n. 渗出液
-elastin	n. 弹性蛋白
-electrocardiogram	n. 心电图
-electrolyte	n. 电解质
-electromyography	n. 肌电图
-electrophoresis	n. 电泳
-electroretinogram	n. 视网膜电图
-embolism	n. 栓塞
-embryo	n. 胚胎
-embryology	n. 胚胎学
-emission	n. 发射
-endemic	adj. 地方性的
-endocardium	n. 心内膜
-endocytosis	n. 胞吞
-endoderm	n. 内胚层
-endogenous	adj. 内源性的
-endoscopy	n. 内镜检查
-endothelium	n. 内皮
-endotoxin	n. 内毒素
-enhancer	n. 增强子
-enteric	adj. 肠的
+dilatation	n. 扩张	daileiˈteiʃən
+disease	n. 疾病	diˈziːz
+disinfection	n. 消毒	disinˈfekʃən
+dislocation	n. 脱位	dislouˈkeiʃən
+disorder	n. 障碍	disˈɒːdə
+dissection	n. 解剖；剥离	diˈsekʃən
+disseminated	adj. 播散性的	dɪˈsemɪneɪtɪd
+distal	adj. 远端的	distəl
+diuresis	n. 利尿	daijuəˈriːsis
+diuretic	n. 利尿药	daijuəˈretik
+diverticulum	n. 憩室	daivəːˈtikjuləm
+dizygotic	adj. 双卵的	daizaiˈɡɔtik
+dizziness	n. 头晕	dizinis
+dopamine	n. 多巴胺	dəupəˌmiːn
+dorsal	adj. 背侧的	dɒːsəl
+dosage	n. 用量；剂量方案	dəusidʒ
+dose	n. 剂量	dəus
+drug	n. 药物	drʌg
+duct	n. 导管；管道	dʌkt
+duodenum	n. 十二指肠	djuːəˈdiːnəm
+duplication	n. 重复	djuːpliˈkeiʃən
+dysfunction	n. 功能障碍	disˈfʌŋkʃən
+dysplasia	n. 发育不良	disˈpleiziə
+dyspnea	n. 呼吸困难	disˈpniːə
+dystrophy	n. 营养障碍；萎缩	distrəfi
+dysuria	n. 排尿困难	disˈjuəriə
+echocardiography	n. 超声心动图	ekəuˌkɑːdiˈɔɡrəfi
+eclampsia	n. 子痫	ekˈlæmpsiə
+ectoderm	n. 外胚层	ektəudəːm
+edema	n. 水肿	i(ː)ˈdiːmə
+efferent	adj. 传出的	efərənt
+efficacy	n. 效能	efikəsi
+effusion	n. 渗出液	iˈfjuːʒən
+elastin	n. 弹性蛋白	iˈlæstin
+electrocardiogram	n. 心电图	ilektrəjˈkɑːdiəjɡræm
+electrolyte	n. 电解质	iˈlektrəlait
+electromyography	n. 肌电图	iˌlektrəjmaiˈɔɡrəfi
+electrophoresis	n. 电泳	iˌlektrəfəˈriːsis
+electroretinogram	n. 视网膜电图	iˌlektrəjˈretinəɡræm
+embolism	n. 栓塞	embəlizm
+embryo	n. 胚胎	embriəu
+embryology	n. 胚胎学	embriˈɒlədʒi
+emission	n. 发射	iˈmiʃən
+endemic	adj. 地方性的	enˈdemik
+endocardium	n. 心内膜	endəuˈkɑːdiəm
+endocytosis	n. 胞吞	endəusaiˈtəusis
+endoderm	n. 内胚层	endəudəːm
+endogenous	adj. 内源性的	enˈdɔdʒənəs
+endoscopy	n. 内镜检查	enˈdɔskəpi
+endothelium	n. 内皮	endəuˈθiːliəm
+endotoxin	n. 内毒素	endəˈtɒksin
+enhancer	n. 增强子	inˈhɑːnsə
+enteric	adj. 肠的	enˈterik
 enterocystoplasty	n. 肠膀胱成形术
-enuresis	n. 遗尿症
-enzyme	n. 酶
-eosinophil	n. 嗜酸性粒细胞
-epidemiology	n. 流行病学
-epidermis	n. 表皮
-epididymis	n. 附睾
-epididymitis	n. 附睾炎
-epigenetics	n. 表观遗传学
-epinephrine	n. 肾上腺素
-epithelium	n. 上皮
-erosion	n. 糜烂
-erythema	n. 红斑
-erythrocyte	n. 红细胞
-erythropoiesis	n. 红细胞生成
-erythropoietin	n. 促红细胞生成素
-esophagus	n. 食管
-estradiol	n. 雌二醇
-etiology	n. 病因学
-exacerbation	n. 加重
-excision	n. 切除术
-excitotoxicity	n. 兴奋性毒性
-excretion	n. 排泄
-exocytosis	n. 胞吐
-exogenous	adj. 外源性的
+enuresis	n. 遗尿症	enjuˈriːsis
+enzyme	n. 酶	enzaim
+eosinophil	n. 嗜酸性粒细胞	iːəuˈsinəfil
+epidemiology	n. 流行病学	epiˌdiːmiˈɔlədʒi
+epidermis	n. 表皮	epiˈdəːmis
+epididymis	n. 附睾	epiˈdidimis
+epididymitis	n. 附睾炎	epiˌdidiˈmaitis
+epigenetics	n. 表观遗传学	epidʒiˈnetik
+epinephrine	n. 肾上腺素	epiˈnefrin
+epithelium	n. 上皮	epiˈθiːliəm
+erosion	n. 糜烂	iˈrəuʒən
+erythema	n. 红斑	eriˈθiːmə
+erythrocyte	n. 红细胞	iˈriθrəsait
+erythropoiesis	n. 红细胞生成	iˌriθrəupɔiˈiːsis
+erythropoietin	n. 促红细胞生成素	iˌriθrəˈpɔiətin
+esophagus	n. 食管	iːˈsɒfəgəs
+estradiol	n. 雌二醇	estrəˈdaiəul
+etiology	n. 病因学	iːtiˈɔlədʒi
+exacerbation	n. 加重	ekˌsæsəˈbeiʃən
+excision	n. 切除术	ekˈsiʒən
+excitotoxicity	n. 兴奋性毒性	eksaɪtəʊtɒkˈsɪsɪtɪ
+excretion	n. 排泄	ekˈskriːʃən
+exocytosis	n. 胞吐	eksəusaiˈtəusis
+exogenous	adj. 外源性的	ekˈsɒdʒinəs
 exon	n. 外显子
-exotoxin	n. 外毒素
-expiration	n. 呼气
-expression	n. 表达
-extracellular	adj. 细胞外的
-extravasation	n. 外渗
-exudate	n. 渗出物
-fascia	n. 筋膜
-fasting	adj. 禁食的
-fatigue	n. 疲劳
-femur	n. 股骨
-ferritin	n. 铁蛋白
-fetus	n. 胎儿
-fever	n. 发热；发烧
-fibrillation	n. 纤维性颤动
-fibrin	n. 纤维蛋白
-fibrinogen	n. 纤维蛋白原
-fibrinolysis	n. 纤维蛋白溶解
-fibroblast	n. 成纤维细胞
-fibrosis	n. 纤维化
-fibula	n. 腓骨
-fistula	n. 瘘管
-flagellum	n. 鞭毛
-flora	n. 菌群
-fluorescence	n. 荧光
-fluoroquinolone	n. 氟喹诺酮类
-follicle	n. 滤泡；毛囊
-fracture	n. 骨折
-fungus	n. 真菌
-gallbladder	n. 胆囊
-ganglion	n. 神经节
-gangrene	n. 坏疽
-gastrin	n. 胃泌素
-gastritis	n. 胃炎
-gastrointestinal	adj. 胃肠道的
-gastrulation	n. 原肠形成
-gene	n. 基因
-genetics	n. 遗传学
-genome	n. 基因组
-genotype	n. 基因型
-gestation	n. 妊娠期
-gland	n. 腺
-globulin	n. 球蛋白
-glomerulus	n. 肾小球
-glucagon	n. 胰高血糖素
-glucocorticoid	n. 糖皮质激素
-gluconeogenesis	n. 糖异生
+exotoxin	n. 外毒素	eksəuˈtɒksin
+expiration	n. 呼气	ekspiˈreiʃən
+expression	n. 表达	ikˈspreʃən
+extracellular	adj. 细胞外的	ekstrəˈseljulə
+extravasation	n. 外渗	ikˌstrævəˈseiʃən
+exudate	n. 渗出物	eksuːdeit
+fascia	n. 筋膜	feiʃiə
+fasting	adj. 禁食的	fɑːstiŋ
+fatigue	n. 疲劳	fəˈtiːg
+femur	n. 股骨	fiːmə
+ferritin	n. 铁蛋白	feritən
+fetus	n. 胎儿	fiːtəs
+fever	n. 发热；发烧	fiːvə
+fibrillation	n. 纤维性颤动	faibriˈleiʃən
+fibrin	n. 纤维蛋白	faibrin
+fibrinogen	n. 纤维蛋白原	faiˈbrinədʒən
+fibrinolysis	n. 纤维蛋白溶解	faibriˈnɔlisis
+fibroblast	n. 成纤维细胞	faibrəublɑːst
+fibrosis	n. 纤维化	faiˈbrəusis
+fibula	n. 腓骨	fibjulə
+fistula	n. 瘘管	fistjulə
+flagellum	n. 鞭毛	fləˈdʒeləm
+flora	n. 菌群	flɒːrə
+fluorescence	n. 荧光	fluəˈresəns
+fluoroquinolone	n. 氟喹诺酮类	flʊərəʊkwaɪnəˈləʊn
+follicle	n. 滤泡；毛囊	fɒlikl
+fracture	n. 骨折	fræktʃə
+fungus	n. 真菌	fʌŋgəs
+gallbladder	n. 胆囊	gɒːlblædə
+ganglion	n. 神经节	gæŋgliən
+gangrene	n. 坏疽	gæŋgriːn
+gastrin	n. 胃泌素	ɡæstrin
+gastritis	n. 胃炎	gæsˈtritis
+gastrointestinal	adj. 胃肠道的	ɡæstrəuinˈtestənl
+gastrulation	n. 原肠形成	ɡæstruˈleiʃən
+gene	n. 基因	dʒiːn
+genetics	n. 遗传学	dʒiˈnetiks
+genome	n. 基因组	dʒiːnəum
+genotype	n. 基因型	dʒenətaip
+gestation	n. 妊娠期	dʒesˈteiʃən
+gland	n. 腺	glænd
+globulin	n. 球蛋白	glɒbjulin
+glomerulus	n. 肾小球	ɡləuˈmerjuləs
+glucagon	n. 胰高血糖素	ɡluːkəɡɔn
+glucocorticoid	n. 糖皮质激素	ɡluːkəuˈkɔːtiˌkɔid
+gluconeogenesis	n. 糖异生	ɡluːkəˌniːəuˈdʒenisis
 glucosaminoglycan	n. 氨基葡聚糖
-glucose	n. 葡萄糖
-glycogen	n. 糖原
-glycolysis	n. 糖酵解
-glycosylation	n. 糖基化
-gonad	n. 性腺
-gradient	n. 梯度
-graft	n. 移植物
-gravid	adj. 妊娠的
+glucose	n. 葡萄糖	gluːkəus
+glycogen	n. 糖原	glaikəudʒən
+glycolysis	n. 糖酵解	ɡlaiˈkɔlisis
+glycosylation	n. 糖基化	ɡlaikəsiˈleiʃən
+gonad	n. 性腺	gəunæd
+gradient	n. 梯度	greidiənt
+graft	n. 移植物	grɑːft
+gravid	adj. 妊娠的	grævid
 haploidentical	adj. 单倍体相合的
-healing	n. 愈合
-heart	n. 心脏
-helminth	n. 蠕虫
-hematemesis	n. 呕血
-hematocrit	n. 血细胞比容
-hematology	n. 血液学
-hematoma	n. 血肿
-hematopoiesis	n. 造血
-hematuria	n. 血尿
+healing	n. 愈合	hiːliŋ
+heart	n. 心脏	hɑːt
+helminth	n. 蠕虫	helminθ
+hematemesis	n. 呕血	hiːməˈtemisis
+hematocrit	n. 血细胞比容	hemətəkrit
+hematology	n. 血液学	hiːməˈtɒlədʒi
+hematoma	n. 血肿	hiːməˈtəumə
+hematopoiesis	n. 造血	hiːmətəupɔiˈiːsis
+hematuria	n. 血尿	hiːməˈtjuːriə
 hemodiafiltration	n. 血液透析滤过
-hemodialysis	n. 血液透析
-hemodynamics	n. 血流动力学
-hemoglobin	n. 血红蛋白
-hemolysis	n. 溶血
-hemorrhage	n. 出血
-hemostasis	n. 止血
-hepatic	adj. 肝的
-hepatitis	n. 肝炎
-hepatocyte	n. 肝细胞
-hepatomegaly	n. 肝大
-hereditary	adj. 遗传性的
-hernia	n. 疝
-heterogeneity	n. 异质性
-heterozygote	n. 杂合子
-heterozygous	adj. 杂合的
-hexokinase	n. 己糖激酶
-hippocampus	n. 海马
-histamine	n. 组胺
-histogenesis	n. 组织发生
-histology	n. 组织学
-histopathology	n. 组织病理学
-history	n. 病史
-homeostasis	n. 稳态
-homozygote	n. 纯合子
-homozygous	adj. 纯合的
-hormone	n. 激素
-humerus	n. 肱骨
-hydrocele	n. 鞘膜积液
-hydrolysis	n. 水解
-hydronephrosis	n. 肾积水
-hypercapnia	n. 高碳酸血症
-hyperglycemia	n. 高血糖
-hyperlipidemia	n. 高脂血症
-hyperplasia	n. 增生
-hyperpolarization	n. 超极化
-hypersensitivity	n. 超敏反应
-hypertension	n. 高血压
-hyperthyroidism	n. 甲状腺功能亢进症
-hypertrophy	n. 肥大
-hypoglycemia	n. 低血糖
-hypoplasia	n. 发育不全
-hypotension	n. 低血压
-hypothalamus	n. 下丘脑
-hypothyroidism	n. 甲状腺功能减退症
-hypotonia	n. 肌张力减低
-hypoxia	n. 缺氧
-iatrogenic	adj. 医源性的
-idiopathic	adj. 特发性的
-ileum	n. 回肠
-immunity	n. 免疫
-immunocompromised	adj. 免疫功能受损的
-immunodeficiency	n. 免疫缺陷
-immunoglobulin	n. 免疫球蛋白
-immunology	n. 免疫学
-immunosuppression	n. 免疫抑制
-implant	n. 植入物
-incidence	n. 发病率
-incision	n. 切口
-incontinence	n. 失禁
-incubation	n. 孵育；潜伏
-indication	n. 适应证
-infarction	n. 梗死
-infection	n. 感染
-inferior	adj. 下方的
-infestation	n. 侵染
-inflammation	n. 炎症
-ingestion	n. 摄入
-inhalation	n. 吸入
-inheritance	n. 遗传
-inhibitor	n. 抑制剂
-innate	adj. 先天的
-innervation	n. 神经支配
-inoculation	n. 接种
-insertion	n. 插入
-inspiration	n. 吸气
-insulin	n. 胰岛素
-integrin	n. 整合素
-interferon	n. 干扰素
+hemodialysis	n. 血液透析	hiːməudaiˈælisis
+hemodynamics	n. 血流动力学	hiː
+hemoglobin	n. 血红蛋白	hiːməuˈgləubin
+hemolysis	n. 溶血	hiˈmɒlisis
+hemorrhage	n. 出血	heməridʒ
+hemostasis	n. 止血	hiˈmɔstəsis
+hepatic	adj. 肝的	hiˈpætik
+hepatitis	n. 肝炎	hepəˈtaitis
+hepatocyte	n. 肝细胞	hepətəsait
+hepatomegaly	n. 肝大	hepətəuˈmegəli
+hereditary	adj. 遗传性的	hiˈreditəri
+hernia	n. 疝	həːniə
+heterogeneity	n. 异质性	hetərəudʒiˈniːiti
+heterozygote	n. 杂合子	hetərəuˈzaigəut
+heterozygous	adj. 杂合的	hetərəuˈzaiɡəs
+hexokinase	n. 己糖激酶	heksəjˈkaineis
+hippocampus	n. 海马	hipəˈkæmpəs
+histamine	n. 组胺	histəmiːn
+histogenesis	n. 组织发生	histəuˈdʒenisis
+histology	n. 组织学	hiˈstɒlədʒi
+histopathology	n. 组织病理学	histəupəˈθɔːlədʒi
+history	n. 病史	histəri
+homeostasis	n. 稳态	həumiəuˈsteisis
+homozygote	n. 纯合子	həuməuˈzaigəut
+homozygous	adj. 纯合的	hɔməˈzaiɡəus
+hormone	n. 激素	hɒːməun
+humerus	n. 肱骨	hjuːmərəs
+hydrocele	n. 鞘膜积液	haidrəˌsiːl
+hydrolysis	n. 水解	haiˈdrɔlisis
+hydronephrosis	n. 肾积水	haidrəuneˈfrəusis
+hypercapnia	n. 高碳酸血症	haipə(ː)ˈkæpniə
+hyperglycemia	n. 高血糖	haipəɡlaiˈsiːmiə
+hyperlipidemia	n. 高脂血症	haipəˌlipiˈdiː
+hyperplasia	n. 增生	haipə(ː)ˈpleiʒiə
+hyperpolarization	n. 超极化	haipəˌpɔləraiˈzeiʃən
+hypersensitivity	n. 超敏反应	haipəsensiˈtiviti
+hypertension	n. 高血压	haipəˈtenʃən
+hyperthyroidism	n. 甲状腺功能亢进症	haipəˈθairɒidizm
+hypertrophy	n. 肥大	haiˈpəːtrəfi
+hypoglycemia	n. 低血糖	haipəuɡlaiˈsiːmiə
+hypoplasia	n. 发育不全	haipəuˈpleizjə
+hypotension	n. 低血压	haipəuˈtenʃən
+hypothalamus	n. 下丘脑	haipəˈθæləməs
+hypothyroidism	n. 甲状腺功能减退症	haipəjˈθairɔidiz(ə)m
+hypotonia	n. 肌张力减低	haipəˈtəuniə
+hypoxia	n. 缺氧	haiˈpɔksiə
+iatrogenic	adj. 医源性的	aiˌætrəˈdʒenik
+idiopathic	adj. 特发性的	idiəˈpæθik
+ileum	n. 回肠	iliəm
+immunity	n. 免疫	iˈmjuːniti
+immunocompromised	adj. 免疫功能受损的	ɪmjʊnəʊˈkəmprəmɪst
+immunodeficiency	n. 免疫缺陷	imjunəudiˈfiʃənsi
+immunoglobulin	n. 免疫球蛋白	iˈmjuːnəuˈɡlɔbjulin
+immunology	n. 免疫学	imjuˈnɒlədʒi
+immunosuppression	n. 免疫抑制	imjunəusəˈpreʃən
+implant	n. 植入物	imˈplɑːnt
+incidence	n. 发病率	insidəns
+incision	n. 切口	inˈsiʒən
+incontinence	n. 失禁	inˈkɒntinəns
+incubation	n. 孵育；潜伏	inkjuˈbeiʃən
+indication	n. 适应证	indiˈkeiʃən
+infarction	n. 梗死	inˈfɑːkʃən
+infection	n. 感染	inˈfekʃən
+inferior	adj. 下方的	inˈfiəriə
+infestation	n. 侵染	infeˈsteiʃən
+inflammation	n. 炎症	infləˈmeiʃən
+ingestion	n. 摄入	inˈdʒestʃən
+inhalation	n. 吸入	inhəˈleiʃən
+inheritance	n. 遗传	inˈheritəns
+inhibitor	n. 抑制剂	inˈhibitə(r)
+innate	adj. 先天的	iˈneit
+innervation	n. 神经支配	inəˈveiʃən
+inoculation	n. 接种	iˌnɒkjuˈleiʃən
+insertion	n. 插入	inˈsəːʃən
+inspiration	n. 吸气	inspəˈreiʃən
+insulin	n. 胰岛素	insjulin
+integrin	n. 整合素	ɪnˈteɡrɪn
+interferon	n. 干扰素	intəˈfiərɒn
 interleukin	n. 白细胞介素
-interstitial	adj. 间质的
-intracellular	adj. 细胞内的
-intramuscular	adj. 肌内的
-intraosseous	adj. 骨内的
-intravenous	adj. 静脉内的
-intrinsic	adj. 内在的；固有的
-intron	n. 内含子
-intussusception	n. 肠套叠
+interstitial	adj. 间质的	intəˈstiʃəl
+intracellular	adj. 细胞内的	intrəˈseljulə
+intramuscular	adj. 肌内的	intrəˈmʌskjulə
+intraosseous	adj. 骨内的	ɪntˈrəɒsɪəs
+intravenous	adj. 静脉内的	intrəˈviːnəs
+intrinsic	adj. 内在的；固有的	inˈtrinsik
+intron	n. 内含子	intrɔn
+intussusception	n. 肠套叠	intəssəˈsepʃən
 invasiveness	n. 侵袭性
-inversion	n. 倒位
+inversion	n. 倒位	inˈvəːʃən
 ischemia	n. 缺血
-jaundice	n. 黄疸
-jejunum	n. 空肠
-joint	n. 关节
-juxtaglomerular	adj. 近球旁的
-karyotype	n. 核型
-keratin	n. 角蛋白
-keratoconus	n. 圆锥角膜
+jaundice	n. 黄疸	dʒɒːndis
+jejunum	n. 空肠	dʒiˈdʒuːnəm
+joint	n. 关节	dʒɒint
+juxtaglomerular	adj. 近球旁的	dʒʌkstəˌɡlɔˈmerulə
+karyotype	n. 核型	kæriətaip
+keratin	n. 角蛋白	kerətin
+keratoconus	n. 圆锥角膜	kerətəuˈkəunəs
 keratometry	n. 角膜曲率测量
-kidney	n. 肾
-kinase	n. 激酶
+kidney	n. 肾	kidni
+kinase	n. 激酶	kineis
 koilocyte	n. 挖空细胞
-laceration	n. 撕裂伤
-lactate	n. 乳酸
-lactation	n. 泌乳
-laparotomy	n. 剖腹术
-larynx	n. 喉
-latency	n. 潜伏期
-lateral	adj. 外侧的
-lesion	n. 病变
-leukemia	n. 白血病
-leukocyte	n. 白细胞
-leukocytosis	n. 白细胞增多
+laceration	n. 撕裂伤	læsəˈreiʃən
+lactate	n. 乳酸	lækteit
+lactation	n. 泌乳	lækˈteiʃən
+laparotomy	n. 剖腹术	læpəˈrɒtəmi
+larynx	n. 喉	læriŋks
+latency	n. 潜伏期	leitnsi
+lateral	adj. 外侧的	lætərəl
+lesion	n. 病变	liːʒən
+leukemia	n. 白血病	ljuːˈkiːmiə
+leukocyte	n. 白细胞	ljuːkəsait
+leukocytosis	n. 白细胞增多	ljuːkəsaiˈtəusis
 leukotriene	n. 白三烯
-ligament	n. 韧带
-ligand	n. 配体
-ligation	n. 结扎
-lipid	n. 脂质
-lipoprotein	n. 脂蛋白
+ligament	n. 韧带	ligəmənt
+ligand	n. 配体	liɡənd
+ligation	n. 结扎	laiˈgeiʃən
+lipid	n. 脂质	lipid
+lipoprotein	n. 脂蛋白	lipəˈprəutiːn
 lipoxygenase	n. 脂氧合酶
-liver	n. 肝
-lumen	n. 管腔
-lung	n. 肺
-lymph	n. 淋巴
+liver	n. 肝	livə
+lumen	n. 管腔	luːmin
+lung	n. 肺	lʌŋ
+lymph	n. 淋巴	limf
 lymphangiogenesis	n. 淋巴管生成
-lymphocyte	n. 淋巴细胞
-lymphoma	n. 淋巴瘤
-lysis	n. 溶解
-lysosome	n. 溶酶体
-macrophage	n. 巨噬细胞
-magnesium	n. 镁
-malabsorption	n. 吸收不良
-malformation	n. 畸形
-malignancy	n. 恶性肿瘤
-malignant	adj. 恶性的
-malnutrition	n. 营养不良
-mammography	n. 乳腺X线摄影
-manometry	n. 测压法
-marrow	n. 骨髓
-maternal	adj. 母体的
-matrix	n. 基质
-mechanoreceptor	n. 机械感受器
-medial	adj. 内侧的
-mediastinum	n. 纵隔
-medulla	n. 髓质
-megaureter	n. 巨输尿管
-meiosis	n. 减数分裂
-membrane	n. 膜
-meninges	n. 脑膜
-menstruation	n. 月经
-mesenchyme	n. 间充质
-mesentery	n. 肠系膜
-mesoderm	n. 中胚层
-mesothelium	n. 间皮
-metabolism	n. 代谢
-metabolite	n. 代谢物
-metaplasia	n. 化生
-metastasis	n. 转移
+lymphocyte	n. 淋巴细胞	limfəsait
+lymphoma	n. 淋巴瘤	limˈfəumə
+lysis	n. 溶解	laisis
+lysosome	n. 溶酶体	laisəsəum
+macrophage	n. 巨噬细胞	mækrəfeidʒ
+magnesium	n. 镁	mægˈniːziəm
+malabsorption	n. 吸收不良	mælæbˈsɔːpʃən
+malformation	n. 畸形	mælfɒːˈmeiʃən
+malignancy	n. 恶性肿瘤	məˈlignənsi
+malignant	adj. 恶性的	məˈlignənt
+malnutrition	n. 营养不良	mælnjuːˈtriʃən
+mammography	n. 乳腺X线摄影	məˈmɔɡrəfi
+manometry	n. 测压法	məˈnɔmitri
+marrow	n. 骨髓	mærəu
+maternal	adj. 母体的	məˈtəːnl
+matrix	n. 基质	meitriks
+mechanoreceptor	n. 机械感受器	mekənə(u)riˈseptə
+medial	adj. 内侧的	miːdiəl
+mediastinum	n. 纵隔	miːdiæsˈtainəm
+medulla	n. 髓质	meˈdʌlə
+megaureter	n. 巨输尿管	meɡəjuəˈriːtə
+meiosis	n. 减数分裂	maiˈəusis
+membrane	n. 膜	membrein
+meninges	n. 脑膜	miˈnindʒiːz
+menstruation	n. 月经	menstruˈeiʃən
+mesenchyme	n. 间充质	mezənkaim
+mesentery	n. 肠系膜	mesəntəri
+mesoderm	n. 中胚层	mesəudəːm
+mesothelium	n. 间皮	mesəuˈθiːliəm
+metabolism	n. 代谢	miˈtæbəlizm
+metabolite	n. 代谢物	miˈtæbəlait
+metaplasia	n. 化生	metəˈpleiziə
+metastasis	n. 转移	məˈtæstəsis
 methylation	n. 甲基化
-microbiology	n. 微生物学
+microbiology	n. 微生物学	maikrəjbaiˈɔlədʒi
 microcirculation	n. 微循环
-microfilament	n. 微丝
+microfilament	n. 微丝	maikrəjˈfiləmənt
 microglia	n. 小胶质细胞
-microorganism	n. 微生物
+microorganism	n. 微生物	maikrəuˈɒːgənizm
 micropenis	n. 小阴茎
-microscope	n. 显微镜
-microtubule	n. 微管
-migration	n. 迁移
-mitochondrial	adj. 线粒体的
-mitochondrion	n. 线粒体
-mitosis	n. 有丝分裂
-monocyte	n. 单核细胞
-monozygotic	adj. 单卵的
-morbidity	n. 发病率；病态
-morphology	n. 形态学
-mortality	n. 死亡率
-motility	n. 运动功能
-mucormycosis	n. 毛霉病
-mucosa	n. 黏膜
-muscle	n. 肌肉
-mutagen	n. 诱变剂
-mutation	n. 突变
-myelin	n. 髓鞘
-myocardium	n. 心肌层
-myocyte	n. 肌细胞
-myofiber	n. 肌纤维
-myoglobin	n. 肌红蛋白
-myopathy	n. 肌病
+microscope	n. 显微镜	maikrəuskəup
+microtubule	n. 微管	maikrəuˈtjuːbjuːl
+migration	n. 迁移	maiˈgreiʃən
+mitochondrial	adj. 线粒体的	maɪtəʊˈkɒndrɪəl
+mitochondrion	n. 线粒体	maitəjˈkɔndriənˌmi
+mitosis	n. 有丝分裂	maiˈtəusis
+monocyte	n. 单核细胞	mɒnəsait
+monozygotic	adj. 单卵的	mɔnəzaiˈɡɔtik
+morbidity	n. 发病率；病态	mɒːˈbiditi
+morphology	n. 形态学	mɒːˈfɒlədʒi
+mortality	n. 死亡率	mɒːˈtæləti
+motility	n. 运动功能	məuˈtiliti
+mucormycosis	n. 毛霉病	mjuːkəmaiˈkəusis
+mucosa	n. 黏膜	mjuːˈkəusə
+muscle	n. 肌肉	mʌsl
+mutagen	n. 诱变剂	mjuːtədʒən
+mutation	n. 突变	mjuːˈteiʃən
+myelin	n. 髓鞘	maiəli(ː)n
+myocardium	n. 心肌层	maiəuˈkɑːdiəm
+myocyte	n. 肌细胞	maiəˌsait
+myofiber	n. 肌纤维	maɪɔːˈfɪbə
+myoglobin	n. 肌红蛋白	maiəuˈgləubin
+myopathy	n. 肌病	maiˈɔpəθi
 myopericarditis	n. 心肌心包炎
-myosin	n. 肌球蛋白
-natriuretic	adj. 利尿钠的
-nausea	n. 恶心
-necrosis	n. 坏死
-neonatal	adj. 新生儿的
-neoplasia	n. 肿瘤形成
-neoplasm	n. 新生物
-nephritis	n. 肾炎
-nephrolithiasis	n. 肾结石
-nephron	n. 肾单位
-nephrostomy	n. 肾造瘘术
+myosin	n. 肌球蛋白	maiəsin
+natriuretic	adj. 利尿钠的	neitrijjəˈretik
+nausea	n. 恶心	nɒːʃjə
+necrosis	n. 坏死	neˈkrəusis
+neonatal	adj. 新生儿的	niːəuˈneitəl
+neoplasia	n. 肿瘤形成	ni(ː)əuˈpleizʒə
+neoplasm	n. 新生物	ni(ː)əuplæzəm
+nephritis	n. 肾炎	neˈfraitis
+nephrolithiasis	n. 肾结石	nefrəuliˈθaiəsis
+nephron	n. 肾单位	nefrɔn
+nephrostomy	n. 肾造瘘术	niˈfrɔstəmi
 neprilysin	n. 脑啡肽酶
-nerve	n. 神经
-neuralgia	n. 神经痛
-neuritis	n. 神经炎
-neurodegeneration	n. 神经退行性变
-neurogenesis	n. 神经发生
+nerve	n. 神经	nəːv
+neuralgia	n. 神经痛	njuˈrældʒə
+neuritis	n. 神经炎	njuˈraitis
+neurodegeneration	n. 神经退行性变	njʊərəʊdedʒenəˈreɪʃn
+neurogenesis	n. 神经发生	njuərəˈdʒenisis
 neuroglycopenia	n. 神经低血糖症
 neuroinflammation	n. 神经炎症
-neuron	n. 神经元
-neuropathy	n. 神经病
-neurotransmitter	n. 神经递质
-neurulation	n. 神经胚形成
-neutropenia	n. 中性粒细胞减少
-neutrophil	n. 中性粒细胞
-nevus	n. 痣
-nociceptor	n. 伤害性感受器
-nocturia	n. 夜尿症
-node	n. 结节
-nodule	n. 结节；小结节
-norepinephrine	n. 去甲肾上腺素
-notochord	n. 脊索
-nucleolus	n. 核仁
-nucleotide	n. 核苷酸
-nucleus	n. 细胞核
-nutrient	n. 营养素
-obesity	n. 肥胖
-obstruction	n. 梗阻
-occlusion	n. 闭塞
-ocular	adj. 眼的
-olfactory	adj. 嗅觉的
+neuron	n. 神经元	njuərɔn
+neuropathy	n. 神经病	njuˈrɒpəθi
+neurotransmitter	n. 神经递质	njuərətrænsˈmitə
+neurulation	n. 神经胚形成	njuərəˈleiʃən
+neutropenia	n. 中性粒细胞减少	njuːtrəuˈpiːniə
+neutrophil	n. 中性粒细胞	njuːtrəfil
+nevus	n. 痣	niːvəs
+nociceptor	n. 伤害性感受器	nəusiˈseptə
+nocturia	n. 夜尿症	nɔkˈtjuəriə
+node	n. 结节	nəud
+nodule	n. 结节；小结节	nɒdʒuːl
+norepinephrine	n. 去甲肾上腺素	nɔˌrepiˈnefrin
+notochord	n. 脊索	nəutəkɒːd
+nucleolus	n. 核仁	njuːˈkliːələs
+nucleotide	n. 核苷酸	njuːkliətaid
+nucleus	n. 细胞核	njuːkliəs
+nutrient	n. 营养素	njuːtriənt
+obesity	n. 肥胖	əuˈbiːsiti
+obstruction	n. 梗阻	əbˈstrʌʃən
+occlusion	n. 闭塞	əˈkluːʒən
+ocular	adj. 眼的	ɒkjulə
+olfactory	adj. 嗅觉的	ɒlˈfæktəri
 oligospermia	n. 少精子症
-oliguria	n. 少尿
+oliguria	n. 少尿	ɔliˈɡjuəriə
 oncocytoma	n. 嗜酸细胞瘤
-oncogene	n. 癌基因
-oocyte	n. 卵母细胞
-operation	n. 手术
+oncogene	n. 癌基因	ɔnkəˌdʒiːn
+oocyte	n. 卵母细胞	əuəsait
+operation	n. 手术	ɒpəˈreiʃən
 orchiopexy	n. 睾丸固定术
-orchitis	n. 睾丸炎
-organ	n. 器官
-organelle	n. 细胞器
-organism	n. 生物体
-organogenesis	n. 器官发生
-orthopnea	n. 端坐呼吸
-osmosis	n. 渗透
-ossification	n. 骨化
-osteoarthritis	n. 骨关节炎
-osteoblast	n. 成骨细胞
-osteoclast	n. 破骨细胞
-osteocyte	n. 骨细胞
-osteoporosis	n. 骨质疏松
+orchitis	n. 睾丸炎	ɒːˈkaitis
+organ	n. 器官	ɒːgən
+organelle	n. 细胞器	ɒːgəˈnel
+organism	n. 生物体	ɒːgənizm
+organogenesis	n. 器官发生	ɔːɡənəuˈdʒenisis
+orthopnea	n. 端坐呼吸	ɔːˈθɔpnjə
+osmosis	n. 渗透	ɒzˈməusis
+ossification	n. 骨化	ɒsifiˈkeiʃən
+osteoarthritis	n. 骨关节炎	ɒstiəuɑːˈθraitəs
+osteoblast	n. 成骨细胞	ɒstiəblæst
+osteoclast	n. 破骨细胞	ɔstiəklɑːst
+osteocyte	n. 骨细胞	ɔstiəsait
+osteoporosis	n. 骨质疏松	ɒstiəupəˈrəusis
 osteoprotegerin	n. 骨保护素
-ovarian	adj. 卵巢的
-ovary	n. 卵巢
-ovulation	n. 排卵
+ovarian	adj. 卵巢的	əuˈvɛəriən
+ovary	n. 卵巢	əuvəri
+ovulation	n. 排卵	ɔvjjˈleiʃənˌəj
 oxacillinase	n. 苯唑西林酶
-oxidation	n. 氧化
-oxygenation	n. 氧合
-oxytocin	n. 催产素
-pacemaker	n. 起搏器
-pain	n. 疼痛
-palpitation	n. 心悸
-pancreas	n. 胰
-pancreatitis	n. 胰腺炎
-paralysis	n. 瘫痪
-paraphimosis	n. 嵌顿包茎
-parasite	n. 寄生虫
-parasitology	n. 寄生虫学
-parathyroid	n. 甲状旁腺
-parenchyma	n. 实质
-paresis	n. 轻瘫
-patella	n. 髌骨
-pathogen	n. 病原体
-pathogenesis	n. 发病机制
-pathology	n. 病理学
-pathophysiology	n. 病理生理学
-pathway	n. 通路
-pedigree	n. 系谱
-pelvis	n. 骨盆
-peptide	n. 肽
-perception	n. 知觉
-perforation	n. 穿孔
-perfusion	n. 灌注
-pericarditis	n. 心包炎
-pericardium	n. 心包
-perioperative	adj. 围手术期的
-periosteum	n. 骨膜
-peristalsis	n. 蠕动
-peritoneum	n. 腹膜
-permeability	n. 通透性
-peroxisome	n. 过氧化物酶体
-phagocytosis	n. 吞噬作用
-pharmacodynamics	n. 药效动力学
-pharmacokinetics	n. 药代动力学
-pharmacology	n. 药理学
-pharynx	n. 咽
-phenotype	n. 表型
-phenylketonuria	n. 苯丙酮尿症
-pheochromocytoma	n. 嗜铬细胞瘤
-phimosis	n. 包茎
-phosphatase	n. 磷酸酶
-phosphate	n. 磷酸盐
-phosphodiesterase	n. 磷酸二酯酶
-phospholipid	n. 磷脂
-phosphorylation	n. 磷酸化
-photoreceptor	n. 光感受器
-physiology	n. 生理学
-pilus	n. 菌毛
-pinocytosis	n. 吞饮作用
-pituitary	n. 垂体
-placebo	n. 安慰剂
-placenta	n. 胎盘
-plaque	n. 斑块
-plasma	n. 血浆
-plasmid	n. 质粒
-platelet	n. 血小板
-pleura	n. 胸膜
-pneumonia	n. 肺炎
-pneumothorax	n. 气胸
-polymerase	n. 聚合酶
-polymorphism	n. 多态性
+oxidation	n. 氧化	ɒksiˈdeiʃən
+oxygenation	n. 氧合	ɒksidʒəˈneiʃən
+oxytocin	n. 催产素	ɒksiˈtəusin
+pacemaker	n. 起搏器	peisˌmeikə
+pain	n. 疼痛	pein
+palpitation	n. 心悸	pæpiˈteiʃən
+pancreas	n. 胰	pæŋkriəs
+pancreatitis	n. 胰腺炎	pæŋkriəˈtaitis
+paralysis	n. 瘫痪	pəˈrælisis
+paraphimosis	n. 嵌顿包茎	pærəfaiˈməusis
+parasite	n. 寄生虫	pærəsait
+parasitology	n. 寄生虫学	pærəsaiˈtɒlədʒi
+parathyroid	n. 甲状旁腺	pærəˈθairɒid
+parenchyma	n. 实质	pəˈreŋkimə
+paresis	n. 轻瘫	pærisis
+patella	n. 髌骨	pəˈtelə
+pathogen	n. 病原体	pæθədʒ(ə)n
+pathogenesis	n. 发病机制	pæθəˈdʒenisis
+pathology	n. 病理学	pæˈθɒlədʒi
+pathophysiology	n. 病理生理学	pæθəjˌfiziˈɔlədʒi
+pathway	n. 通路	pɑːθwei
+pedigree	n. 系谱	pedigriː
+pelvis	n. 骨盆	pelvis
+peptide	n. 肽	peptaid
+perception	n. 知觉	pəˈsepʃən
+perforation	n. 穿孔	pəːfəˈreiʃən
+perfusion	n. 灌注	pəːˈfjuːʒən
+pericarditis	n. 心包炎	perikɑːˈdaitis
+pericardium	n. 心包	periˈkɑːdjəm
+perioperative	adj. 围手术期的	pɪəˈraɪɒpərətɪv
+periosteum	n. 骨膜	periˈɒstiəm
+peristalsis	n. 蠕动	periˈstælsis
+peritoneum	n. 腹膜	peritəuˈniːəm
+permeability	n. 通透性	pəːmiəˈbiliti
+peroxisome	n. 过氧化物酶体	pəˈrɔksisəjm
+phagocytosis	n. 吞噬作用	fægəusaiˈtəusis
+pharmacodynamics	n. 药效动力学	fɑːməˌkəudaiˈnæmiks
+pharmacokinetics	n. 药代动力学	fɑːməkəuˌkaiˈnetiks
+pharmacology	n. 药理学	fɑːməˈkɒlədʒi
+pharynx	n. 咽	færiŋks
+phenotype	n. 表型	fiːnətaip
+phenylketonuria	n. 苯丙酮尿症	fenəlˌkiːtəˈnjuəriə
+pheochromocytoma	n. 嗜铬细胞瘤	fiːəkrəuməsaiˈtəumə
+phimosis	n. 包茎	faiˈməusis
+phosphatase	n. 磷酸酶	fɔsfəteis
+phosphate	n. 磷酸盐	fɔsfeit
+phosphodiesterase	n. 磷酸二酯酶	fɔsfəˌdaiəˈstereis
+phospholipid	n. 磷脂	fɔsfəuˈlipid
+phosphorylation	n. 磷酸化	fɔˌsfɔriˈleiʃən
+photoreceptor	n. 光感受器	fəutəuriˈseptə
+physiology	n. 生理学	fiziˈɒlədʒi
+pilus	n. 菌毛	pailəs
+pinocytosis	n. 吞饮作用	painəusaiˈtəusis
+pituitary	n. 垂体	piˈtjuːitəri
+placebo	n. 安慰剂	pləˈsiːbəu
+placenta	n. 胎盘	pləˈsentə
+plaque	n. 斑块	plɑːk
+plasma	n. 血浆	plæzmə
+plasmid	n. 质粒	plæzmid
+platelet	n. 血小板	pleitlit
+pleura	n. 胸膜	pluərə
+pneumonia	n. 肺炎	njuːˈməunjə
+pneumothorax	n. 气胸	njuːməuˈθɔːræks
+polymerase	n. 聚合酶	pɔliməˌreis
+polymorphism	n. 多态性	pɒliˈmɒːfizm
 polyneuropathy	n. 多发性神经病
-polypeptide	n. 多肽
-polyposis	n. 息肉病
-polysomnography	n. 多导睡眠图
-polyuria	n. 多尿
-posterior	adj. 后面的
-posteroanterior	adj. 后前位的
-postoperative	adj. 术后的
-potassium	n. 钾
-potential	n. 电位
-precursor	n. 前体
-pregnancy	n. 妊娠
-prenatal	adj. 产前的
+polypeptide	n. 多肽	pɔliˈpeptaid
+polyposis	n. 息肉病	pɔliˈpəusis
+polysomnography	n. 多导睡眠图	pɒliːsɒmnəʊɡrəfɪ
+polyuria	n. 多尿	pɔliˈjuəriə
+posterior	adj. 后面的	pɒˈstiəriə
+posteroanterior	adj. 后前位的	pɔstərəuænˈtiəriə
+postoperative	adj. 术后的	pəustˈɒpərətiv
+potassium	n. 钾	pəˈtæsiəm
+potential	n. 电位	pəˈtenʃəl
+precursor	n. 前体	priːˈkəːsə
+pregnancy	n. 妊娠	preɡnənsi
+prenatal	adj. 产前的	priːˈneitl
 presyncope	n. 先兆晕厥
-prevalence	n. 患病率
-priapism	n. 阴茎异常勃起
-prion	n. 朊粒
-proband	n. 先证者
+prevalence	n. 患病率	prevələns
+priapism	n. 阴茎异常勃起	praiəpizm
+prion	n. 朊粒	priːɒn
+proband	n. 先证者	prəubænd
 procalcitonin	n. 降钙素原
-progesterone	n. 孕酮
-prognosis	n. 预后
-prolactin	n. 催乳素
-proliferation	n. 增殖
-promoter	n. 启动子
-prophylaxis	n. 预防
-proprioception	n. 本体感觉
-prostacyclin	n. 前列环素
-prostaglandin	n. 前列腺素
-prostate	n. 前列腺
-prostatitis	n. 前列腺炎
-protease	n. 蛋白酶
-proteasome	n. 蛋白酶体
-protein	n. 蛋白质
-proteinuria	n. 蛋白尿
-protocol	n. 方案；流程
-proximal	adj. 近端的
-pruritus	n. 瘙痒
-pseudoaneurysm	n. 假性动脉瘤
-psoriasis	n. 银屑病
-psychosis	n. 精神病
-pulmonary	adj. 肺的
-pulse	n. 脉搏
-puncture	n. 穿刺
-purine	n. 嘌呤
-purpura	n. 紫癜
-pus	n. 脓液
-pyelonephritis	n. 肾盂肾炎
-pyrexia	n. 发热
-pyrimidine	n. 嘧啶
-pyruvate	n. 丙酮酸
-pyuria	n. 脓尿
-radiograph	n. X线片
-radioimmunoassay	n. 放射免疫分析
-radiotherapy	n. 放射治疗
-radius	n. 桡骨
-rales	n. 湿啰音
-randomized	adj. 随机的
-reagent	n. 试剂
-receptor	n. 受体
-recombination	n. 重组
-rectum	n. 直肠
-recurrence	n. 复发
-reduction	n. 还原
-reflex	n. 反射
-regeneration	n. 再生
-regimen	n. 治疗方案
-regurgitation	n. 反流
-rejection	n. 排斥反应
-relaxation	n. 舒张
-remission	n. 缓解
-renal	adj. 肾的
-renin	n. 肾素
-repair	n. 修复
-reperfusion	n. 再灌注
-replication	n. 复制
-repolarization	n. 复极化
-resection	n. 切除
-resistance	n. 阻力
-resorption	n. 重吸收
-respiration	n. 呼吸
-respiratory	adj. 呼吸的
-restenosis	n. 再狭窄
-resuscitation	n. 复苏
-retardation	n. 发育迟缓
-reticulocyte	n. 网织红细胞
-retina	n. 视网膜
-retinoblastoma	n. 视网膜母细胞瘤
-reuptake	n. 再摄取
-revascularization	n. 血运重建
-rheumatoid	adj. 类风湿的
+progesterone	n. 孕酮	prəuˈdʒestərəun
+prognosis	n. 预后	prɒgˈnəusis
+prolactin	n. 催乳素	prəˈlæktin
+proliferation	n. 增殖	prəulifəˈreiʃən
+promoter	n. 启动子	prəˈməutə
+prophylaxis	n. 预防	prəufiˈlæksis
+proprioception	n. 本体感觉	prəupriəˈsepʃən
+prostacyclin	n. 前列环素	prɔstəˈsaiklin
+prostaglandin	n. 前列腺素	prɔstəˈɡlændin
+prostate	n. 前列腺	prɒsteit
+prostatitis	n. 前列腺炎	prɒstəˈtaitis
+protease	n. 蛋白酶	prəutieis
+proteasome	n. 蛋白酶体	prəʊtiːˈsɒm
+protein	n. 蛋白质	prəutiːin
+proteinuria	n. 蛋白尿	prəutiːnˈjuəriə
+protocol	n. 方案；流程	prəutəkɒl
+proximal	adj. 近端的	prɒksiml
+pruritus	n. 瘙痒	pruˈraitəs
+pseudoaneurysm	n. 假性动脉瘤	sjuːdəʊænjʊəˈrɪzəm
+psoriasis	n. 银屑病	psɔ(ː)ˈraiəsis
+psychosis	n. 精神病	saiˈkəusis
+pulmonary	adj. 肺的	pʌlmənəri
+pulse	n. 脉搏	pʌls
+puncture	n. 穿刺	pʌŋktʃə
+purine	n. 嘌呤	pjuəriːn
+purpura	n. 紫癜	pəːpjurə
+pus	n. 脓液	pʌs
+pyelonephritis	n. 肾盂肾炎	paiələuniˈfraitis
+pyrexia	n. 发热	paiˈreksiə
+pyrimidine	n. 嘧啶	paiˈrimidiːn
+pyruvate	n. 丙酮酸	paiˈruːveit
+pyuria	n. 脓尿	paiˈjuəriə
+radiograph	n. X线片	reidiəugrɑːf
+radioimmunoassay	n. 放射免疫分析	reidiəuˌimjunəuˈæsei
+radiotherapy	n. 放射治疗	reidiəuˈθerəpi
+radius	n. 桡骨	reidiəs
+rales	n. 湿啰音	ræl
+randomized	adj. 随机的	rændəmaiz
+reagent	n. 试剂	riːˈeidʒənt
+receptor	n. 受体	riˈseptə
+recombination	n. 重组	riːkɔmbiˈneiʃən
+rectum	n. 直肠	rektəm
+recurrence	n. 复发	riˈkʌrəns
+reduction	n. 还原	riˈdʌkʃən
+reflex	n. 反射	riːfleks
+regeneration	n. 再生	riˌdʒenəˈreiʃən
+regimen	n. 治疗方案	redʒimen
+regurgitation	n. 反流	riˌgəːdʒiˈteiʃən
+rejection	n. 排斥反应	riˈdʒekʃən
+relaxation	n. 舒张	riːlækˈseiʃən
+remission	n. 缓解	riˈmiʃən
+renal	adj. 肾的	riːnl
+renin	n. 肾素	riːnin
+repair	n. 修复	riˈpɛə
+reperfusion	n. 再灌注	riːpərfˈjuːʒn
+replication	n. 复制	repliˈkeiʃən
+repolarization	n. 复极化	riːpəuləraiˈzeiʃən
+resection	n. 切除	riˈsekʃən
+resistance	n. 阻力	riˈzistəns
+resorption	n. 重吸收	riˈsɔːpʃən
+respiration	n. 呼吸	respəˈreiʃən
+respiratory	adj. 呼吸的	riˈspaiərətəri
+restenosis	n. 再狭窄	riːstiˈnəjsis
+resuscitation	n. 复苏	riˌsʌsiˈteiʃən
+retardation	n. 发育迟缓	riːtɑːˈdeiʃən
+reticulocyte	n. 网织红细胞	riˈtikjuləuˌsait
+retina	n. 视网膜	retinə
+retinoblastoma	n. 视网膜母细胞瘤	retinəublæsˈtəumə
+reuptake	n. 再摄取	riːˈʌpteik
+revascularization	n. 血运重建	riːˌvæskjuləraiˈzeiʃən
+rheumatoid	adj. 类风湿的	ruːˈmætɒid
 rhinorrhoea	n. 鼻漏
-rib	n. 肋骨
-ribosome	n. 核糖体
-rupture	n. 破裂
-sagittal	adj. 矢状面的
-sarcoma	n. 肉瘤
-sarcomere	n. 肌节
-scapula	n. 肩胛骨
-scar	n. 瘢痕
-schizophrenia	n. 精神分裂症
+rib	n. 肋骨	rib
+ribosome	n. 核糖体	raibəsəum
+rupture	n. 破裂	rʌptʃə
+sagittal	adj. 矢状面的	sædʒitl
+sarcoma	n. 肉瘤	sɑːˈkəumə
+sarcomere	n. 肌节	sɑːkəmiə
+scapula	n. 肩胛骨	skæpjulə
+scar	n. 瘢痕	skɑː
+schizophrenia	n. 精神分裂症	skizəuˈfriːniə
 sclerostin	n. 硬骨素
-sebaceous	adj. 皮脂的
-sebum	n. 皮脂
-secretion	n. 分泌
-sedation	n. 镇静
-seizure	n. 癫痫发作
-seminoma	n. 精原细胞瘤
-senescence	n. 衰老
-sensation	n. 感觉
-sensitivity	n. 灵敏度
-sepsis	n. 脓毒症
-sequela	n. 后遗症
-sequencing	n. 测序
-serotonin	n. 5-羟色胺
-serum	n. 血清
-shock	n. 休克
-sibling	n. 同胞
-skeletal	adj. 骨骼的
-skeleton	n. 骨骼
-skull	n. 颅骨
-sodium	n. 钠
-somatic	adj. 躯体的
-somite	n. 体节
-spasm	n. 痉挛
-specificity	n. 特异度
-specimen	n. 标本
-spermatocele	n. 精液囊肿
-spermatozoon	n. 精子
-sphincter	n. 括约肌
+sebaceous	adj. 皮脂的	siˈbeiʃəs
+sebum	n. 皮脂	siːbəm
+secretion	n. 分泌	siˈkriːʃən
+sedation	n. 镇静	siˈdeiʃən
+seizure	n. 癫痫发作	siːʒə
+seminoma	n. 精原细胞瘤	semiˈnəumə
+senescence	n. 衰老	siˈnesns
+sensation	n. 感觉	senˈseiʃən
+sensitivity	n. 灵敏度	sensəˈtiviti
+sepsis	n. 脓毒症	sepsis
+sequela	n. 后遗症	siˈkwiːlə
+sequencing	n. 测序	siːkwənsiŋ
+serotonin	n. 5-羟色胺	siərəuˈtəunin
+serum	n. 血清	siərəm
+shock	n. 休克	ʃɒk
+sibling	n. 同胞	sibliŋ
+skeletal	adj. 骨骼的	skelətəl
+skeleton	n. 骨骼	skelətn
+skull	n. 颅骨	skʌl
+sodium	n. 钠	səudiəm
+somatic	adj. 躯体的	səuˈmætik
+somite	n. 体节	səumait
+spasm	n. 痉挛	spæzm
+specificity	n. 特异度	spesiˈfisiti
+specimen	n. 标本	spesimən
+spermatocele	n. 精液囊肿	spəːmətəuˌsiːl
+spermatozoon	n. 精子	spəːmətəˈzəuɒn
+sphincter	n. 括约肌	sfiŋktə
 spinal cord	n. 脊髓
-spindle	n. 纺锤体
-spleen	n. 脾
-splenomegaly	n. 脾大
-splicing	n. 剪接
-spore	n. 芽孢；孢子
-sprain	n. 扭伤
-sputum	n. 痰
-stenosis	n. 狭窄
+spindle	n. 纺锤体	spindl
+spleen	n. 脾	spliːn
+splenomegaly	n. 脾大	spliːnəˈmeɡəli
+splicing	n. 剪接	splaisiŋ
+spore	n. 芽孢；孢子	spɒː
+sprain	n. 扭伤	sprein
+sputum	n. 痰	spjuːtəm
+stenosis	n. 狭窄	stiˈnəusis
 stent	n. 支架
-sterilization	n. 灭菌
-sternum	n. 胸骨
-steroid	n. 类固醇
-stimulus	n. 刺激
-stomach	n. 胃
-stomatitis	n. 口腔炎
-strain	n. 菌株
-stress	n. 应激
-stroke	n. 卒中
+sterilization	n. 灭菌	sterəlaiˈzeiʃən
+sternum	n. 胸骨	stəːnəm
+steroid	n. 类固醇	stiərɒid
+stimulus	n. 刺激	stimjuləs
+stomach	n. 胃	stʌmək
+stomatitis	n. 口腔炎	stəuməˈtaitis
+strain	n. 菌株	strein
+stress	n. 应激	stres
+stroke	n. 卒中	strəuk
 stroke volume	n. 每搏输出量
-stroma	n. 间质
-subclinical	adj. 亚临床的
-subcutaneous	adj. 皮下的
-subluxation	n. 半脱位
-substrate	n. 底物
-suction	n. 吸引
+stroma	n. 间质	strəumə
+subclinical	adj. 亚临床的	sʌbˈklinikl
+subcutaneous	adj. 皮下的	sʌbkjuːˈteiniəs
+subluxation	n. 半脱位	sʌblʌkˈseiʃən
+substrate	n. 底物	sʌbstreit
+suction	n. 吸引	sʌkʃən
 sulfotransferase	n. 磺基转移酶
-superficial	adj. 浅表的
-superior	adj. 上方的
-suppression	n. 抑制
-surfactant	n. 表面活性物质
-surgery	n. 外科
-susceptibility	n. 敏感性
-suture	n. 缝合
-symptom	n. 症状
-synapse	n. 突触
-syncope	n. 晕厥
-syndrome	n. 综合征
-synovial	adj. 滑膜的
-synovium	n. 滑膜
-synthesis	n. 合成
-system	n. 系统
-systemic	adj. 全身性的
-systole	n. 收缩期
-systolic	adj. 收缩期的
-tachycardia	n. 心动过速
-tendon	n. 肌腱
-teratogenic	adj. 致畸的
-teratoma	n. 畸胎瘤
-termination	n. 终止
-testis	n. 睾丸
-testosterone	n. 睾酮
-tetanus	n. 强直收缩；破伤风
-thalamus	n. 丘脑
+superficial	adj. 浅表的	sjuːpəˈfiʃəl
+superior	adj. 上方的	sjuːˈpiəriə
+suppression	n. 抑制	səˈpreʃən
+surfactant	n. 表面活性物质	səːˈfæktənt
+surgery	n. 外科	səːdʒəri
+susceptibility	n. 敏感性	səˌseptəˈbiliti
+suture	n. 缝合	suːtʃə
+symptom	n. 症状	simptəm
+synapse	n. 突触	siˈnæps
+syncope	n. 晕厥	siŋkəpi
+syndrome	n. 综合征	sindrəum
+synovial	adj. 滑膜的	siˈnəjviəl
+synovium	n. 滑膜	siˈnəjviəmˌsai
+synthesis	n. 合成	sinθisis
+system	n. 系统	sistəm
+systemic	adj. 全身性的	siˈstemik
+systole	n. 收缩期	sistəli
+systolic	adj. 收缩期的	siˈstɒlik
+tachycardia	n. 心动过速	tækiˈkɑːdiə
+tendon	n. 肌腱	tendən
+teratogenic	adj. 致畸的	terətəˈdʒenik
+teratoma	n. 畸胎瘤	terəˈtəumə
+termination	n. 终止	təːmiˈneiʃən
+testis	n. 睾丸	testis
+testosterone	n. 睾酮	teˈstɒstərəun
+tetanus	n. 强直收缩；破伤风	tetənəs
+thalamus	n. 丘脑	θæləməs
 thalassemia	n. 地中海贫血
-therapy	n. 治疗
-threshold	n. 阈值
-thrombin	n. 凝血酶
-thrombocytopenia	n. 血小板减少
-thrombosis	n. 血栓形成
-thrombus	n. 血栓
-thymus	n. 胸腺
-thyroid	n. 甲状腺
-thyroxine	n. 甲状腺素
-tibia	n. 胫骨
-tissue	n. 组织
-titer	n. 滴度
+therapy	n. 治疗	θerəpi
+threshold	n. 阈值	θreʃəuld
+thrombin	n. 凝血酶	θrɒmbin
+thrombocytopenia	n. 血小板减少	θrɔmbəusaitəuˈpiːniə
+thrombosis	n. 血栓形成	θrɒmˈbəusis
+thrombus	n. 血栓	θrɒmbəs
+thymus	n. 胸腺	θaiməs
+thyroid	n. 甲状腺	θairɒid
+thyroxine	n. 甲状腺素	θaiˈrɔksiːn
+tibia	n. 胫骨	tibiə
+tissue	n. 组织	tiʃuː
+titer	n. 滴度	taitə
 tolerability	n. 可耐受性
-tolerance	n. 耐受性
-tomography	n. 断层扫描
-tonsil	n. 扁桃体
-topical	adj. 局部的
-toxicity	n. 毒性
-toxin	n. 毒素
+tolerance	n. 耐受性	tɒlərəns
+tomography	n. 断层扫描	təˈmɒgrəfi
+tonsil	n. 扁桃体	tɒnsl
+topical	adj. 局部的	tɒpikl
+toxicity	n. 毒性	tɒkˈsisiti
+toxin	n. 毒素	tɒksin
 trabeculectomy	n. 小梁切除术
-trachea	n. 气管
-tract	n. 道
-transcription	n. 转录
-transducer	n. 换能器
-transfection	n. 转染
-transferrin	n. 转铁蛋白
-transformation	n. 转化
-transfusion	n. 输血
-translation	n. 翻译
-translocation	n. 易位
-transplant	n. 移植物；移植
-transplantation	n. 移植术
-transverse	adj. 横断的
-trauma	n. 创伤
-tremor	n. 震颤
-triage	n. 分诊
-triglyceride	n. 甘油三酯
-triiodothyronine	n. 三碘甲状腺原氨酸
-troponin	n. 肌钙蛋白
-trunk	n. 躯干
-tryptase	n. 类胰蛋白酶
-tuberculosis	n. 结核
-tubule	n. 小管
-tumor	n. 肿瘤
-turgor	n. 张力；皮肤弹性
+trachea	n. 气管	treikiə
+tract	n. 道	trækt
+transcription	n. 转录	trænˈskripʃən
+transducer	n. 换能器	trænzˈdjuːzə
+transfection	n. 转染	trænsˈfekʃənˌtrænzˌtrɑːn
+transferrin	n. 转铁蛋白	trænsˈferin
+transformation	n. 转化	trænsfəˈmeiʃən
+transfusion	n. 输血	trænsˈfjuːʃən
+translation	n. 翻译	trænsˈleiʃən
+translocation	n. 易位	trænsləuˈkeiʃən
+transplant	n. 移植物；移植	trænsˈplɑːnt
+transplantation	n. 移植术	trænsplɑːnˈteiʃən
+transverse	adj. 横断的	trænsˈvəːs
+trauma	n. 创伤	trɒːmə
+tremor	n. 震颤	tremə
+triage	n. 分诊	triˈɑːʒ
+triglyceride	n. 甘油三酯	traiˈɡlisəˌraid
+triiodothyronine	n. 三碘甲状腺原氨酸	traiˌaiədəuˈθairəˌnin
+troponin	n. 肌钙蛋白	trɔpənin
+trunk	n. 躯干	trʌŋk
+tryptase	n. 类胰蛋白酶	tripteis
+tuberculosis	n. 结核	tjuˌbəːkjuˈləusis
+tubule	n. 小管	tjuːbjuːl
+tumor	n. 肿瘤	tjuːmə
+turgor	n. 张力；皮肤弹性	təːɡə
 ubiquitination	n. 泛素化
-ulcer	n. 溃疡
-ulna	n. 尺骨
-ultrafiltration	n. 超滤
-ultrasound	n. 超声
-ultraviolet	n. 紫外线
-umbilicus	n. 脐
-urea	n. 尿素
-ureter	n. 输尿管
+ulcer	n. 溃疡	ʌlsə
+ulna	n. 尺骨	ʌlnə
+ultrafiltration	n. 超滤	ʌltrəfɪlˈtreɪʃ(ə)n
+ultrasound	n. 超声	ʌltrəˌsaund
+ultraviolet	n. 紫外线	ʌltrəˈvaiəlit
+umbilicus	n. 脐	ʌmˈbilikəs
+urea	n. 尿素	juəˈriə
+ureter	n. 输尿管	juəˈriːtə
 ureterocele	n. 输尿管囊肿
 ureterolithiasis	n. 输尿管结石
 ureteroscopy	n. 输尿管镜检查术
-ureterostomy	n. 输尿管造口术
-urethra	n. 尿道
-urine	n. 尿液
+ureterostomy	n. 输尿管造口术	juəˌriːtəˈrɔstəmi
+urethra	n. 尿道	juəˈriːθrə
+urine	n. 尿液	juərin
 uroflowmetry	n. 尿流率测定
-urolithiasis	n. 尿石症
-uterus	n. 子宫
-vaccination	n. 疫苗接种
-vaccine	n. 疫苗
-vacuole	n. 液泡
-vagina	n. 阴道
-valve	n. 瓣膜
-variant	n. 变异体
-varicocele	n. 精索静脉曲张
-vasculature	n. 脉管系统
-vasculitis	n. 血管炎
+urolithiasis	n. 尿石症	juərəuliˈθaiəsis
+uterus	n. 子宫	juːtərəs
+vaccination	n. 疫苗接种	væksiˈneiʃən
+vaccine	n. 疫苗	væksiːn
+vacuole	n. 液泡	vækjuəul
+vagina	n. 阴道	vəˈdʒainə
+valve	n. 瓣膜	vælv
+variant	n. 变异体	vɛəriənt
+varicocele	n. 精索静脉曲张	værikəsiːl
+vasculature	n. 脉管系统	væskjjlətʃə(r)ˌtʃjə(r)
+vasculitis	n. 血管炎	væskjjˈlaitis
 vasculogenesis	n. 血管发生
-vasoconstriction	n. 血管收缩
-vasodilation	n. 血管舒张
-vector	n. 载体
-vein	n. 静脉
-ventilation	n. 通气
-ventral	adj. 腹侧的
-ventricle	n. 心室；脑室
-venule	n. 微静脉
-vertebra	n. 椎骨
-vesicle	n. 囊泡
-vessel	n. 血管
-viability	n. 存活能力
-villus	n. 绒毛
-viroid	n. 类病毒
-virulence	n. 毒力
-virus	n. 病毒
-visceral	adj. 内脏的
-vitamin	n. 维生素
-vomiting	n. 呕吐
-vulnerability	n. 易损性
-wheezing	n. 哮鸣音
-wound	n. 伤口
-xenograft	n. 异种移植物
-zygote	n. 受精卵
+vasoconstriction	n. 血管收缩	væsəukənˈstrikʃən
+vasodilation	n. 血管舒张	veizəjdaiˈleiʃənˌdiˌveisˌvæsˌvæz
+vector	n. 载体	vektə
+vein	n. 静脉	vein
+ventilation	n. 通气	ventiˈleiʃən
+ventral	adj. 腹侧的	ventrəl
+ventricle	n. 心室；脑室	ventrikl
+venule	n. 微静脉	venjuːl
+vertebra	n. 椎骨	vəːtibrə
+vesicle	n. 囊泡	vesikl
+vessel	n. 血管	vesl
+viability	n. 存活能力	vaiəˈbiliti
+villus	n. 绒毛	viləs
+viroid	n. 类病毒	vaiərɔid
+virulence	n. 毒力	virjuləns
+virus	n. 病毒	vaiərəs
+visceral	adj. 内脏的	visərəl
+vitamin	n. 维生素	vaitəmin
+vomiting	n. 呕吐	vɒmit
+vulnerability	n. 易损性	vʌlnərəˈbiliti
+wheezing	n. 哮鸣音	hwiːz
+wound	n. 伤口	wuːnd
+xenograft	n. 异种移植物	zenəɡrɑːft
+zygote	n. 受精卵	zaigəut

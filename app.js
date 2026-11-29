@@ -160,6 +160,7 @@
   const DEMO_WORDS = [
     {
       term: "resilient",
+      phonetic: "rɪˈzɪliənt",
       meaning: "有韧性的；能迅速恢复的",
       context: "A resilient reader does not abandon a difficult book after the first confusing page.",
       example: "The team remained resilient after its first attempt failed.",
@@ -168,6 +169,7 @@
     },
     {
       term: "retain",
+      phonetic: "rɪˈteɪn",
       meaning: "保留；记住",
       context: "We retain more when a new word appears inside a meaningful sentence.",
       example: "Writing the word in context helps you retain it longer.",
@@ -176,6 +178,7 @@
     },
     {
       term: "deliberate",
+      phonetic: "dɪˈlɪbərət",
       meaning: "深思熟虑的；故意的",
       context: "Her reading habit is not accidental; it is a deliberate daily practice.",
       example: "He made a deliberate choice to read for twenty minutes every morning.",
@@ -184,6 +187,7 @@
     },
     {
       term: "subtle",
+      phonetic: "ˈsʌtl",
       meaning: "微妙的；不易察觉的",
       context: "The difference between the two expressions is subtle but important.",
       example: "There is a subtle difference between being confident and being arrogant.",
@@ -250,6 +254,7 @@
     api: loadApiConfig(),
     currentView: "study",
     search: "",
+    studyIndex: 0,
     candidates: [],
     candidateSource: "粘贴文本",
     archiveFilter: "known",
@@ -285,6 +290,11 @@
     searchInput: document.querySelector("#searchInput"),
     clearSearchButton: document.querySelector("#clearSearchButton"),
     maskModeControl: document.querySelector("#maskModeControl"),
+    autoNextToggle: document.querySelector("#autoNextToggle"),
+    studyPager: document.querySelector("#studyPager"),
+    pagerCount: document.querySelector("#pagerCount"),
+    pagerPrev: document.querySelector("#pagerPrev"),
+    pagerNext: document.querySelector("#pagerNext"),
     loadDemoButton: document.querySelector("#loadDemoButton"),
     sourceInput: document.querySelector("#sourceInput"),
     importText: document.querySelector("#importText"),
@@ -350,6 +360,7 @@
     editForm: document.querySelector("#editForm"),
     editWordId: document.querySelector("#editWordId"),
     editTerm: document.querySelector("#editTerm"),
+    editPhonetic: document.querySelector("#editPhonetic"),
     editMeaning: document.querySelector("#editMeaning"),
     editContext: document.querySelector("#editContext"),
     editExample: document.querySelector("#editExample"),
@@ -388,7 +399,7 @@
   }
 
   function loadSettings() {
-    const defaults = { maskMode: "hide-zh", ocrLang: "eng" };
+    const defaults = { maskMode: "hide-zh", ocrLang: "eng", autoNext: false };
     try {
       const stored = { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
       if (!OCR_LANGS[stored.ocrLang]) stored.ocrLang = defaults.ocrLang;
@@ -421,6 +432,7 @@
     return {
       id: word.id || makeId(),
       term: String(word.term || "").trim(),
+      phonetic: String(word.phonetic || "").trim(),
       meaning: String(word.meaning || "").trim(),
       context: String(word.context || "").trim(),
       example: String(word.example || "").trim(),
@@ -483,6 +495,14 @@
       .replaceAll("'", "&#039;");
   }
 
+  function normalizePhonetic(value) {
+    return String(value || "")
+      .trim()
+      .replace(/^[/\[\s]+/, "")
+      .replace(/[/\]\s]+$/, "")
+      .trim();
+  }
+
   function escapeRegex(value) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
@@ -506,6 +526,7 @@
     renderArchive();
     renderBookShelf();
     applyMaskModeToButtons();
+    syncAutoNextUi();
     syncOcrLang();
     updateApiUi();
   }
@@ -523,37 +544,68 @@
     elements.heroCount.textContent = active.length ? `${active.length} 个词。` : "这几个词。";
   }
 
-  function renderStudy() {
-    const allActive = state.words
+  function getStudyWords() {
+    const active = state.words
       .filter((word) => word.status === "active")
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
     const query = state.search.trim().toLowerCase();
     const visible = query
-      ? allActive.filter((word) => [
+      ? active.filter((word) => [
         word.term,
+        word.phonetic,
         word.meaning,
         word.context,
         word.example,
         word.exampleZh
       ].join(" ").toLowerCase().includes(query))
-      : allActive;
+      : active;
 
-    elements.wordGrid.innerHTML = visible.map(renderWordCard).join("");
-    elements.studyEmpty.hidden = allActive.length > 0 || Boolean(query);
-    elements.searchEmpty.hidden = allActive.length === 0 || !query || visible.length > 0;
+    return { active, visible, query };
+  }
+
+  function renderStudy() {
+    const { active, visible, query } = getStudyWords();
+    const focus = Boolean(state.settings.autoNext) && visible.length > 0;
+
+    elements.studyEmpty.hidden = active.length > 0 || Boolean(query);
+    elements.searchEmpty.hidden = active.length === 0 || !query || visible.length > 0;
+    elements.studyPager.hidden = !focus;
+    elements.wordGrid.classList.toggle("is-focus", focus);
+
+    if (!focus) {
+      state.studyIndex = 0;
+      elements.wordGrid.innerHTML = visible.map(renderWordCard).join("");
+      return;
+    }
+
+    state.studyIndex = Math.min(Math.max(0, state.studyIndex), visible.length - 1);
+    elements.wordGrid.innerHTML = renderWordCard(visible[state.studyIndex]);
+    elements.pagerCount.textContent = `${state.studyIndex + 1} / ${visible.length}`;
+    elements.pagerPrev.disabled = state.studyIndex === 0;
+    elements.pagerNext.disabled = state.studyIndex >= visible.length - 1;
+  }
+
+  function moveStudy(step) {
+    const { visible } = getStudyWords();
+    if (!visible.length) return;
+    const next = Math.min(Math.max(0, state.studyIndex + step), visible.length - 1);
+    if (next === state.studyIndex) return;
+    state.studyIndex = next;
+    renderStudy();
   }
 
   function renderWordCard(word) {
     const hiddenEnglish = state.settings.maskMode === "hide-en" || state.settings.maskMode === "hide-both";
     const hiddenChinese = state.settings.maskMode === "hide-zh" || state.settings.maskMode === "hide-both";
     const meaning = word.meaning || "释义待补充 · 点按编辑";
+    const phonetic = normalizePhonetic(word.phonetic);
     const context = word.context
       ? `<p class="context-text">${highlightTerm(word.context, word.term)}</p>`
       : `<p class="context-text">还没有保存原句。点右上角编辑，把遇见它的那句话补上。</p>`;
     const example = word.example
       ? `
-        <div class="example-panel">
+        <div class="example-panel ${hiddenChinese ? "is-hidden" : ""}" data-mask-partner="zh">
           <span class="example-label">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
@@ -568,7 +620,7 @@
     const aiLoading = state.generatingWordIds.has(word.id);
 
     return `
-      <article class="word-card" data-word-id="${escapeHtml(word.id)}">
+      <article class="word-card ${hiddenEnglish ? "is-en-hidden" : ""}" data-word-id="${escapeHtml(word.id)}">
         <div class="card-top">
           <span class="source-chip">${escapeHtml(word.source || "未注明来源")}</span>
           <div class="card-top-actions">
@@ -588,9 +640,9 @@
         </div>
 
         <div class="word-stage">
-          <button class="maskable english-block ${hiddenEnglish ? "is-hidden" : ""}" data-maskable="en" aria-label="英文区域，点按显示或遮挡">
+          <button class="maskable english-block ${hiddenEnglish ? "is-hidden" : ""}" data-maskable="en" data-mask-group="en" aria-label="英文区域，点按显示或遮挡">
             <span class="mask-block-content">
-              <span class="english-word">${escapeHtml(word.term)}</span>
+              <span class="english-word">${escapeHtml(word.term)}${phonetic ? `<span class="word-phonetic">/${escapeHtml(phonetic)}/</span>` : ""}</span>
               <span class="word-tools">
                 <span class="speak-button" role="button" tabindex="0" data-speak="${escapeHtml(word.term)}">
                   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -610,7 +662,7 @@
             </span>
           </button>
 
-          <button class="maskable meaning-block ${hiddenChinese ? "is-hidden" : ""}" data-maskable="zh" aria-label="中文区域，点按显示或遮挡">
+          <div class="maskable meaning-block ${hiddenChinese ? "is-hidden" : ""}" data-maskable="zh" data-mask-group="zh" role="button" tabindex="0" aria-label="中文区域，点按显示或遮挡">
             <span class="mask-block-content">
               <span class="meaning-text ${word.meaning ? "" : "missing-meaning"}">${escapeHtml(meaning)}</span>
             </span>
@@ -621,7 +673,7 @@
               </svg>
               点按显示中文
             </span>
-          </button>
+          </div>
         </div>
 
         <div class="context-row">
@@ -773,19 +825,48 @@
     }, 6000);
   }
 
+  function setMaskGroup(group, hidden, scope) {
+    // scope 传单张卡片时只影响它自己；不传则作用于整个列表（切换遮挡方式用）
+    const root = scope || elements.wordGrid;
+    root
+      .querySelectorAll(`[data-mask-group="${group}"], [data-mask-partner="${group}"]`)
+      .forEach((node) => node.classList.toggle("is-hidden", hidden));
+
+    const cards = scope ? [scope] : Array.from(elements.wordGrid.querySelectorAll(".word-card"));
+    // 遮英文时，把原句和例句里出现的这个词一起涂掉，避免直接看到答案
+    if (group === "en") {
+      cards.forEach((card) => {
+        const block = card.querySelector('[data-mask-group="en"]');
+        card.classList.toggle("is-en-hidden", Boolean(block?.classList.contains("is-hidden")));
+      });
+    }
+  }
+
   function applyMaskMode(mode) {
     state.settings.maskMode = mode;
     saveSettings();
     applyMaskModeToButtons();
-    elements.wordGrid.querySelectorAll(".maskable").forEach((block) => {
-      const kind = block.dataset.maskable;
-      block.classList.toggle(
-        "is-hidden",
-        mode === "hide-both" ||
-        (mode === "hide-en" && kind === "en") ||
-        (mode === "hide-zh" && kind === "zh")
-      );
-    });
+    setMaskGroup("en", mode === "hide-en" || mode === "hide-both");
+    setMaskGroup("zh", mode === "hide-zh" || mode === "hide-both");
+  }
+
+  function syncAutoNextUi() {
+    const on = Boolean(state.settings.autoNext);
+    elements.autoNextToggle.classList.toggle("is-on", on);
+    elements.autoNextToggle.setAttribute("aria-checked", on ? "true" : "false");
+  }
+
+  function toggleAutoNext() {
+    state.settings.autoNext = !state.settings.autoNext;
+    saveSettings();
+    syncAutoNextUi();
+    if (state.settings.autoNext) state.studyIndex = 0;
+    renderAll();
+    showToast(
+      state.settings.autoNext
+        ? "已开启「自动下一个」：一次只看一张卡，标记已会后自动换下一个"
+        : "已关闭「自动下一个」，回到完整列表"
+    );
   }
 
   function applyMaskModeToButtons() {
@@ -847,11 +928,12 @@
     for (const line of String(text || "").split("\n")) {
       const trimmed = line.trim();
       if (!trimmed) continue;
-      const tabIndex = trimmed.indexOf("\t");
-      const term = (tabIndex >= 0 ? trimmed.slice(0, tabIndex) : trimmed).trim();
-      const meaning = tabIndex >= 0 ? trimmed.slice(tabIndex + 1).trim() : "";
+      const parts = trimmed.split("\t");
+      const term = (parts[0] || "").trim();
+      const meaning = (parts[1] || "").trim();
+      const phonetic = (parts[2] || "").trim();
       if (!term) continue;
-      rows.push({ term, key: normalizeBookTerm(term), meaning });
+      rows.push({ term, key: normalizeBookTerm(term), meaning, phonetic });
     }
     return rows;
   }
@@ -1069,6 +1151,7 @@
     const newWords = limited.map((row, index) => normalizeWord({
       id: makeId(),
       term: row.term,
+      phonetic: row.phonetic || "",
       meaning: row.meaning,
       context: "",
       example: "",
@@ -1444,6 +1527,7 @@
 {"items":[
   {
     "term":"原单词",
+    "phonetic":"IPA 音标，只写音标本身，不要斜杠或方括号",
     "meaning":"简洁中文释义，含词性，保留最相关的1-2个义项",
     "example":"自然、实用的英文例句，必须包含该词或其正确词形，不超过22个单词",
     "exampleZh":"英文例句的准确自然中文翻译"
@@ -1454,7 +1538,8 @@
 1. 每个输入单词都必须返回，term 与输入保持相同。
 2. 优先结合 context 判断词义，不要凭空添加与语境冲突的含义。
 3. 释义面向中文学习者，简洁明确，不要写成长篇词典。
-4. 例句难度适中，不要重复 context 原句。`;
+4. 例句难度适中，不要重复 context 原句。
+5. phonetic 用通用 IPA，重音符号写在重读音节前，例如 rɪˈzɪliənt。`;
 
     const user = JSON.stringify({
       words: words.map((word) => ({
@@ -1474,9 +1559,11 @@
   function applyGeneratedDetails(target, details) {
     if (!details || typeof details !== "object") return false;
     const meaning = String(details.meaning || "").trim();
+    const phonetic = normalizePhonetic(details.phonetic);
     const example = String(details.example || "").trim();
     const exampleZh = String(details.exampleZh || "").trim();
-    if (!meaning && !example && !exampleZh) return false;
+    if (!meaning && !example && !exampleZh && !phonetic) return false;
+    if (phonetic && !target.phonetic) target.phonetic = phonetic;
     if (meaning) target.meaning = meaning;
     if (example) target.example = example;
     if (exampleZh) target.exampleZh = exampleZh;
@@ -2011,6 +2098,7 @@
   function openEditDialog(word) {
     elements.editWordId.value = word.id;
     elements.editTerm.value = word.term;
+    elements.editPhonetic.value = word.phonetic || "";
     elements.editMeaning.value = word.meaning;
     elements.editContext.value = word.context;
     elements.editExample.value = word.example;
@@ -2028,6 +2116,7 @@
       return false;
     }
     word.term = term;
+    word.phonetic = normalizePhonetic(elements.editPhonetic.value);
     word.meaning = elements.editMeaning.value.trim();
     word.context = elements.editContext.value.trim();
     word.example = elements.editExample.value.trim();
@@ -2103,11 +2192,13 @@
 
     elements.searchInput.addEventListener("input", (event) => {
       state.search = event.target.value;
+      state.studyIndex = 0;
       renderStudy();
     });
 
     elements.clearSearchButton.addEventListener("click", () => {
       state.search = "";
+      state.studyIndex = 0;
       elements.searchInput.value = "";
       renderStudy();
     });
@@ -2152,9 +2243,13 @@
         return;
       }
 
-      const maskable = event.target.closest("[data-maskable]");
-      if (maskable) {
-        maskable.classList.toggle("is-hidden");
+      const maskBlock = event.target.closest("[data-mask-group]");
+      if (maskBlock) {
+        setMaskGroup(
+          maskBlock.dataset.maskGroup,
+          !maskBlock.classList.contains("is-hidden"),
+          maskBlock.closest(".word-card")
+        );
         return;
       }
 
@@ -2174,7 +2269,31 @@
       if (speakTarget && (event.key === "Enter" || event.key === " ")) {
         event.preventDefault();
         speak(speakTarget.dataset.speak);
+        return;
       }
+      const maskBlock = event.target.closest("[data-mask-group]");
+      if (maskBlock && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        setMaskGroup(
+          maskBlock.dataset.maskGroup,
+          !maskBlock.classList.contains("is-hidden"),
+          maskBlock.closest(".word-card")
+        );
+      }
+    });
+
+    elements.autoNextToggle.addEventListener("click", toggleAutoNext);
+    elements.pagerPrev.addEventListener("click", () => moveStudy(-1));
+    elements.pagerNext.addEventListener("click", () => moveStudy(1));
+
+    document.addEventListener("keydown", (event) => {
+      if (!state.settings.autoNext || state.currentView !== "study") return;
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.target.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      moveStudy(event.key === "ArrowRight" ? 1 : -1);
     });
 
     document.querySelectorAll("[data-import-tab]").forEach((button) => {
