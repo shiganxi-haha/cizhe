@@ -404,6 +404,629 @@
   let toastCallback = null;
   let tesseractLoadPromise = null;
 
+  /* ---------------- 账号与跨设备同步 ---------------- */
+
+  const SYNC_META_KEY = "cizhe.sync.v1";
+  const SYNC_TABLE = "cizhe_snapshots";
+  const SYNC_DEBOUNCE = 1400;
+
+  // 由云服务环境签发，只包含可公开的前端配置。
+  const CLOUD_CONFIG = {
+    endpoint: "https://cizhe.app.workbuddy.host",
+    oauthRelayBaseUrl: "https://www.workbuddy.cn/v2/as/genie-baas/oauth",
+    publishableKey: "wbpk_tPA64Oi6tlVjs44BAAhFJT_ipl1PCQ17Dpwm8S2sqQqFz1XYTDk9Q21"
+  };
+
+  const sync = {
+    cloud: null,
+    user: null,
+    rowId: null,
+    rev: 0,
+    status: "signed-out",
+    busy: false,
+    suppress: false,
+    started: false,
+    probed: false,
+    unsupported: false,
+    timer: 0,
+    codeTimer: 0,
+    pendingOtp: null,
+    message: ""
+  };
+
+  const syncEl = {
+    button: document.querySelector("#accountButton"),
+    buttonLabel: document.querySelector("#accountButtonLabel"),
+    dialog: document.querySelector("#accountDialog"),
+    signedOut: document.querySelector("#accountSignedOut"),
+    signedIn: document.querySelector("#accountSignedIn"),
+    phone: document.querySelector("#accountPhone"),
+    code: document.querySelector("#accountCode"),
+    sendCode: document.querySelector("#accountSendCode"),
+    verify: document.querySelector("#accountVerify"),
+    error: document.querySelector("#accountError"),
+    wechat: document.querySelector("#accountWechatLogin"),
+    identity: document.querySelector("#accountIdentity"),
+    meta: document.querySelector("#accountSyncMeta"),
+    unsupported: document.querySelector("#accountUnsupported"),
+    syncNow: document.querySelector("#accountSyncNow"),
+    signOut: document.querySelector("#accountSignOut"),
+    close: document.querySelector("#closeAccountDialog")
+  };
+
+  function readSyncMeta() {
+    try {
+      return JSON.parse(localStorage.getItem(SYNC_META_KEY) || "{}") || {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeSyncMeta(patch) {
+    try {
+      localStorage.setItem(SYNC_META_KEY, JSON.stringify({ ...readSyncMeta(), ...patch }));
+    } catch {
+      /* 隐私模式下写不进去也不该中断主流程 */
+    }
+  }
+
+  function describeCloudError(error) {
+    const raw = String((error && error.message) || error || "").trim();
+    if (/origin|forbidden|401|403|permission|row-level/i.test(raw)) {
+      return "这个网址还不能用云同步，请在发布后的地址打开。";
+    }
+    if (/network|failed to fetch|timeout|abort/i.test(raw)) return "网络不通，稍后再试。";
+    return raw || "云同步暂时不可用，稍后再试。";
+  }
+
+  function ensureCloud() {
+    if (sync.cloud) return sync.cloud;
+    const factory = window.WorkBuddyCloud && window.WorkBuddyCloud.createWorkBuddyCloud;
+    if (typeof factory !== "function") return null;
+    try {
+      sync.cloud = factory({
+        endpoint: CLOUD_CONFIG.endpoint,
+        oauthRelayBaseUrl: CLOUD_CONFIG.oauthRelayBaseUrl,
+        publishableKey: CLOUD_CONFIG.publishableKey
+      });
+    } catch (error) {
+      sync.message = describeCloudError(error);
+      return null;
+    }
+    return sync.cloud;
+  }
+
+  function maskAccountLabel(user) {
+    const phone = String((user && user.phone) || "").replace(/[^\d+]/g, "").replace(/^\+?86/, "");
+    if (/^\d{11}$/.test(phone)) return `手机尾号 ${phone.slice(-4)}`;
+    if (user && user.email) return String(user.email);
+    if (user && user.name) return String(user.name);
+    return "已登录";
+  }
+
+  function formatSyncTime(timestamp) {
+    if (!timestamp) return "还没同步过";
+    const diff = Date.now() - Number(timestamp);
+    if (diff < 0 || diff < 60000) return "刚刚同步";
+    if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前同步`;
+    if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前同步`;
+    return `${new Date(timestamp).toLocaleDateString("zh-CN")} 同步`;
+  }
+
+  function setSyncStatus(status, message = "") {
+    sync.status = status;
+    if (message) sync.message = message;
+    if (status !== "error") sync.message = status === "idle" ? "" : sync.message;
+    renderAccount();
+  }
+
+  function renderAccount() {
+    if (!syncEl.button) return;
+    const signedIn = Boolean(sync.user);
+    if (syncEl.signedOut) syncEl.signedOut.hidden = signedIn;
+    if (syncEl.signedIn) syncEl.signedIn.hidden = !signedIn;
+    syncEl.button.classList.toggle("is-signed-in", signedIn);
+    syncEl.button.classList.toggle("is-syncing", sync.status === "syncing");
+    if (syncEl.buttonLabel) {
+      syncEl.buttonLabel.textContent = signedIn
+        ? (sync.status === "syncing" ? "同步中" : sync.status === "error" ? "待同步" : "已同步")
+        : "登录";
+    }
+    if (signedIn) {
+      if (syncEl.identity) syncEl.identity.textContent = `已登录 · ${maskAccountLabel(sync.user)}`;
+      if (syncEl.meta) {
+        const meta = readSyncMeta();
+        const localCount = state.words.filter((word) => word.status !== "deleted").length;
+        const parts = [`本机 ${localCount} 个词`];
+        if (sync.rev > 0) parts.push(`云端第 ${sync.rev} 版`);
+        parts.push(formatSyncTime(meta.lastSyncedAt));
+        if (sync.status === "error" && sync.message) parts.push(sync.message);
+        syncEl.meta.textContent = parts.join(" · ");
+      }
+    }
+    if (syncEl.syncNow) syncEl.syncNow.disabled = sync.busy;
+    const blocked = sync.unsupported && !signedIn;
+    if (syncEl.unsupported) syncEl.unsupported.hidden = !blocked;
+    if (blocked) {
+      if (syncEl.phone) syncEl.phone.disabled = true;
+      if (syncEl.code) syncEl.code.disabled = true;
+      if (syncEl.sendCode) syncEl.sendCode.disabled = true;
+      if (syncEl.verify) syncEl.verify.disabled = true;
+      if (syncEl.wechat) syncEl.wechat.disabled = true;
+    } else {
+      if (syncEl.phone) syncEl.phone.disabled = false;
+      if (syncEl.code) syncEl.code.disabled = false;
+      if (syncEl.verify) syncEl.verify.disabled = false;
+      if (syncEl.wechat) syncEl.wechat.disabled = false;
+    }
+  }
+
+  async function ensureSyncAvailable() {
+    if (sync.probed) return;
+    sync.probed = true;
+    try {
+      await fetchRemoteMeta();
+      sync.unsupported = false;
+    } catch (error) {
+      sync.unsupported = true;
+      sync.message = describeCloudError(error);
+    }
+    renderAccount();
+  }
+
+  function setAccountError(message) {
+    if (syncEl.error) syncEl.error.textContent = message || "";
+  }
+
+  function buildSnapshot() {
+    return {
+      v: 1,
+      savedAt: new Date().toISOString(),
+      words: state.words,
+      settings: state.settings
+    };
+  }
+
+  function wordStamp(word) {
+    const raw = (word && (word.statusChangedAt || word.createdAt)) || 0;
+    const stamp = new Date(raw).getTime();
+    return Number.isFinite(stamp) ? stamp : 0;
+  }
+
+  function mergeWordLists(localWords, remoteWords) {
+    const merged = new Map();
+    const absorb = (list, preferNewer) => {
+      for (const word of list) {
+        const key = String(word.term || "").trim().toLowerCase();
+        if (!key) continue;
+        const existing = merged.get(key);
+        if (!existing) {
+          merged.set(key, word);
+          continue;
+        }
+        if (preferNewer && wordStamp(word) > wordStamp(existing)) merged.set(key, word);
+      }
+    };
+    absorb(localWords, false);
+    absorb(remoteWords, true);
+    return [...merged.values()].map(normalizeWord);
+  }
+
+  function applySnapshot(payload, { merge = false } = {}) {
+    if (!payload || !Array.isArray(payload.words)) return 0;
+    const remoteWords = payload.words.filter(isValidWord).map(normalizeWord);
+    sync.suppress = true;
+    try {
+      state.words = merge ? mergeWordLists(state.words, remoteWords) : remoteWords;
+      if (payload.settings && typeof payload.settings === "object") {
+        state.settings = { ...state.settings, ...payload.settings };
+      }
+      saveWords();
+      saveSettings();
+    } finally {
+      sync.suppress = false;
+    }
+    renderAll();
+    return remoteWords.length;
+  }
+
+  async function fetchRemoteMeta() {
+    const cloud = ensureCloud();
+    if (!cloud) throw new Error("网络组件没有加载成功");
+    const { data, error } = await cloud.database
+      .from(SYNC_TABLE)
+      .select("id, rev, updated_at")
+      .maybeSingle();
+    if (error) throw error;
+    return data || null;
+  }
+
+  async function fetchRemotePayload() {
+    const cloud = ensureCloud();
+    if (!cloud) throw new Error("网络组件没有加载成功");
+    const { data, error } = await cloud.database
+      .from(SYNC_TABLE)
+      .select("id, rev, payload")
+      .maybeSingle();
+    if (error) throw error;
+    return data || null;
+  }
+
+  async function pushSnapshot({ baseRev = sync.rev, rowId = sync.rowId, retried = false } = {}) {
+    const cloud = ensureCloud();
+    if (!cloud) throw new Error("网络组件没有加载成功");
+    const payload = buildSnapshot();
+    sync.busy = true;
+    setSyncStatus("syncing");
+    try {
+      if (!rowId) {
+        const { data, error } = await cloud.database
+          .from(SYNC_TABLE)
+          .insert({ rev: 1, payload })
+          .select("id, rev");
+        if (error) {
+          if (error.code === "23505" && !retried) {
+            const remote = await fetchRemoteMeta();
+            if (remote) {
+              sync.rowId = remote.id;
+              sync.rev = Number(remote.rev) || 0;
+              sync.busy = false;
+              return pushSnapshot({ baseRev: sync.rev, rowId: sync.rowId, retried: true });
+            }
+          }
+          throw error;
+        }
+        const row = Array.isArray(data) ? data[0] : data;
+        if (row) {
+          sync.rowId = row.id;
+          sync.rev = Number(row.rev) || 1;
+        }
+      } else {
+        const nextRev = Number(baseRev || 0) + 1;
+        const { data, error } = await cloud.database
+          .from(SYNC_TABLE)
+          .update({ rev: nextRev, payload, updated_at: new Date().toISOString() })
+          .eq("id", rowId)
+          .eq("rev", baseRev)
+          .select("id, rev");
+        if (error) throw error;
+        const rows = Array.isArray(data) ? data : [];
+        if (!rows.length) {
+          if (retried) throw new Error("云端刚刚更新过，稍后再同步一次。");
+          const remote = await fetchRemotePayload();
+          if (!remote) throw new Error("云端记录不存在了，请重新登录。");
+          sync.rowId = remote.id;
+          sync.rev = Number(remote.rev) || 0;
+          applySnapshot(remote.payload, { merge: true });
+          sync.busy = false;
+          return pushSnapshot({ baseRev: sync.rev, rowId: sync.rowId, retried: true });
+        }
+        sync.rev = Number(rows[0].rev) || nextRev;
+      }
+      writeSyncMeta({ rev: sync.rev, lastSyncedAt: Date.now(), userId: (sync.user && sync.user.id) || null });
+      setSyncStatus("idle");
+    } finally {
+      sync.busy = false;
+      renderAccount();
+    }
+  }
+
+  function queueCloudPush() {
+    if (sync.suppress || !sync.user) return;
+    window.clearTimeout(sync.timer);
+    sync.timer = window.setTimeout(() => {
+      pushSnapshot().catch((error) => setSyncStatus("error", describeCloudError(error)));
+    }, SYNC_DEBOUNCE);
+  }
+
+  function markLocalChange() {
+    if (sync.suppress) return;
+    writeSyncMeta({ localSavedAt: Date.now() });
+    queueCloudPush();
+  }
+
+  async function enterSignedIn(user) {
+    sync.user = user || {};
+    writeSyncMeta({ userId: sync.user.id || null });
+    setSyncStatus("syncing");
+    try {
+      const remote = await fetchRemoteMeta();
+      if (!remote) {
+        sync.rowId = null;
+        sync.rev = 0;
+        if (state.words.length) {
+          await pushSnapshot({ rowId: null });
+        } else {
+          writeSyncMeta({ rev: 0, lastSyncedAt: Date.now() });
+          setSyncStatus("idle");
+        }
+        return;
+      }
+      sync.rowId = remote.id;
+      sync.rev = Number(remote.rev) || 0;
+      const meta = readSyncMeta();
+      const localDirty = Number(meta.localSavedAt || 0) > Number(meta.lastSyncedAt || 0);
+      const sameAccount = meta.userId && sync.user.id && meta.userId === sync.user.id;
+      if (!localDirty && sameAccount && Number(meta.rev) === sync.rev) {
+        writeSyncMeta({ lastSyncedAt: Date.now() });
+        setSyncStatus("idle");
+        return;
+      }
+      const full = await fetchRemotePayload();
+      if (!full) {
+        setSyncStatus("idle");
+        return;
+      }
+      const remoteWords = Array.isArray(full.payload && full.payload.words) ? full.payload.words : [];
+      const localCount = state.words.filter((word) => word.status !== "deleted").length;
+      if (!localCount && remoteWords.length) {
+        applySnapshot(full.payload);
+        writeSyncMeta({ rev: sync.rev, lastSyncedAt: Date.now() });
+        showToast(`已从账号恢复 ${remoteWords.length} 个词`);
+      } else if (localCount > 0) {
+        applySnapshot(full.payload, { merge: true });
+        await pushSnapshot({ baseRev: sync.rev, rowId: sync.rowId });
+        showToast("已把这台设备的词和云端合并");
+      } else {
+        writeSyncMeta({ rev: sync.rev, lastSyncedAt: Date.now() });
+        setSyncStatus("idle");
+      }
+    } catch (error) {
+      setSyncStatus("error", describeCloudError(error));
+    }
+  }
+
+  async function syncNow({ silent = false } = {}) {
+    if (!sync.user || sync.busy) return;
+    try {
+      setSyncStatus("syncing");
+      const remote = await fetchRemoteMeta();
+      if (!remote) {
+        if (state.words.length) await pushSnapshot({ rowId: null });
+        else setSyncStatus("idle");
+        return;
+      }
+      sync.rowId = remote.id;
+      const remoteRev = Number(remote.rev) || 0;
+      if (remoteRev > sync.rev) {
+        const full = await fetchRemotePayload();
+        if (full) {
+          applySnapshot(full.payload, { merge: true });
+          sync.rev = remoteRev;
+          if (!silent) showToast("已拉取云端的最新词库");
+        }
+      } else if (remoteRev === sync.rev) {
+        writeSyncMeta({ lastSyncedAt: Date.now() });
+        setSyncStatus("idle");
+        if (!silent) showToast("已经是最新的了");
+        return;
+      }
+      if (state.words.length) {
+        await pushSnapshot({ baseRev: sync.rev, rowId: sync.rowId });
+      } else {
+        setSyncStatus("idle");
+      }
+    } catch (error) {
+      setSyncStatus("error", describeCloudError(error));
+      if (!silent) showToast(sync.message);
+    }
+  }
+
+  function startCodeCountdown() {
+    window.clearInterval(sync.codeTimer);
+    let left = 60;
+    if (!syncEl.sendCode) return;
+    syncEl.sendCode.disabled = true;
+    const tick = () => {
+      if (left <= 0) {
+        window.clearInterval(sync.codeTimer);
+        syncEl.sendCode.textContent = "获取验证码";
+        syncEl.sendCode.disabled = false;
+        return;
+      }
+      syncEl.sendCode.textContent = `${left}s 后重发`;
+      left -= 1;
+    };
+    tick();
+    sync.codeTimer = window.setInterval(tick, 1000);
+  }
+
+  async function requestLoginCode() {
+    if (sync.unsupported) {
+      setAccountError(sync.message || "这个网址还不能用云同步");
+      return;
+    }
+    const cloud = ensureCloud();
+    if (!cloud) {
+      setAccountError("登录组件没加载成功，检查网络后刷新页面");
+      return;
+    }
+    const phone = String((syncEl.phone && syncEl.phone.value) || "").replace(/\D/g, "");
+    if (!/^1\d{10}$/.test(phone)) {
+      setAccountError("请输入正确的 11 位手机号");
+      return;
+    }
+    setAccountError("");
+    syncEl.sendCode.disabled = true;
+    syncEl.sendCode.textContent = "发送中…";
+    const sent = await cloud.auth.sendOtp({ phone });
+    if (sent.error) {
+      setAccountError(describeCloudError(sent.error));
+      syncEl.sendCode.disabled = false;
+      syncEl.sendCode.textContent = "获取验证码";
+      return;
+    }
+    sync.pendingOtp = {
+      phone,
+      verificationId: sent.data.verificationId,
+      isExistingUser: sent.data.isExistingUser
+    };
+    startCodeCountdown();
+    if (syncEl.code) syncEl.code.focus();
+  }
+
+  async function submitLoginCode() {
+    const cloud = ensureCloud();
+    if (!cloud) {
+      setAccountError("登录组件没加载成功，检查网络后刷新页面");
+      return;
+    }
+    const phone = String((syncEl.phone && syncEl.phone.value) || "").replace(/\D/g, "");
+    const token = String((syncEl.code && syncEl.code.value) || "").trim();
+    if (!sync.pendingOtp || sync.pendingOtp.phone !== phone) {
+      setAccountError("请先获取验证码");
+      return;
+    }
+    if (!/^\d{4,8}$/.test(token)) {
+      setAccountError("请输入收到的验证码");
+      return;
+    }
+    setAccountError("");
+    syncEl.verify.disabled = true;
+    syncEl.verify.textContent = "登录中…";
+    const completed = await cloud.auth.verifyOtp({
+      phone,
+      verificationId: sync.pendingOtp.verificationId,
+      isExistingUser: sync.pendingOtp.isExistingUser,
+      token
+    });
+    syncEl.verify.disabled = false;
+    syncEl.verify.textContent = "登录 / 注册";
+    if (completed.error) {
+      setAccountError(describeCloudError(completed.error));
+      return;
+    }
+    const user = (completed.data && completed.data.user) || null;
+    if (!user) {
+      setAccountError("登录没有完成，请重试");
+      return;
+    }
+    sync.pendingOtp = null;
+    if (syncEl.code) syncEl.code.value = "";
+    await enterSignedIn(user);
+    closeAccountDialog();
+  }
+
+  async function startWechatLogin() {
+    if (sync.unsupported) {
+      setAccountError(sync.message || "这个网址还不能用云同步");
+      return;
+    }
+    const cloud = ensureCloud();
+    if (!cloud) {
+      setAccountError("登录组件没加载成功，检查网络后刷新页面");
+      return;
+    }
+    if (typeof cloud.auth.signInWithOAuth !== "function") {
+      setAccountError("当前版本不支持微信登录，请用手机号登录");
+      return;
+    }
+    setAccountError("");
+    try {
+      const { data, error } = await cloud.auth.signInWithOAuth({
+        provider: "wechat",
+        redirectTo: `${location.origin}/`
+      });
+      if (error) {
+        setAccountError(describeCloudError(error));
+        return;
+      }
+      location.assign(data.url);
+    } catch (error) {
+      setAccountError(describeCloudError(error));
+    }
+  }
+
+  async function processOAuthCallback() {
+    const url = new URL(location.href);
+    if (!url.searchParams.has("code") && !url.searchParams.has("error")) return;
+    const provider = url.searchParams.get("provider");
+    const cloud = ensureCloud();
+    if (!cloud) return;
+    let result = null;
+    if (provider === "wechat" && typeof cloud.auth.handleWechatWebCallback === "function") {
+      result = await cloud.auth.handleWechatWebCallback();
+    } else if (provider === "workbuddy" && typeof cloud.auth.handleWorkBuddyCallback === "function") {
+      result = await cloud.auth.handleWorkBuddyCallback();
+    } else {
+      return;
+    }
+    if (result && result.error) setAccountError(describeCloudError(result.error));
+    for (const key of ["code", "state", "provider"]) url.searchParams.delete(key);
+    history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  async function signOutAccount() {
+    const cloud = ensureCloud();
+    try {
+      if (cloud) await cloud.auth.signOut();
+    } catch {
+      /* 退出失败也把本地状态清掉 */
+    }
+    sync.user = null;
+    sync.rowId = null;
+    sync.rev = 0;
+    sync.pendingOtp = null;
+    window.clearTimeout(sync.timer);
+    writeSyncMeta({ userId: null, rev: 0, lastSyncedAt: 0 });
+    setSyncStatus("signed-out");
+    closeAccountDialog();
+    showToast("已退出登录，本机词库还在");
+  }
+
+  function openAccountDialog() {
+    renderAccount();
+    setAccountError("");
+    if (syncEl.dialog && !syncEl.dialog.open) syncEl.dialog.showModal();
+    if (!sync.user) ensureSyncAvailable();
+  }
+
+  function closeAccountDialog() {
+    if (syncEl.dialog && syncEl.dialog.open) syncEl.dialog.close();
+  }
+
+  function bindAccountEvents() {
+    if (sync.started) return;
+    sync.started = true;
+    const guard = (handler) => (...args) => {
+      Promise.resolve(handler(...args)).catch((error) => setAccountError(describeCloudError(error)));
+    };
+    syncEl.button?.addEventListener("click", openAccountDialog);
+    syncEl.close?.addEventListener("click", closeAccountDialog);
+    syncEl.sendCode?.addEventListener("click", guard(requestLoginCode));
+    syncEl.verify?.addEventListener("click", guard(submitLoginCode));
+    syncEl.wechat?.addEventListener("click", guard(startWechatLogin));
+    syncEl.syncNow?.addEventListener("click", () => syncNow());
+    syncEl.signOut?.addEventListener("click", guard(signOutAccount));
+    syncEl.phone?.addEventListener("input", () => setAccountError(""));
+    syncEl.code?.addEventListener("input", () => setAccountError(""));
+    syncEl.code?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") submitLoginCode();
+    });
+    window.addEventListener("online", () => syncNow({ silent: true }));
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") syncNow({ silent: true });
+    });
+  }
+
+  async function initAccount() {
+    bindAccountEvents();
+    renderAccount();
+    const cloud = ensureCloud();
+    if (!cloud) return;
+    try {
+      await processOAuthCallback();
+      const { data: session } = await cloud.auth.getSession();
+      if (!session || !session.user) {
+        setSyncStatus("signed-out");
+        return;
+      }
+      await enterSignedIn(session.user);
+    } catch (error) {
+      setSyncStatus("error", describeCloudError(error));
+    }
+  }
+
   function loadWords() {
     try {
       const parsed = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
@@ -461,10 +1084,12 @@
 
   function saveWords() {
     localStorage.setItem(WORDS_KEY, JSON.stringify(state.words));
+    markLocalChange();
   }
 
   function saveSettings() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+    markLocalChange();
   }
 
   function saveApiConfig() {
@@ -2921,4 +3546,5 @@
     window.setTimeout(openApiDialog, 100);
   }
   registerServiceWorker();
+  initAccount();
 })();

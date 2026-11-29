@@ -88,7 +88,8 @@ http://127.0.0.1:8080/reader/
 - 生词、阅读设置、API 配置主要保存在 `localStorage`
 - 文档、原始 PDF、译文、批注、问答记录保存在 IndexedDB
 - IndexedDB 名称：`cizhe-reader`
-- 数据只保存在当前浏览器，没有账号同步
+- 登录账号后，**只有生词和阅读设置**会同步到云端（WorkBuddy 云服务，表 `cizhe_snapshots`，一行一用户，RLS 只允许本人读写）；文档、PDF、译文、批注、问答都不上传
+- 不登录时仍然是纯本地应用；云同步只在发布域名上可用，其它来源会显示"未开通"提示并禁用登录表单
 - DeepSeek API Key 由用户在本机配置，源码和发布包中不包含密钥
 - **例外：内置词表 `BUILT_IN_MEANINGS` 没覆盖、且当前还没有释义的单词，会回落到公共翻译接口 `api.mymemory.translated.net`（`app.js` 的 `translateWord()`，由 `hydrateMissingMeanings()` 调用），词条原文会被发送给第三方。** 只有词条本身外发，不含上下文和文档内容；阅读器（`reader/`）不走这条回落
 - 不要把用户的 IndexedDB 数据、浏览器 profile 或 API Key 附给第三方
@@ -132,7 +133,7 @@ http://127.0.0.1:8080/reader/
 
 | 位置 | 要改什么 | 处数 |
 | --- | --- | --- |
-| 首页 | `index.html` 里 `styles.css?v=` 和 `app.js?v=` 两处 | 2 |
+| 首页 | `index.html` 里 `styles.css?v=`、`app.js?v=`、`vendor/workbuddy-cloud.js?v=` 三处 | 3 |
 | 首页 | `sw.js` 的 `V`（同时把 `CACHE_NAME` 的 `cizhe-shell-vN` 递增） | 2 |
 | 阅读器 | `reader/index.html` 里 `styles.css?v=` 和 `app.js?v=` 两处 | 2 |
 | 阅读器 | `reader/sw.js` 的 `READER_VERSION` | 1 |
@@ -305,6 +306,21 @@ ability<TAB>n. 能力，能耐；才能<TAB>əˈbiliti
 
 默认预设是 DeepSeek，也支持 OpenAI 兼容接口和自定义接口。
 
+## 账号与跨设备同步
+
+登录后把生词和设置整包同步到云端，换设备登录同一账号即可恢复。
+
+- SDK：`vendor/workbuddy-cloud.js`（`@tencent-ai/workbuddy-cloud-sdk` 的 IIFE 构建，随仓库分发，不走 CDN——CDN 挂掉会阻塞整页脚本）
+- 配置：`app.js` 顶部 `CLOUD_CONFIG`（`endpoint` / `oauthRelayBaseUrl` / `publishableKey`），来自云服务 `publicConfig`，可公开
+- 登录方式：手机号验证码（首选）、微信网页授权（`signInWithOAuth` + 回调分发）
+- 数据表：`cizhe_snapshots`，`owner_id TEXT DEFAULT auth.uid()`，唯一索引保证一人一行，四个策略都按 `owner_id = auth.uid()`
+- 同步模型：**整包快照 + 版本号乐观锁**。`payload` 含 `{v, savedAt, words, settings}`；写回时 `update ... eq(id).eq(rev)`，命中 0 行即视为冲突，拉云端合并后重推一次
+- 合并规则：词按 `term` 小写去重，同词取 `statusChangedAt || createdAt` 更新的一条；设置取云端
+- 触发时机：`saveWords()` / `saveSettings()` 后 1.4s 防抖推送；页面重新可见、`online` 事件时静默拉取
+- 本地元数据：`cizhe.sync.v1` 存 `{rev, userId, lastSyncedAt, localSavedAt}`，`localSavedAt > lastSyncedAt` 才认为本机有未推送改动
+- 未登录一律不发请求；当前域名不可用时会先做一次探测，失败则在弹窗里提示并禁用表单，避免白发一条短信
+- 不做的事情：阅读器文档、PDF、批注、问答不同步；没有服务端渲染；不在前端保存任何长期密钥
+
 ## 已知限制
 
 - 双栏识别目前针对常见两栏论文，尚未完整覆盖三栏、侧注和复杂浮动版面
@@ -313,7 +329,8 @@ ability<TAB>n. 能力，能耐；才能<TAB>əˈbiliti
 - 原文/译文只能做到段落级同步，无法保证每一行像素级对齐
 - 重新解析后会按原文哈希迁移已有译文，但原文本身变化时可能无法复用
 - 扫描版 PDF 仍不支持
-- 没有账号系统、服务端数据库或跨设备同步
+- 云同步只能同步生词和设置；阅读器里的文档、批注不同步
+- 云同步只在发布域名可用；同一份代码在其它域名下会禁用登录表单
 - 中文 OCR 只输出文本，不参与生词提取（提取规则只匹配英文字母）
 - 拍照识别按整张或矩形区域处理，没有透视矫正，倾斜拍摄会降低准确率
 - 词书词表来自公开词库整理，释义只保留 1–2 个常见义项，个别词会缺义项
