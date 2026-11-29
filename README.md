@@ -5,7 +5,7 @@
 
 - 在线使用：https://shiganxi-haha.github.io/cizhe/
 - 阅读器：https://shiganxi-haha.github.io/cizhe/reader/
-- 当前版本：阅读器 v57
+- 当前版本：阅读器 v57 · [下载完整包（源码 + 部署快照 + Git 历史）](https://github.com/shiganxi-haha/cizhe/releases/tag/v57)
 
 ## 怎么打开
 
