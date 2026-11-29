@@ -4145,7 +4145,16 @@
             Math.max(left.y, right.y) -
               Math.min(left.y + left.height, right.y + right.height)
           );
-          return horizontalGap <= 80 && verticalGap <= 80;
+          const verticalOverlap = Math.max(
+            0,
+            Math.min(left.y + left.height, right.y + right.height) -
+              Math.max(left.y, right.y)
+          );
+          const sameFigureBand =
+            verticalOverlap >= Math.min(left.height, right.height) * 0.55 &&
+            left.height >= viewport.height * 0.1 &&
+            right.height >= viewport.height * 0.1;
+          return sameFigureBand || (horizontalGap <= 80 && verticalGap <= 80);
         });
         if (!target) {
           target = { ...layout, bounds: { ...layout.bounds } };
@@ -4166,15 +4175,24 @@
       return merged
         .map((layout) => {
           const bounds = layout.bounds;
+          const fullWidthFigure =
+            bounds.width >= viewport.width * 0.18 &&
+            bounds.height >= viewport.height * 0.12;
           const x = Math.max(0, bounds.x - 10);
           const y = Math.max(0, bounds.y - 10);
+          const figureX = fullWidthFigure
+            ? viewport.width * 0.055
+            : Math.max(0, x);
+          const figureWidth = fullWidthFigure
+            ? viewport.width * 0.89
+            : bounds.width + 20;
           return {
             ...layout,
             assetKind: "figure",
             bounds: {
-              x,
+              x: figureX,
               y,
-              width: Math.min(viewport.width - x, bounds.width + 20),
+              width: Math.min(viewport.width - figureX, figureWidth),
               height: Math.min(viewport.height - y, bounds.height + 20)
             }
           };
