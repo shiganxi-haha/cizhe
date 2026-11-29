@@ -3985,7 +3985,7 @@
       }
       return text.replace(/\s+/g, " ").trim();
     };
-    const splitGap = Math.max(22, median(usable.map((item) => item.height)) * 2.2);
+    const splitGap = Math.max(7, median(usable.map((item) => item.height)) * 0.75);
     const splitLines = [];
     for (const source of lines) {
       const ordered = [...source.items].sort((a, b) => a.x - b.x);
@@ -4033,7 +4033,7 @@
         span.right > middle + contentWidth * 0.035;
       const wide =
         crossesCenter &&
-        span.right - span.left > contentWidth * 0.16;
+        span.right - span.left > contentWidth * 0.62;
       span.column = wide
         ? "wide"
         : (span.left + span.right) / 2 < middle
@@ -4050,8 +4050,8 @@
     let left = [];
     let right = [];
     const flushColumns = () => {
-      left.sort((a, b) => b.y - a.y || a.left - b.left);
-      right.sort((a, b) => b.y - a.y || a.left - b.left);
+      left.sort((a, b) => b.line.y - a.line.y || a.left - b.left);
+      right.sort((a, b) => b.line.y - a.line.y || a.left - b.left);
       ordered.push(
         ...left.map((span) => ({ ...span.line, column: "left" })),
         ...right.map((span) => ({ ...span.line, column: "right" }))
@@ -4233,6 +4233,7 @@
       const stack = [];
       const viewport = page.getViewport({ scale: 1 });
       const layouts = [];
+      const pathBoxes = [];
       for (let index = 0; index < operators.fnArray.length; index += 1) {
         const operation = operators.fnArray[index];
         const args = operators.argsArray[index];
@@ -4242,6 +4243,36 @@
           matrix = stack.pop() || [1, 0, 0, 1, 0, 0];
         } else if (operation === pdfjs.OPS.transform) {
           matrix = multiplyPdfMatrix(matrix, args);
+        } else if (operation === pdfjs.OPS.constructPath) {
+          const rect = args?.[2];
+          if (!Array.isArray(rect) || rect.length !== 4) continue;
+          const [x1, y1, x2, y2] = rect.map(Number);
+          const raw = {
+            x: Math.min(x1, x2),
+            y: Math.min(y1, y2),
+            width: Math.abs(x2 - x1),
+            height: Math.abs(y2 - y1)
+          };
+          if (
+            raw.width < 2 ||
+            raw.height < 2 ||
+            raw.x < -5 ||
+            raw.y < -5 ||
+            raw.x + raw.width < 0 ||
+            raw.y + raw.height < 0 ||
+            raw.x > viewport.width ||
+            raw.y > viewport.height
+          ) {
+            continue;
+          }
+          const x = Math.max(0, raw.x);
+          const y = Math.max(0, raw.y);
+          pathBoxes.push({
+            x,
+            y,
+            width: Math.min(viewport.width - x, raw.width),
+            height: Math.min(viewport.height - y, raw.height)
+          });
         } else if (imageOps.has(operation)) {
           const bounds = pdfImageBounds(matrix);
           if (
@@ -4262,8 +4293,55 @@
           });
         }
       }
+      const vectorClusters = [];
+      for (const box of pathBoxes) {
+        let target = vectorClusters.find((cluster) => {
+          const horizontalGap = Math.max(
+            0,
+            Math.max(cluster.x, box.x) -
+              Math.min(cluster.x + cluster.width, box.x + box.width)
+          );
+          const verticalGap = Math.max(
+            0,
+            Math.max(cluster.y, box.y) -
+              Math.min(cluster.y + cluster.height, box.y + box.height)
+          );
+          return horizontalGap <= 18 && verticalGap <= 18;
+        });
+        if (!target) {
+          target = { ...box, count: 1 };
+          vectorClusters.push(target);
+          continue;
+        }
+        const x = Math.min(target.x, box.x);
+        const y = Math.min(target.y, box.y);
+        target.width = Math.max(target.x + target.width, box.x + box.width) - x;
+        target.height = Math.max(target.y + target.height, box.y + box.height) - y;
+        target.x = x;
+        target.y = y;
+        target.count += 1;
+      }
+      const vectorLayouts = vectorClusters
+        .filter((cluster) =>
+          cluster.count >= 8 &&
+          cluster.width >= viewport.width * 0.12 &&
+          cluster.height >= viewport.height * 0.06
+        )
+        .map((cluster) => ({
+          type: "image",
+          level: 0,
+          text: "",
+          page: pageNumber,
+          bounds: {
+            x: cluster.x,
+            y: cluster.y,
+            width: cluster.width,
+            height: cluster.height
+          },
+          assetKind: "figure"
+        }));
       const merged = [];
-      for (const layout of layouts) {
+      for (const layout of layouts.concat(vectorLayouts)) {
         let target = merged.find((candidate) => {
           const left = candidate.bounds;
           const right = layout.bounds;
@@ -4340,6 +4418,12 @@
 
   function orderPdfLayoutBlocks(blocks, viewport) {
     if (blocks.length < 2) return blocks;
+    blocks = [...blocks].sort((left, right) => {
+      const leftY = left.bounds ? left.bounds.y + left.bounds.height : 0;
+      const rightY = right.bounds ? right.bounds.y + right.bounds.height : 0;
+      return rightY - leftY ||
+        (left.bounds?.x || 0) - (right.bounds?.x || 0);
+    });
     const withBounds = blocks.filter((block) => block.bounds);
     if (!withBounds.length) return blocks;
     const contentLeft = Math.min(...withBounds.map((block) => block.bounds.x));
@@ -4361,7 +4445,7 @@
         right > middle + contentWidth * 0.035;
       const wide =
         block.column === "wide" ||
-        (crossesCenter && block.bounds.width > contentWidth * 0.34);
+        (crossesCenter && block.bounds.width > contentWidth * 0.62);
       block.column = wide
         ? "wide"
         : center < middle
