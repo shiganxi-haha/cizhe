@@ -14,6 +14,9 @@
   --coral: #e38c6e;
   --coral-deep: #b96349;
   --coral-soft: #f5ded4;
+  --teal: #2f6b78;
+  --teal-deep: #24525c;
+  --teal-soft: #d7e6e9;
   --shadow: 0 18px 50px rgba(55, 47, 36, 0.08);
   --shadow-small: 0 8px 24px rgba(55, 47, 36, 0.07);
   --radius: 26px;
@@ -2557,6 +2560,10 @@ main {
   background: #b08b5a;
 }
 
+.book-card[data-tone="teal"]::before {
+  background: var(--teal);
+}
+
 .book-card-top {
   display: flex;
   align-items: center;
@@ -2590,6 +2597,11 @@ main {
 .book-card[data-tone="sand"] .book-badge {
   background: rgba(176, 139, 90, 0.16);
   color: #8a6839;
+}
+
+.book-card[data-tone="teal"] .book-badge {
+  background: var(--teal-soft);
+  color: var(--teal-deep);
 }
 
 .book-card-count {
@@ -2639,6 +2651,10 @@ main {
 
 .book-card[data-tone="sand"] .book-progress span {
   background: #b08b5a;
+}
+
+.book-card[data-tone="teal"] .book-progress span {
+  background: var(--teal);
 }
 
 .book-card-foot {
@@ -2903,6 +2919,49 @@ main {
   color: var(--faint);
   font-size: 11px;
   line-height: 1.7;
+}
+
+/* 奇数本时最后一张横向铺满，避免右下留空 */
+@media (min-width: 681px) {
+  .book-shelf > .book-card:nth-child(odd):last-child {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "top top"
+      "title foot"
+      "desc foot"
+      "bar bar";
+    column-gap: 44px;
+    align-items: start;
+  }
+
+  .book-shelf > .book-card:nth-child(odd):last-child > .book-card-top {
+    grid-area: top;
+  }
+
+  .book-shelf > .book-card:nth-child(odd):last-child > h2 {
+    grid-area: title;
+    margin-top: 14px;
+  }
+
+  .book-shelf > .book-card:nth-child(odd):last-child > p {
+    grid-area: desc;
+  }
+
+  .book-shelf > .book-card:nth-child(odd):last-child > .book-progress {
+    grid-area: bar;
+    margin-top: 18px;
+  }
+
+  .book-shelf > .book-card:nth-child(odd):last-child > .book-card-foot {
+    grid-area: foot;
+    align-self: center;
+    justify-content: flex-end;
+    gap: 18px;
+    margin-top: 0;
+    padding-bottom: 6px;
+  }
 }
 
 @media (max-width: 900px) {

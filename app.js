@@ -230,6 +230,15 @@
       count: 5044,
       desc: "考研英语一、二的常见词，含学术语境常用表达。",
       file: "./data/wordbooks/kaoyan.txt"
+    },
+    {
+      id: "medical",
+      title: "医学词汇",
+      badge: "医学",
+      tone: "teal",
+      count: 980,
+      desc: "解剖、生理、病理、药理与临床常用术语，读文献和病例够用。",
+      file: "./data/wordbooks/medical.txt"
     }
   ];
 

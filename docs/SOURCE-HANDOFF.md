@@ -3,7 +3,7 @@
 ## 项目概况
 
 - 项目名称：遮词
-- 当前源码版本：v58（阅读器）· 首页资源 v10
+- 当前源码版本：v58（阅读器）· 首页资源 v11
 - 公开仓库：https://github.com/shiganxi-haha/cizhe
 - 部署地址：https://shiganxi-haha.github.io/cizhe/
 - 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
@@ -28,11 +28,12 @@
 ├─ .nojekyll           GitHub Pages 关闭 Jekyll，子路径部署用
 ├─ README.md
 ├─ data/
-│  └─ wordbooks/      内置词书词表（高考 / 四级 / 六级 / 考研）
+│  └─ wordbooks/      内置词书词表（高考 / 四级 / 六级 / 考研 / 医学）
 │     ├─ gaokao.txt
 │     ├─ cet4.txt
 │     ├─ cet6.txt
 │     ├─ kaoyan.txt
+│     ├─ medical.txt
 │     └─ README.md    词表来源与格式说明
 ├─ docs/
 │  └─ SOURCE-HANDOFF.md  本文件
@@ -203,7 +204,7 @@ http://127.0.0.1:8080/reader/
 
 ## 词书（内置词汇表）
 
-首页「词书」页提供四本内置词书：高考词汇、四级词汇、六级词汇、考研词汇。选词后，词条以 `source` = 词书标题（如「高考词汇」）写进同一个 `cizhe.words.v1`，进入正常的生词卡复习流程。
+首页「词书」页提供五本内置词书：高考词汇、四级词汇、六级词汇、考研词汇、医学词汇。选词后，词条以 `source` = 词书标题（如「高考词汇」）写进同一个 `cizhe.words.v1`，进入正常的生词卡复习流程。
 
 数据格式（`data/wordbooks/*.txt`，UTF-8、LF、无 BOM）：
 
@@ -262,7 +263,8 @@ ability<TAB>n. 能力，能耐；才能
 - 中文 OCR 只输出文本，不参与生词提取（提取规则只匹配英文字母）
 - 拍照识别按整张或矩形区域处理，没有透视矫正，倾斜拍摄会降低准确率
 - 词书词表来自公开词库整理，释义只保留 1–2 个常见义项，个别词会缺义项
-- 词书首次打开要联网拉取对应 txt（约 130–280 KB），之后走 Service Worker 缓存
+- 词书首次打开要联网拉取对应 txt（约 23–280 KB），之后走 Service Worker 缓存
+- 医学词表约 980 词，偏基础与临床通用术语，不含各专科细分病名、药物商品名
 
 ## 建议其他 AI 修改时优先检查
 
