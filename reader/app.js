@@ -3919,7 +3919,7 @@
       line.height = Math.max(line.height, item.height);
     }
 
-    return lines.map((line) => {
+    const lineText = (line) => {
       line.items.sort((a, b) => a.x - b.x);
       let text = "";
       let previousEnd = null;
@@ -3939,8 +3939,94 @@
         }
         previousEnd = item.x + item.width;
       }
-      return { ...line, text: text.replace(/\s+/g, " ").trim() };
-    }).filter((line) => line.text);
+      return text.replace(/\s+/g, " ").trim();
+    };
+    const splitGap = Math.max(22, median(usable.map((item) => item.height)) * 2.2);
+    const splitLines = [];
+    for (const source of lines) {
+      const ordered = [...source.items].sort((a, b) => a.x - b.x);
+      let segment = [];
+      let previousEnd = null;
+      const flush = () => {
+        if (!segment.length) return;
+        const line = {
+          y: source.y,
+          height: Math.max(...segment.map((item) => item.height)),
+          items: segment
+        };
+        line.text = lineText(line);
+        if (line.text) splitLines.push(line);
+        segment = [];
+      };
+      for (const item of ordered) {
+        if (previousEnd !== null && item.x - previousEnd > splitGap) flush();
+        segment.push(item);
+        previousEnd = item.x + item.width;
+      }
+      flush();
+    }
+    return splitLines.sort((a, b) => b.y - a.y || a.items[0].x - b.items[0].x);
+  }
+
+  function orderPdfLines(lines) {
+    if (lines.length < 4) return lines;
+    const spans = lines.map((line) => {
+      const starts = line.items.map((item) => item.x);
+      const ends = line.items.map((item) => item.x + item.width);
+      return {
+        line,
+        left: Math.min(...starts),
+        right: Math.max(...ends)
+      };
+    });
+    const contentLeft = Math.min(...spans.map((span) => span.left));
+    const contentRight = Math.max(...spans.map((span) => span.right));
+    const contentWidth = Math.max(1, contentRight - contentLeft);
+    const middle = contentLeft + contentWidth / 2;
+    for (const span of spans) {
+      const crossesCenter =
+        span.left < middle - contentWidth * 0.035 &&
+        span.right > middle + contentWidth * 0.035;
+      const wide =
+        crossesCenter &&
+        span.right - span.left > contentWidth * 0.16;
+      span.column = wide
+        ? "wide"
+        : (span.left + span.right) / 2 < middle
+          ? "left"
+          : "right";
+    }
+    const leftCount = spans.filter((span) => span.column === "left").length;
+    const rightCount = spans.filter((span) => span.column === "right").length;
+    if (leftCount < 2 || rightCount < 2) {
+      return lines.map((line) => ({ ...line, column: "wide" }));
+    }
+
+    const ordered = [];
+    let left = [];
+    let right = [];
+    const flushColumns = () => {
+      left.sort((a, b) => b.y - a.y || a.left - b.left);
+      right.sort((a, b) => b.y - a.y || a.left - b.left);
+      ordered.push(
+        ...left.map((span) => ({ ...span.line, column: "left" })),
+        ...right.map((span) => ({ ...span.line, column: "right" }))
+      );
+      left = [];
+      right = [];
+    };
+    for (const span of spans) {
+      if (span.column === "wide") {
+        flushColumns();
+        ordered.push({ ...span.line, column: "wide" });
+      } else if (span.column === "left") {
+        left.push(span);
+      } else {
+        right.push(span);
+      }
+    }
+    flushColumns();
+    return ordered;
   }
 
   function pdfLayoutBounds(lines) {
@@ -3994,6 +4080,7 @@
         level,
         text: clean,
         page,
+        column: sourceLines[0]?.column || "wide",
         bounds: pdfLayoutBounds(sourceLines)
       });
     };
@@ -4011,6 +4098,7 @@
     };
 
     for (const line of lines) {
+      if (previousLine && previousLine.column !== line.column) flush();
       if (isPdfFormulaLine(line)) {
         flush();
         push("formula", line.text, 0, [line]);
@@ -4206,6 +4294,71 @@
     }
   }
 
+  function orderPdfLayoutBlocks(blocks, viewport) {
+    if (blocks.length < 2) return blocks;
+    const withBounds = blocks.filter((block) => block.bounds);
+    if (!withBounds.length) return blocks;
+    const contentLeft = Math.min(...withBounds.map((block) => block.bounds.x));
+    const contentRight = Math.max(
+      ...withBounds.map((block) => block.bounds.x + block.bounds.width)
+    );
+    const contentWidth = Math.max(1, contentRight - contentLeft);
+    const middle = contentLeft + contentWidth / 2;
+    for (const block of blocks) {
+      if (!block.bounds) {
+        block.column = "wide";
+        continue;
+      }
+      const left = block.bounds.x;
+      const right = left + block.bounds.width;
+      const center = (left + right) / 2;
+      const crossesCenter =
+        left < middle - contentWidth * 0.035 &&
+        right > middle + contentWidth * 0.035;
+      const wide =
+        block.column === "wide" ||
+        (crossesCenter && block.bounds.width > contentWidth * 0.34);
+      block.column = wide
+        ? "wide"
+        : center < middle
+          ? "left"
+          : "right";
+    }
+    const leftCount = blocks.filter((block) => block.column === "left").length;
+    const rightCount = blocks.filter((block) => block.column === "right").length;
+    if (leftCount < 2 || rightCount < 2) {
+      return blocks.sort((left, right) => {
+        const leftY = left.bounds ? left.bounds.y + left.bounds.height : 0;
+        const rightY = right.bounds ? right.bounds.y + right.bounds.height : 0;
+        return rightY - leftY ||
+          (left.bounds?.x || 0) - (right.bounds?.x || 0);
+      });
+    }
+
+    const ordered = [];
+    let left = [];
+    let right = [];
+    const flushColumns = () => {
+      left.sort((a, b) => b.bounds.y - a.bounds.y || a.bounds.x - b.bounds.x);
+      right.sort((a, b) => b.bounds.y - a.bounds.y || a.bounds.x - b.bounds.x);
+      ordered.push(...left, ...right);
+      left = [];
+      right = [];
+    };
+    for (const block of blocks) {
+      if (block.column === "wide") {
+        flushColumns();
+        ordered.push(block);
+      } else if (block.column === "left") {
+        left.push(block);
+      } else {
+        right.push(block);
+      }
+    }
+    flushColumns();
+    return ordered;
+  }
+
   async function parsePdfFile(file, reportProgress = setImportProgress) {
     reportProgress(0.04, "正在加载 PDF 引擎", "首次使用需要下载解析组件。");
     const pdfjs = await loadPdfJs();
@@ -4228,15 +4381,13 @@
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      const lines = groupPdfLines(content.items);
-      const pageLayout = pdfLinesToLayout(lines, pageNumber)
-        .concat(await pdfImageLayouts(pdfjs, page, pageNumber))
-        .sort((left, right) => {
-          const leftY = left.bounds ? left.bounds.y + left.bounds.height : 0;
-          const rightY = right.bounds ? right.bounds.y + right.bounds.height : 0;
-          return rightY - leftY || (left.bounds?.x || 0) - (right.bounds?.x || 0);
-        });
+      const lines = orderPdfLines(groupPdfLines(content.items));
       const pageViewport = page.getViewport({ scale: 1 });
+      const pageLayout = orderPdfLayoutBlocks(
+        pdfLinesToLayout(lines, pageNumber)
+          .concat(await pdfImageLayouts(pdfjs, page, pageNumber)),
+        pageViewport
+      );
       pageLayout.forEach((block, index) => {
         block.pageWidth = pageViewport.width;
         block.pageHeight = pageViewport.height;
