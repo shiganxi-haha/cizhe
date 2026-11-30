@@ -3,7 +3,9 @@
 // 触发：未写过 cizhe.onboard.v1 标记，且本机词库为空。
 // 强制：?onboard=1 重看，?onboard=0 关闭；预览参数（preview/seed/demo）下一律不启动。
 // 规则：除「配 AI」外每一步都能跳过；「配 AI」必须真的配置成功才继续。
-// 完成状态靠现有 DOM 判定（#apiStatusDot 的 is-configured、#accountSignedIn 的 hidden），不侵入主逻辑。
+// 防误触：跳过要二次确认（「继续看」占住原位）、确认后 450ms 内不可点、连点只推进一步、
+//        退出引导要连点两下且在 3 秒内有效。完成状态靠现有 DOM 判定
+//        （#apiStatusDot 的 is-configured、#accountSignedIn 的 hidden），不侵入主逻辑。
 (() => {
   "use strict";
 
@@ -91,11 +93,15 @@
   .cz-tour.is-suppressed .cz-tour-ring,
   .cz-tour.is-suppressed .cz-tour-bubble { display: none; }
   .cz-tour-ring { position: fixed; border: 2px solid #2e5f4d; border-radius: 14px; box-shadow: 0 0 0 5px rgba(46, 95, 77, 0.22); pointer-events: none; transition: all 0.16s ease; }
-  .cz-tour-bubble { position: fixed; width: min(326px, calc(100vw - 28px)); padding: 18px 18px 14px; border-radius: 16px; background: #fffdf8; color: #25231f; box-shadow: 0 22px 60px rgba(30, 26, 20, 0.28); pointer-events: auto; }
+  .cz-tour-bubble { position: fixed; box-sizing: border-box; width: min(326px, calc(100vw - 28px)); padding: 18px 18px 16px; border-radius: 16px; background: #fffdf8; color: #25231f; box-shadow: 0 22px 60px rgba(30, 26, 20, 0.28); pointer-events: auto; }
   .cz-tour-bubble.is-shaking { animation: cz-shake 0.32s ease; }
   @keyframes cz-shake { 25% { transform: translateX(-5px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-3px); } }
-  .cz-tour-kicker { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: #a49d91; font-size: 11px; letter-spacing: 0.16em; }
+  .cz-tour-kicker { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; color: #a49d91; font-size: 11px; letter-spacing: 0.16em; }
   .cz-tour-kicker b { color: #2e5f4d; font-weight: 600; letter-spacing: 0.04em; }
+  /* 退出收进气泡头部：右下角是拇指热区，放在那儿才容易被顺手按掉 */
+  .cz-tour-quit { margin: -6px -4px -6px 0; padding: 5px 7px; border: 0; border-radius: 6px; background: transparent; color: #b3ac9f; font-size: 11px; letter-spacing: 0.04em; cursor: pointer; }
+  .cz-tour-quit:hover { background: rgba(55, 50, 42, 0.06); color: #746f65; }
+  .cz-tour-quit.is-armed { background: rgba(150, 74, 60, 0.1); color: #964a3c; font-weight: 600; }
   .cz-tour h3 { margin: 0 0 6px; font-family: "Iowan Old Style", Baskerville, Georgia, serif; font-size: 19px; font-weight: 600; line-height: 1.35; }
   .cz-tour p { margin: 0; color: #746f65; font-size: 13.5px; line-height: 1.7; }
   .cz-tour-extra { margin-top: 8px; font-size: 12.5px; }
@@ -104,12 +110,20 @@
   .cz-tour-actions { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
   .cz-tour-primary { flex: 1; padding: 11px 16px; border: 0; border-radius: 10px; background: #2e5f4d; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
   .cz-tour-primary:hover { background: #224738; }
-  .cz-tour-skip { padding: 10px 12px; border: 1px solid rgba(55, 50, 42, 0.18); border-radius: 10px; background: transparent; color: #746f65; font-size: 13px; cursor: pointer; }
-  .cz-tour-skip:hover { border-color: #746f65; color: #25231f; }
   .cz-tour-hint { margin-top: 10px; color: #a49d91; font-size: 12px; text-align: center; }
-  .cz-tour-exit { position: fixed; right: 14px; bottom: 14px; padding: 7px 12px; border: 0; border-radius: 999px; background: rgba(255, 253, 248, 0.16); color: rgba(255, 253, 248, 0.78); font-size: 12px; cursor: pointer; pointer-events: auto; }
-  .cz-tour-exit:hover { background: rgba(255, 253, 248, 0.28); color: #fffdf8; }
-  @media (max-width: 420px) { .cz-tour-bubble { padding: 16px 15px 12px; } .cz-tour h3 { font-size: 17px; } }
+  /* 跳过是退路，不该和主操作并排抢手：单独一行、小字、虚线下划线 */
+  .cz-tour-skiprow { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(55, 50, 42, 0.08); display: flex; justify-content: center; }
+  .cz-tour-skip { padding: 5px 10px; border: 0; background: transparent; color: #a49d91; font-size: 12px; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+  .cz-tour-skip:hover { color: #746f65; }
+  /* 二次确认：「继续看」占原来的位置，手快连点只会点回引导本身 */
+  .cz-tour-confirm { display: flex; align-items: center; gap: 8px; width: 100%; }
+  /* 显式 display 会盖掉 UA 的 [hidden]，这两处必须自己兜住 */
+  .cz-tour-skiprow[hidden], .cz-tour-confirm[hidden] { display: none; }
+  .cz-tour-keep { flex: 1.6; padding: 8px 10px; border: 1px solid rgba(46, 95, 77, 0.28); border-radius: 8px; background: #f3f7f3; color: #2e5f4d; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .cz-tour-keep:hover { background: #e6eee8; }
+  .cz-tour-goskip { flex: 1; padding: 8px 10px; border: 1px solid rgba(55, 50, 42, 0.12); border-radius: 8px; background: transparent; color: #8d8779; font-size: 12.5px; cursor: pointer; }
+  .cz-tour-goskip:disabled { opacity: 0.4; cursor: not-allowed; }
+  @media (max-width: 420px) { .cz-tour-bubble { padding: 15px 15px 14px; } .cz-tour h3 { font-size: 17px; } }
   `;
 
   function injectStyle() {
@@ -130,17 +144,22 @@
       '<div class="cz-tour-blocker" data-side="bottom"></div>',
       '<div class="cz-tour-ring" hidden></div>',
       '<div class="cz-tour-bubble" role="dialog" aria-live="polite">',
-      '  <div class="cz-tour-kicker"><span>新手引导</span><b class="cz-tour-count"></b></div>',
+      '  <div class="cz-tour-kicker"><span>新手引导 · <b class="cz-tour-count"></b></span><button class="cz-tour-quit" type="button">退出引导</button></div>',
       '  <h3 class="cz-tour-title"></h3>',
       '  <p class="cz-tour-body"></p>',
       '  <div class="cz-tour-extra" hidden></div>',
       '  <div class="cz-tour-actions">',
       '    <button class="cz-tour-primary" type="button" hidden></button>',
-      '    <button class="cz-tour-skip" type="button">跳过</button>',
       '  </div>',
       '  <p class="cz-tour-hint"></p>',
-      '</div>',
-      '<button class="cz-tour-exit" type="button">退出引导</button>'
+      '  <div class="cz-tour-skiprow">',
+      '    <button class="cz-tour-skip" type="button">跳过这一步</button>',
+      '    <div class="cz-tour-confirm" hidden>',
+      '      <button class="cz-tour-keep" type="button">继续看</button>',
+      '      <button class="cz-tour-goskip" type="button" disabled>确定跳过</button>',
+      '    </div>',
+      '  </div>',
+      '</div>'
     ].join("");
     document.body.appendChild(root);
     return root;
@@ -153,6 +172,12 @@
   let planned = [];
   let timer = null;
   let dialogSeen = false;
+  let skipConfirming = false;
+  let skipEnableTimer = null;
+  let skipResetTimer = null;
+  let exitArmed = false;
+  let exitTimer = null;
+  let skippedSteps = 0;
 
   function blockers() {
     return root.querySelectorAll(".cz-tour-blocker");
@@ -168,12 +193,21 @@
     localStorage.setItem(FLAG_KEY, reason === "quit" ? "quit" : "done");
     if (timer) window.clearInterval(timer);
     timer = null;
+    if (skipEnableTimer) window.clearTimeout(skipEnableTimer);
+    if (skipResetTimer) window.clearTimeout(skipResetTimer);
+    if (exitTimer) window.clearTimeout(exitTimer);
+    skipEnableTimer = null;
+    skipResetTimer = null;
+    exitTimer = null;
     document.removeEventListener("click", onDocumentClick, true);
     if (!root) return;
     if (reason === "done") {
+      const tail = skippedSteps
+        ? `<p>你跳过了 ${skippedSteps} 步。想补上，教程页底部有「重看新手引导」。</p>`
+        : '<p>想再看一遍，教程页底部有「重看新手引导」。</p>';
       ui.bubble.innerHTML = '<div class="cz-tour-kicker"><span>新手引导</span><b>完成</b></div>'
         + '<h3>可以开始用了</h3>'
-        + '<p>想再看一遍，教程页底部有「重看新手引导」。</p>';
+        + tail;
       window.setTimeout(() => { root.hidden = true; root.remove(); root = null; }, 2200);
       return;
     }
@@ -213,14 +247,30 @@
 
   function placeBubble(rect) {
     const bubble = ui.bubble;
-    const gap = 16;
-    const height = bubble.offsetHeight || 210;
+    const gap = 14;
+    const margin = 12;
+    // 每次都重新量：跳过行、确认条都会改高度，用了旧值气泡就会顶出视口
+    bubble.style.maxHeight = "";
+    let height = bubble.offsetHeight || 210;
     const width = bubble.offsetWidth || 326;
     let left = rect.left + rect.width / 2 - width / 2;
-    left = Math.min(Math.max(12, left), window.innerWidth - width - 12);
-    let top = rect.bottom + gap;
-    if (top + height > window.innerHeight - 12) {
-      top = Math.max(12, rect.top - gap - height);
+    left = Math.min(Math.max(margin, left), window.innerWidth - width - margin);
+
+    const below = window.innerHeight - rect.bottom - gap - margin;
+    const above = rect.top - gap - margin;
+    let top;
+    if (height <= below) {
+      top = rect.bottom + gap;
+    } else if (height <= above) {
+      top = rect.top - gap - height;
+    } else {
+      // 上下都塞不下（矮屏 + 目标在中间）：贴空间大的一侧，超出部分在气泡内滚动
+      const preferBelow = below >= above;
+      const room = Math.max(120, preferBelow ? below : above);
+      bubble.style.maxHeight = `${room}px`;
+      bubble.style.overflowY = "auto";
+      height = bubble.offsetHeight || height;
+      top = preferBelow ? rect.bottom + gap : Math.max(margin, rect.top - gap - height);
     }
     bubble.style.left = `${left}px`;
     bubble.style.top = `${top}px`;
@@ -238,7 +288,8 @@
     const target = targetOf(current);
     if (!target) return;
     if (!target.contains(event.target)) return;
-    window.setTimeout(() => advance(), 140);
+    const at = stepIndex;
+    window.setTimeout(() => advance(at), 140);
   }
 
   function track() {
@@ -261,10 +312,54 @@
     placeBubble(rect);
   }
 
-  function advance() {
+  // from 是发起推进那一刻的步骤序号。手指没停稳会连点两下，若不校验，
+  // 第二下会把引导再推一步，四步能被两下点击吃掉——这正是「一路跳过」的来源。
+  function advance(from) {
     if (!current) return;
+    if (typeof from === "number" && from !== stepIndex) return;
     stepIndex += 1;
     showStep();
+  }
+
+  function resetSkipState() {
+    if (skipEnableTimer) window.clearTimeout(skipEnableTimer);
+    if (skipResetTimer) window.clearTimeout(skipResetTimer);
+    skipEnableTimer = null;
+    skipResetTimer = null;
+    skipConfirming = false;
+    ui.confirm.hidden = true;
+    ui.goskip.disabled = true;
+    ui.skip.hidden = !current || !current.allowSkip;
+    ui.skiprow.hidden = !current || !current.allowSkip;
+  }
+
+  // 跳过要点两次：第一下只把按钮换成「继续看 / 确定跳过」，
+  // 且「继续看」占住原来的位置，手快连点只会点回引导本身。
+  function enterSkipConfirm() {
+    if (!current || !current.allowSkip || skipConfirming) return;
+    skipConfirming = true;
+    const at = stepIndex;
+    ui.skip.hidden = true;
+    ui.confirm.hidden = false;
+    ui.goskip.disabled = true;
+    // 短锁：确认态刚出现时的双击第二下打不开门
+    skipEnableTimer = window.setTimeout(() => {
+      if (stepIndex === at) ui.goskip.disabled = false;
+    }, 450);
+    // 5 秒不理会就退回原样，避免确认态一直挂着被顺手点掉
+    skipResetTimer = window.setTimeout(() => {
+      if (stepIndex === at) resetSkipState();
+    }, 5000);
+  }
+
+  function disarmExit() {
+    if (exitTimer) window.clearTimeout(exitTimer);
+    exitTimer = null;
+    exitArmed = false;
+    const btn = root && root.querySelector(".cz-tour-quit");
+    if (!btn) return;
+    btn.classList.remove("is-armed");
+    btn.textContent = "退出引导";
   }
 
   function isVisible(el) {
@@ -303,16 +398,32 @@
     ui.extra.innerHTML = current.extraHtml || "";
     ui.primary.hidden = current.mode !== "wait";
     ui.primary.textContent = current.primary || "继续";
-    ui.skip.hidden = !current.allowSkip;
     ui.hint.textContent = current.mode === "click" ? "点高亮处继续" : "完成后自动继续";
+    resetSkipState();
     window.setTimeout(track, 260);
   }
 
   function bind() {
-    root.querySelector(".cz-tour-exit").addEventListener("click", () => finish("quit"));
-    ui.skip.addEventListener("click", () => {
-      if (!current || !current.allowSkip) return;
-      advance();
+    const exitBtn = root.querySelector(".cz-tour-quit");
+    exitBtn.addEventListener("click", () => {
+      // 退出＝放弃整段引导，第一下只「上膛」，3 秒内不补第二下就复位
+      if (!exitArmed) {
+        exitArmed = true;
+        exitBtn.classList.add("is-armed");
+        exitBtn.textContent = "再点一次退出";
+        exitTimer = window.setTimeout(disarmExit, 3000);
+        return;
+      }
+      finish("quit");
+    });
+    ui.skip.addEventListener("click", enterSkipConfirm);
+    ui.keep.addEventListener("click", resetSkipState);
+    ui.goskip.addEventListener("click", () => {
+      if (ui.goskip.disabled) return;
+      const at = stepIndex;
+      skippedSteps += 1;
+      resetSkipState();
+      advance(at);
     });
     ui.primary.addEventListener("click", () => {
       const target = targetOf(current);
@@ -349,6 +460,10 @@
     ui.extra = root.querySelector(".cz-tour-extra");
     ui.primary = root.querySelector(".cz-tour-primary");
     ui.skip = root.querySelector(".cz-tour-skip");
+    ui.skiprow = root.querySelector(".cz-tour-skiprow");
+    ui.keep = root.querySelector(".cz-tour-keep");
+    ui.confirm = root.querySelector(".cz-tour-confirm");
+    ui.goskip = root.querySelector(".cz-tour-goskip");
     ui.hint = root.querySelector(".cz-tour-hint");
     bind();
     stepIndex = 0;
@@ -362,7 +477,7 @@
         } catch {
           done = false;
         }
-        if (done) advance();
+        if (done) advance(stepIndex);
       }
     }, 220);
     window.addEventListener("resize", track);

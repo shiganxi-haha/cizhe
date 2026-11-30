@@ -6,7 +6,7 @@
 - 在线使用：https://shiganxi-haha.github.io/cizhe/
 - 阅读器：https://shiganxi-haha.github.io/cizhe/reader/
 - 使用教程：https://shiganxi-haha.github.io/cizhe/guide.html
-- 当前版本：阅读器 v65 · 首页资源 v25 · [下载完整包（源码 + 部署快照 + Git 历史）](https://github.com/shiganxi-haha/cizhe/releases/latest)
+- 当前版本：阅读器 v65 · 首页资源 v26 · [下载完整包（源码 + 部署快照 + Git 历史）](https://github.com/shiganxi-haha/cizhe/releases/latest)
 
 旧地址 `cizhe.app.workbuddy.host` 已停用：现在打开只显示一张"已搬家"提示页并自动跳转到这里（提示页源码是仓库根目录的 `migrate.html`，它被单独发布到旧应用，属于一次性产物）。
 
