@@ -3807,6 +3807,19 @@ main {
   margin-top: 8px;
 }
 
+.account-switch {
+  display: block;
+  margin: 12px auto 0;
+  color: var(--green-deep);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.account-switch:hover {
+  color: var(--ink);
+}
+
 .account-divider {
   display: flex;
   align-items: center;

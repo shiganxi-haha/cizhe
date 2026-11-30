@@ -3,9 +3,10 @@
 ## 项目概况
 
 - 项目名称：遮词
-- 当前源码版本：v61（阅读器）· 首页资源 v19
+- 当前源码版本：v62（阅读器）· 首页资源 v20
 - 公开仓库：https://github.com/shiganxi-haha/cizhe
-- 部署地址：https://cizhe.app.workbuddy.host/（分享码门控，GitHub Pages 仅为旧副本）
+- 部署地址：https://shiganxi-haha.github.io/cizhe/（GitHub Pages）
+- 后端：Supabase（Postgres + Auth 手机号密码 + Storage），配置见 `cloud.config.js`
 - 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
 - 使用教程：`guide.html`（站内静态页，8 节；第 2 节专门讲「连接 AI」——供应商对照、拿 Key、四个字段、测试连接、费用、密钥存放位置、报错对照表）。入口：首页顶栏绿色「教程」按钮 + 页头可关闭的提示条 + 页脚，阅读器书库头部。教程本身无 JS 依赖，内容改动不用动 app.js
 - **账号同步专用地址**：https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ —— 云服务按精确 Origin 放行，只有这个域名能登录；GitHub Pages 上登录会被云端以 `origin is not allowed for this client` 拒绝，页面会显示搬迁引导（导出备份 + 跳转正式网址）
@@ -78,13 +79,13 @@ http://127.0.0.1:8080/reader/
 
 ## 部署
 
-- 正式站点通过 WorkBuddy 托管发布到 `cizhe.app.workbuddy.host`，目录即发布目录，没有构建步骤，也没有 `dist/`
-- 该域名受分享码门控：裸域名返回 403，必须先访问 `/?sharecode=...` 拿到 `__wb_rsc` Cookie（30 天）才看得到内容
-- 云同步的 Origin 白名单只放行这个域名；GitHub Pages 上的旧副本（v15/v16，且没有 `guide.html`）登录必定失败，不要再当入口
-- 仓库根目录就是站点根目录；所有资源引用必须是相对路径，写成 `/app.js` 在子路径或反向代理下都会 404
-- `.nojekyll` 只为 GitHub Pages 副本保留，不影响正式站点
-- 不要提交 PDF、API Key、浏览器 profile、测试依赖目录
-- 发布后核对版本是否生效：`curl -s -b cookies.txt https://cizhe.app.workbuddy.host/sw.js | head -4`，看 `V` / `CACHE_NAME` 是否已递增
+- 站点托管在 GitHub Pages，仓库根目录即站点根目录，`main` 分支推送后自动重建，没有构建步骤，也没有 `dist/`
+- 页面以子路径 `/cizhe/` 发布，所有资源引用必须是相对路径；写成 `/app.js` 会 404
+- `.nojekyll` 必须保留，否则 Pages 会走 Jekyll
+- 后端在 Supabase 上独立部署，改前端不影响数据；建表脚本见 `docs/supabase-schema.sql`
+- `cloud.config.js` 里的项目 URL 与 anon key 必须和 Supabase 项目一致，否则登录会提示"后台还没配置好"
+- 不要提交 PDF、API Key、浏览器 profile、测试依赖目录；`anon key` 可以公开，`service_role key` 绝对不能进仓库
+- 发布后核对版本是否生效：`curl -s https://shiganxi-haha.github.io/cizhe/sw.js | head -4`，看 `V` / `CACHE_NAME` 是否已递增
 
 ## 数据和隐私
 
@@ -138,7 +139,7 @@ http://127.0.0.1:8080/reader/
 
 | 位置 | 要改什么 | 处数 |
 | --- | --- | --- |
-| 首页 | `index.html` 里 `styles.css?v=`、`app.js?v=`、`vendor/workbuddy-cloud.js?v=` 三处 | 3 |
+| 首页 | `index.html` 里 `styles.css?v=`、`app.js?v=`、`vendor/supabase.js?v=`、`vendor/cloud-adapter.js?v=`、`cloud.config.js?v=` 五处 | 5 |
 | 首页 | `sw.js` 的 `V`（同时把 `CACHE_NAME` 的 `cizhe-shell-vN` 递增） | 2 |
 | 阅读器 | `reader/index.html` 里 `styles.css?v=`、`app.js?v=`、`sync.js?v=` 三处 | 3 |
 | 阅读器 | `reader/sw.js` 的 `READER_VERSION` | 1 |
@@ -320,31 +321,22 @@ ability<TAB>n. 能力，能耐；才能<TAB>əˈbiliti
 
 公共部分：
 
-- SDK：`vendor/workbuddy-cloud.js`（`@tencent-ai/workbuddy-cloud-sdk` 的 IIFE 构建，随仓库分发，不走 CDN——CDN 挂掉会阻塞整页脚本）
-- 配置：`app.js` / `reader/sync.js` 顶部 `CLOUD_CONFIG`（`endpoint` / `oauthRelayBaseUrl` / `publishableKey`），来自云服务 `publicConfig`，可公开
-- 登录方式：手机号验证码（Otp，必须缓存 `verificationId` 与 `isExistingUser`）、微信网页授权（`signInWithOAuth` + 回调分发）
-- 未登录一律不发请求；打开弹窗时先做一次**只读探测**。注意：未登录被行级权限拒绝（401/403）是正常现象，不能据此判定"这个网址不能用"，只把其它错误当成环境不可用
-- 不在前端保存任何长期密钥；API 密钥始终只留本机
+- 客户端：`vendor/supabase.js`（官方 UMD 构建，随仓库分发，不走 CDN——CDN 挂掉会阻塞整页脚本）
+- 适配层：`vendor/cloud-adapter.js` —— 把 Supabase 包装成站点原本用的那套接口（`auth` / `database` / `storage`），换后端只替换这一个文件
+- 配置：`cloud.config.js` 里的 `window.CIZHE_CLOUD_CONFIG`（项目 URL + anon key + 桶名），都是可公开的前端凭据
+- 登录方式：手机号 + 密码（`signUp` / `signInWithPassword`）。Supabase 的 `phone` 必须是 E.164（`+86…`），适配层负责补前缀；注册依赖后台关闭 "Enable phone confirmations"
+- 未登录一律不发请求；打开弹窗时先做一次**只读探测**。Supabase 对未登录请求返回的是空结果而不是 403，探测失败只提示一次，不锁表单
+- 不在前端保存任何长期密钥；DeepSeek API 密钥始终只留本机 `localStorage`
 
-#### Origin 是硬约束（踩过的坑）
+#### 为什么不再有 Origin 限制
 
-云端对请求做**精确 Origin 匹配**，只有应用预留域名（`cizhe.app.workbuddy.host`）与本地开发域名放行。GitHub Pages 等其它域名会拿到：
+旧后端（WorkBuddy 云）按精确 Origin 放行，换域名必然登录失败，因此有过"分享码 + 只认预留域名"的一整套引导。Supabase 不限制来源，权限完全由数据库的行级策略决定：每张表都要求 `owner_id = auth.uid()`，Storage 桶要求首段目录等于用户 id。所以站点可以放在任何静态托管上，`anon key` 泄露也不等于数据泄露。
 
-```json
-403 {"error":"access_denied","error_description":"the request origin is not allowed for this client"}
-```
-
-注意这个错误对象**没有 `message` 字段**，只有 `{error, error_description}`；用 `error.message` 取文案会得到 `[object Object]`，判类也会失效。`cloudErrorDetail()` / `errorDetail()` 就是为这个形状写的，别再退回 `error.message`。
-
-因此：
-
-- 站点必须发布在预留域名上，换域名 = 换 Origin = 登录直接失效
-- 该域名首次访问需要 `?sharecode=` 种 Cookie（30 天），裸域名无 Cookie 时全站 403
-- 前端在"域名被拒"时不再给一个禁用的死表单，而是藏起登录表单、显示当前域名 + `导出备份` + `打开正式网址` 两个入口
+代价是 `service_role key` 绝不能出现在前端或仓库里；它绕过行级策略。
 
 ### 首页：整包快照
 
-- 表 `cizhe_snapshots`，`owner_id TEXT DEFAULT auth.uid()`，唯一索引保证一人一行，四个策略都按 `owner_id = auth.uid()`
+- 表 `cizhe_snapshots`，`owner_id uuid DEFAULT auth.uid()`，唯一索引保证一人一行，四个策略都按 `owner_id = auth.uid()`
 - 模型：**整包快照 + 版本号乐观锁**。`payload` 含 `{v, savedAt, words, settings}`；写回时 `update ... eq(id).eq(rev)`，命中 0 行即视为冲突，拉云端合并后重推一次
 - 合并规则：词按 `term` 小写去重，同词取 `statusChangedAt || createdAt` 更新的一条；设置取云端
 - 触发时机：`saveWords()` / `saveSettings()` 后 1.4s 防抖推送；页面重新可见、`online` 事件时静默拉取

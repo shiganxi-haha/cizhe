@@ -1,0 +1,135 @@
+/**
+ * 遮词 · 云同步适配层（Supabase 版）
+ *
+ * 把 Supabase 的 JS 客户端包装成站点在用的那套接口，业务代码（app.js /
+ * reader/sync.js）不需要知道底层是哪家后端。换后端时只替换本文件。
+ *
+ * 依赖：
+ *   vendor/supabase.js  —— Supabase 官方 UMD 包，暴露 window.supabase
+ *   cloud.config.js     —— 项目 URL 与 anon key（可公开的前端凭据）
+ */
+(function () {
+  "use strict";
+
+  const DEFAULT_BUCKET = "cizhe";
+  const PHONE_PREFIX = "+86";
+
+  function normalizeError(error) {
+    if (!error) return { message: "云服务返回了未知错误" };
+    if (typeof error === "string") return { message: error };
+    return {
+      message: error.message || error.error_description || error.error || "",
+      code: error.code || error.status || "",
+      status: error.status || 0,
+      details: error.details || error.hint || ""
+    };
+  }
+
+  // 统一成 { data, error }，并把网络异常也收成 error 对象，避免上层漏掉。
+  function wrap(promise) {
+    return Promise.resolve(promise).then(
+      (result) => result || { data: null, error: null },
+      (error) => ({ data: null, error: normalizeError(error) })
+    );
+  }
+
+  // Supabase 要求 E.164 格式（+8613800138000），站点内部用的是 11 位纯数字。
+  function toE164(phone) {
+    const digits = String(phone || "").replace(/\D/g, "");
+    if (!digits) return "";
+    if (digits.startsWith("86") && digits.length === 13) return `+${digits}`;
+    return `${PHONE_PREFIX}${digits}`;
+  }
+
+  function createAuth(client) {
+    return {
+      async signUp({ phone, password }) {
+        return wrap(client.auth.signUp({ phone: toE164(phone), password }));
+      },
+
+      async signInWithPassword({ phone, password }) {
+        return wrap(client.auth.signInWithPassword({ phone: toE164(phone), password }));
+      },
+
+      // 站点期望 data 直接是 session 对象（带 user），这里把 Supabase 的
+      // { data: { session } } 拍平。
+      async getSession() {
+        const { data, error } = await client.auth.getSession();
+        if (error) return { data: null, error: normalizeError(error) };
+        return { data: (data && data.session) || null, error: null };
+      },
+
+      async signOut() {
+        return wrap(client.auth.signOut());
+      }
+    };
+  }
+
+  function createDatabase(client) {
+    // Supabase 的查询构造器本身就是 PostgREST 风格（select / insert / upsert /
+    // update / eq / gt / order / range / maybeSingle），与站点现有写法一致。
+    return {
+      from(table) {
+        return client.from(table);
+      }
+    };
+  }
+
+  function createStorage(client, bucket) {
+    return {
+      userPath(userId, path) {
+        return [userId, path].filter(Boolean).join("/");
+      },
+
+      async upload(path, body, options = {}) {
+        return wrap(client.storage.from(bucket).upload(path, body, {
+          contentType: options.contentType || "application/octet-stream",
+          upsert: options.upsert !== false,
+          cacheControl: "3600"
+        }));
+      },
+
+      async download(path) {
+        return wrap(client.storage.from(bucket).download(path));
+      },
+
+      async remove(paths) {
+        const list = (Array.isArray(paths) ? paths : [paths]).filter(Boolean);
+        if (!list.length) return { data: [], error: null };
+        return wrap(client.storage.from(bucket).remove(list));
+      }
+    };
+  }
+
+  function createCloud(options = {}) {
+    const config = window.CIZHE_CLOUD_CONFIG || {};
+    const url = String(options.url || config.url || "").trim();
+    const anonKey = String(options.anonKey || config.anonKey || "").trim();
+    const bucket = options.bucket || config.bucket || DEFAULT_BUCKET;
+
+    if (!window.supabase || typeof window.supabase.createClient !== "function") {
+      throw new Error("Supabase 客户端没有加载成功");
+    }
+    if (!/^https:\/\/.+\.supabase\.co$/.test(url) || !anonKey || anonKey.startsWith("YOUR-")) {
+      throw new Error("后端还没配置好：请在 cloud.config.js 里填 Supabase 项目地址和 anon key");
+    }
+
+    const client = window.supabase.createClient(url, anonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false
+      }
+    });
+
+    return {
+      endpoint: url,
+      auth: createAuth(client),
+      database: createDatabase(client),
+      storage: createStorage(client, bucket),
+      raw: client
+    };
+  }
+
+  window.CizheCloud = { createCloud };
+})();

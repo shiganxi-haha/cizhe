@@ -7,7 +7,7 @@
   <meta name="description" content="遮词使用教程：导入生词、遮词自测、阅读原文与译文、批注问答、账号同步与备份迁移。">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=19">
+  <link rel="stylesheet" href="./styles.css?v=20">
   <title>使用教程 · 遮词</title>
   <style>
     html {
@@ -762,7 +762,7 @@
           <ol class="guide-steps">
             <li><strong>电脑：</strong>顶栏右上角有个 <span class="ui-name">✦ AI</span> 按钮，旁边一个很小的圆点，点它。</li>
             <li><strong>手机：</strong>屏幕窄的时候这个按钮只剩星形图标，位置在「登录」和加号按钮之间，点一下就行。</li>
-            <li><strong>直接打开：</strong>在地址后面加 <code>?api=1</code>，例如 <a href="https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ&amp;api=1" target="_blank" rel="noopener">cizhe.app.workbuddy.host/?sharecode=…&amp;api=1</a>，进来就自动弹出。</li>
+            <li><strong>直接打开：</strong>在地址后面加 <code>?api=1</code>，例如 <a href="./?api=1" target="_blank" rel="noopener">当前网址/?api=1</a>，进来就自动弹出。</li>
             <li>另外，没配的时候点 <span class="ui-name">识别校对</span> 或 <span class="ui-name">AI 生成释义与例句</span>，也会自动弹出这个窗口。</li>
           </ol>
 
@@ -963,17 +963,17 @@
           <h2>账号与多设备</h2>
           <p class="lead">登录后，换手机或换电脑打开同一个地址，数据会自动回来。</p>
 
-          <div class="guide-callout is-warn">
-            <p><strong>一定要用正式地址登录：</strong><a href="https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ" style="color: inherit;">cizhe.app.workbuddy.host</a></p>
-            <p style="margin-top: 6px;">地址栏里如果显示的是 <code>shiganxi-haha.github.io</code>，那个地址无法登录——云同步按域名放行，只认上面这个正式地址。页面会显示当前域名，并给出「打开正式网址」按钮。</p>
-          </div>
-
           <ol class="guide-steps" style="margin-top: 14px;">
-            <li>点右上角 <span class="ui-name">登录</span>，填手机号，点 <span class="ui-name">获取验证码</span>。</li>
-            <li>输入短信验证码，点 <span class="ui-name">登录 / 注册</span>。第一次登录自动创建账号，不需要单独注册。</li>
-            <li>也可以用 <span class="ui-name">使用微信登录</span> 扫码授权。</li>
+            <li>点右上角 <span class="ui-name">登录</span>。</li>
+            <li>第一次用：点 <span class="ui-name">还没有账号？注册一个</span>，填手机号和至少 6 位密码，点 <span class="ui-name">注册并登录</span>。</li>
+            <li>已有账号：填手机号和密码，点 <span class="ui-name">登录</span>。</li>
             <li>另一台设备打开同一个地址、登录同一个手机号，等右上角从「同步中」变回「已同步」即可。</li>
           </ol>
+
+          <div class="guide-callout is-tip">
+            <p><strong>为什么用密码而不是短信验证码：</strong>国内短信签名要企业资质才能报备，个人项目申请不下来。密码登录不依赖短信通道，也不产生费用。</p>
+            <p style="margin-top: 6px;">密码忘了目前只能由站长在后台重置 —— 注册时请用自己记得住的密码，或者存进密码管理器。</p>
+          </div>
 
           <h3 style="margin: 22px 0 8px; font-size: 14px;">会同步什么</h3>
           <table class="guide-table">
@@ -1009,7 +1009,7 @@
             </div>
           </div>
           <div class="guide-callout is-tip">
-            <p><strong>换域名的老用户：</strong>旧地址里还有数据时，先在旧地址导出一份完整备份，再到正式地址导入，最后登录。顺序反了也没关系，导入后会一起推上去。</p>
+            <p><strong>换过地址的老用户：</strong>旧地址里还有数据时，先在旧地址导出一份完整备份，再到新地址导入，最后登录。顺序反了也没关系，导入后会一起推上去。</p>
           </div>
         </section>
 
@@ -1018,16 +1018,12 @@
           <h2>常见问题</h2>
           <div class="guide-faq" style="margin-top: 14px;">
             <details>
-              <summary>第一次打开转圈很久，或者报 502？</summary>
-              <p>正式地址闲置一段时间后，第一次访问需要把服务唤醒，偶尔会返回一次 502。刷新一下就好，不会丢数据。</p>
+              <summary>点登录提示「手机号或密码不对」？</summary>
+              <p>先确认手机号是 11 位、没有多输空格；密码区分大小写。第一次用要先把模式切到 <span class="ui-name">还没有账号？注册一个</span>，注册成功后再登录。实在想不起来密码，只能找站长在后台重置。</p>
             </details>
             <details>
-              <summary>打开正式地址显示「链接已失效」或 403？</summary>
-              <p>这个域名需要一次带分享码的访问来种下通行 Cookie（有效期 30 天）。用完整链接 <code>https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ</code> 打开一次，之后直接输域名也能进。换浏览器或清了 Cookie 需要再来一次。</p>
-            </details>
-            <details>
-              <summary>登录按钮灰着，提示「当前网址不能登录云同步」？</summary>
-              <p>说明你当前打开的地址不是正式地址（通常是 GitHub Pages 的旧链接）。点提示里的「打开正式网址」，或者手动打开上面那个链接，再登录。旧地址里的数据可以导出备份搬过去。</p>
+              <summary>提示「后台还没配置好」或者登录一直转圈？</summary>
+              <p>说明这个部署还没有接上后端，或者后端项目被平台休眠了。前者需要部署者填好项目地址和 anon key；后者等半分钟刷新一次即可。</p>
             </details>
             <details>
               <summary>没网还能用吗？</summary>
@@ -1039,7 +1035,7 @@
             </details>
             <details>
               <summary>能装到桌面或手机主屏吗？</summary>
-              <p>可以，用浏览器菜单里的「安装」或「添加到主屏幕」。正式地址下图标和名称可能显示不全，但打开后的功能完全一样，不影响使用。</p>
+              <p>可以，用浏览器菜单里的「安装」或「添加到主屏幕」。装好后从主屏打开和从浏览器打开是同一个站点，数据互通。</p>
             </details>
             <details>
               <summary>数据会被别人看到吗？</summary>

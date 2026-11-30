@@ -3,18 +3,18 @@
 把阅读中遇到的生词变成可遮挡自测的词库，并带一个支持原文/译文对照的阅读器。
 原生 HTML/CSS/JavaScript，无构建步骤，可在电脑、iPad 和手机上使用。
 
-- 在线使用（正式版，需分享码进入）：https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ
-- 阅读器：https://cizhe.app.workbuddy.host/reader/
-- 使用教程：https://cizhe.app.workbuddy.host/guide.html
-- 当前版本：阅读器 v61 · 首页资源 v19 · [下载完整包（源码 + 部署快照 + Git 历史）](https://github.com/shiganxi-haha/cizhe/releases/latest)
+- 在线使用：https://shiganxi-haha.github.io/cizhe/
+- 阅读器：https://shiganxi-haha.github.io/cizhe/reader/
+- 使用教程：https://shiganxi-haha.github.io/cizhe/guide.html
+- 当前版本：阅读器 v62 · 首页资源 v20 · [下载完整包（源码 + 部署快照 + Git 历史）](https://github.com/shiganxi-haha/cizhe/releases/latest)
 
-> GitHub Pages 上的 `shiganxi-haha.github.io/cizhe` 是旧副本，已停止更新，且该域名不在云同步白名单内（登录会失败），请勿再用它做入口。
+后端用 Supabase（Postgres + Auth + Storage），前端只放可公开的 anon key。自建一份的步骤见 [docs/supabase-schema.sql](docs/supabase-schema.sql)。
 
 ## 怎么打开
 
 **方式一：直接用线上版本**（不需要任何配置）
 
-打开上面的在线地址即可。不登录也能完整使用，数据保存在你自己的浏览器里；登录账号后，词库、文档、译文、批注、问答和阅读设置都会同步到云端，换设备打开同一个网址就能接着读同一篇、停在同一个位置。
+打开上面的在线地址即可。不登录也能完整使用，数据保存在你自己的浏览器里；注册并登录后（手机号 + 密码），词库、文档、译文、批注、问答和阅读设置都会同步到云端，换设备打开同一个网址就能接着读同一篇、停在同一个位置。
 
 **方式二：在本机跑一份**
 

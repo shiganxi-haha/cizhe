@@ -1,13 +1,15 @@
 // 改动 index.html 的 ?v= 时，同步修改下面的 V 和 CACHE_NAME。
 // guide.html 没有 ?v=，改教程内容时必须递增 CACHE_NAME，否则老用户看到的是旧教程。
-const V = "19";
-const CACHE_NAME = "cizhe-shell-v21";
+const V = "20";
+const CACHE_NAME = "cizhe-shell-v22";
 const APP_SHELL = [
   "./",
   "./index.html",
   `./styles.css?v=${V}`,
   `./app.js?v=${V}`,
-  `./vendor/workbuddy-cloud.js?v=${V}`,
+  `./vendor/supabase.js?v=${V}`,
+  `./vendor/cloud-adapter.js?v=${V}`,
+  `./cloud.config.js?v=${V}`,
   "./guide.html",
   "./manifest.webmanifest",
   "./icon.svg",

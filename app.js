@@ -411,16 +411,8 @@
   const SYNC_TABLE = "cizhe_snapshots";
   const SYNC_DEBOUNCE = 1400;
 
-  // 由云服务环境签发，只包含可公开的前端配置。
-  const CLOUD_CONFIG = {
-    endpoint: "https://cizhe.app.workbuddy.host",
-    oauthRelayBaseUrl: "https://www.workbuddy.cn/v2/as/genie-baas/oauth",
-    publishableKey: "wbpk_tPA64Oi6tlVjs44BAAhFJT_ipl1PCQ17Dpwm8S2sqQqFz1XYTDk9Q21"
-  };
-
-  // 云服务按精确 Origin 放行，只有正式发布域名能登录；其它域名（GitHub Pages 等）
-  // 一律被云端拒绝，这里给出可点的搬迁入口。分享码用于首次访问时种下通行 Cookie。
-  const OFFICIAL_URL = "https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ";
+  // 后端配置集中在 cloud.config.js，只包含可公开的前端凭据（项目 URL 与 anon key）。
+  const CLOUD_CONFIG = window.CIZHE_CLOUD_CONFIG || {};
 
   const sync = {
     cloud: null,
@@ -434,8 +426,7 @@
     probed: false,
     unsupported: false,
     timer: 0,
-    codeTimer: 0,
-    pendingOtp: null,
+    mode: "signin",
     message: ""
   };
 
@@ -447,17 +438,12 @@
     loginForm: document.querySelector("#accountLoginForm"),
     signedIn: document.querySelector("#accountSignedIn"),
     phone: document.querySelector("#accountPhone"),
-    code: document.querySelector("#accountCode"),
-    sendCode: document.querySelector("#accountSendCode"),
+    password: document.querySelector("#accountPassword"),
     verify: document.querySelector("#accountVerify"),
+    switchMode: document.querySelector("#accountSwitchMode"),
     error: document.querySelector("#accountError"),
-    wechat: document.querySelector("#accountWechatLogin"),
     identity: document.querySelector("#accountIdentity"),
     meta: document.querySelector("#accountSyncMeta"),
-    unsupported: document.querySelector("#accountUnsupported"),
-    unavailableHost: document.querySelector("#accountUnavailableHost"),
-    exportBackup: document.querySelector("#accountExportBackup"),
-    openOfficial: document.querySelector("#accountOpenOfficial"),
     syncNow: document.querySelector("#accountSyncNow"),
     signOut: document.querySelector("#accountSignOut"),
     close: document.querySelector("#closeAccountDialog")
@@ -497,27 +483,26 @@
 
   function describeCloudError(error) {
     const raw = cloudErrorDetail(error);
-    // 只有真的被域名白名单拒绝时才引导换网址；401/403 也可能只是验证码错、会话过期或行级权限。
-    if (/origin|access_denied|not allowed for this client/i.test(raw)) {
-      return "这个网址不能登录云同步，请改用正式网址。";
+    const code = String((error && (error.code || error.status)) || "").toLowerCase();
+    if (/invalid.*(login|credential|password)|invalid_grant|invalid_credentials/i.test(raw) || code === "invalid_credentials") {
+      return "手机号或密码不对，再试一次。";
     }
+    if (/already.*(registered|exists)|user_already_exists|phone_exists/i.test(raw) || code === "user_already_exists") {
+      return "这个手机号已经注册过了，直接登录就行。";
+    }
+    if (/password.*(short|length|weak)|weak_password/i.test(raw)) return "密码太短，至少 6 位。";
+    if (/rate limit|too many|over_.*rate/i.test(raw)) return "试得太频繁了，等一分钟再试。";
+    if (/phone.*(invalid|format)|invalid.*phone|validation_failed/i.test(raw)) return "手机号格式不对，用 11 位大陆号码。";
     if (/network|failed to fetch|timeout|abort/i.test(raw)) return "网络不通，稍后再试。";
-    if (/otp|invalid.*(code|token)|verification|expired/i.test(raw)) {
-      return "验证码不正确或已过期，请重新获取。";
-    }
     return raw || "云同步暂时不可用，稍后再试。";
   }
 
   function ensureCloud() {
     if (sync.cloud) return sync.cloud;
-    const factory = window.WorkBuddyCloud && window.WorkBuddyCloud.createWorkBuddyCloud;
+    const factory = window.CizheCloud && window.CizheCloud.createCloud;
     if (typeof factory !== "function") return null;
     try {
-      sync.cloud = factory({
-        endpoint: CLOUD_CONFIG.endpoint,
-        oauthRelayBaseUrl: CLOUD_CONFIG.oauthRelayBaseUrl,
-        publishableKey: CLOUD_CONFIG.publishableKey
-      });
+      sync.cloud = factory(CLOUD_CONFIG);
     } catch (error) {
       sync.message = describeCloudError(error);
       return null;
@@ -574,52 +559,29 @@
       }
     }
     if (syncEl.syncNow) syncEl.syncNow.disabled = sync.busy;
-    const blocked = sync.unsupported && !signedIn;
-    if (syncEl.unsupported) syncEl.unsupported.hidden = !blocked;
-    // 域名不被云端接受时，藏掉注定失败的表单，只留搬迁入口，避免白填手机号。
-    if (syncEl.loginForm) syncEl.loginForm.hidden = blocked;
-    if (blocked) {
-      if (syncEl.unavailableHost) {
-        const host = location.host || location.hostname || "";
-        syncEl.unavailableHost.textContent = host ? `当前网址 ${host}` : "当前网址";
-      }
-      if (syncEl.phone) syncEl.phone.disabled = true;
-      if (syncEl.code) syncEl.code.disabled = true;
-      if (syncEl.sendCode) syncEl.sendCode.disabled = true;
-      if (syncEl.verify) syncEl.verify.disabled = true;
-      if (syncEl.wechat) syncEl.wechat.disabled = true;
-    } else {
-      if (syncEl.phone) syncEl.phone.disabled = false;
-      if (syncEl.code) syncEl.code.disabled = false;
-      // 倒计时没走完时别把「获取验证码」解锁，否则重复点会再发一条短信。
-      if (syncEl.sendCode) syncEl.sendCode.disabled = Boolean(sync.codeTimer);
-      if (syncEl.verify) syncEl.verify.disabled = false;
-      if (syncEl.wechat) syncEl.wechat.disabled = false;
+    if (syncEl.loginForm) syncEl.loginForm.hidden = signedIn;
+    if (syncEl.verify) {
+      syncEl.verify.disabled = sync.busy;
+      if (!sync.busy) syncEl.verify.textContent = sync.mode === "signup" ? "注册并登录" : "登录";
+    }
+    if (syncEl.switchMode) {
+      syncEl.switchMode.textContent = sync.mode === "signup" ? "已经有账号？去登录" : "还没有账号？注册一个";
     }
   }
 
   async function ensureSyncAvailable() {
     if (sync.probed) return;
     sync.probed = true;
+    if (!ensureCloud()) {
+      setAccountError(sync.message || "登录组件没加载成功，检查网络后刷新页面");
+      return;
+    }
     try {
       await fetchRemoteMeta();
-      sync.unsupported = false;
     } catch (error) {
-      const raw = cloudErrorDetail(error);
-      const status = Number((error && error.status) || 0);
-      // 不能只看状态码：未登录时行级权限也会返回 403，那是正常现象，别误判成域名不支持。
-      const originBlocked =
-        /origin|access_denied|not allowed for this client/i.test(raw) ||
-        (status === 403 && !raw);
-      if (originBlocked) {
-        sync.unsupported = true;
-        sync.message = describeCloudError(error);
-      } else {
-        // 网络问题不是域名问题，别误导用户去换网址；下次打开弹窗再重试。
-        sync.unsupported = false;
-        sync.probed = false;
-        setAccountError(describeCloudError(error));
-      }
+      // 网络抖动或还没登录都不算"不能用"，只提示这一次，下次打开弹窗再试。
+      sync.probed = false;
+      setAccountError(describeCloudError(error));
     }
     renderAccount();
   }
@@ -862,149 +824,50 @@
     }
   }
 
-  function startCodeCountdown() {
-    window.clearInterval(sync.codeTimer);
-    let left = 60;
-    if (!syncEl.sendCode) return;
-    syncEl.sendCode.disabled = true;
-    const tick = () => {
-      if (left <= 0) {
-        window.clearInterval(sync.codeTimer);
-        sync.codeTimer = 0;
-        syncEl.sendCode.textContent = "获取验证码";
-        syncEl.sendCode.disabled = false;
-        return;
-      }
-      syncEl.sendCode.textContent = `${left}s 后重发`;
-      left -= 1;
-    };
-    tick();
-    sync.codeTimer = window.setInterval(tick, 1000);
-  }
-
-  async function requestLoginCode() {
-    if (sync.unsupported) {
-      setAccountError(sync.message || "这个网址还不能用云同步");
-      return;
-    }
+  async function submitCredentials() {
     const cloud = ensureCloud();
     if (!cloud) {
-      setAccountError("登录组件没加载成功，检查网络后刷新页面");
+      setAccountError(sync.message || "登录组件没加载成功，检查网络后刷新页面");
       return;
     }
     const phone = String((syncEl.phone && syncEl.phone.value) || "").replace(/\D/g, "");
+    const password = String((syncEl.password && syncEl.password.value) || "");
     if (!/^1\d{10}$/.test(phone)) {
       setAccountError("请输入正确的 11 位手机号");
       return;
     }
-    setAccountError("");
-    syncEl.sendCode.disabled = true;
-    syncEl.sendCode.textContent = "发送中…";
-    const sent = await cloud.auth.sendOtp({ phone });
-    if (sent.error) {
-      setAccountError(describeCloudError(sent.error));
-      syncEl.sendCode.disabled = false;
-      syncEl.sendCode.textContent = "获取验证码";
-      return;
-    }
-    sync.pendingOtp = {
-      phone,
-      verificationId: sent.data.verificationId,
-      isExistingUser: sent.data.isExistingUser
-    };
-    startCodeCountdown();
-    if (syncEl.code) syncEl.code.focus();
-  }
-
-  async function submitLoginCode() {
-    const cloud = ensureCloud();
-    if (!cloud) {
-      setAccountError("登录组件没加载成功，检查网络后刷新页面");
-      return;
-    }
-    const phone = String((syncEl.phone && syncEl.phone.value) || "").replace(/\D/g, "");
-    const token = String((syncEl.code && syncEl.code.value) || "").trim();
-    if (!sync.pendingOtp || sync.pendingOtp.phone !== phone) {
-      setAccountError("请先获取验证码");
-      return;
-    }
-    if (!/^\d{4,8}$/.test(token)) {
-      setAccountError("请输入收到的验证码");
+    if (password.length < 6) {
+      setAccountError("密码至少 6 位");
       return;
     }
     setAccountError("");
-    syncEl.verify.disabled = true;
-    syncEl.verify.textContent = "登录中…";
-    const completed = await cloud.auth.verifyOtp({
-      phone,
-      verificationId: sync.pendingOtp.verificationId,
-      isExistingUser: sync.pendingOtp.isExistingUser,
-      token
-    });
-    syncEl.verify.disabled = false;
-    syncEl.verify.textContent = "登录 / 注册";
-    if (completed.error) {
-      setAccountError(describeCloudError(completed.error));
+    sync.busy = true;
+    renderAccount();
+    const mode = sync.mode;
+    const result = mode === "signup"
+      ? await cloud.auth.signUp({ phone: `+86${phone}`, password })
+      : await cloud.auth.signInWithPassword({ phone: `+86${phone}`, password });
+    sync.busy = false;
+    renderAccount();
+    if (result && result.error) {
+      setAccountError(describeCloudError(result.error));
       return;
     }
-    const user = (completed.data && completed.data.user) || null;
+    const user = (result && result.data && result.data.user) || null;
     if (!user) {
-      setAccountError("登录没有完成，请重试");
+      setAccountError(mode === "signup" ? "注册成功，但还需要在后台确认这个手机号。" : "登录没有完成，请重试");
       return;
     }
-    sync.pendingOtp = null;
-    if (syncEl.code) syncEl.code.value = "";
+    if (syncEl.password) syncEl.password.value = "";
     await enterSignedIn(user);
     closeAccountDialog();
+    showToast(mode === "signup" ? "账号已创建，开始同步" : "已登录，开始同步");
   }
 
-  async function startWechatLogin() {
-    if (sync.unsupported) {
-      setAccountError(sync.message || "这个网址还不能用云同步");
-      return;
-    }
-    const cloud = ensureCloud();
-    if (!cloud) {
-      setAccountError("登录组件没加载成功，检查网络后刷新页面");
-      return;
-    }
-    if (typeof cloud.auth.signInWithOAuth !== "function") {
-      setAccountError("当前版本不支持微信登录，请用手机号登录");
-      return;
-    }
+  function toggleAuthMode() {
+    sync.mode = sync.mode === "signup" ? "signin" : "signup";
     setAccountError("");
-    try {
-      const { data, error } = await cloud.auth.signInWithOAuth({
-        provider: "wechat",
-        redirectTo: `${location.origin}/`
-      });
-      if (error) {
-        setAccountError(describeCloudError(error));
-        return;
-      }
-      location.assign(data.url);
-    } catch (error) {
-      setAccountError(describeCloudError(error));
-    }
-  }
-
-  async function processOAuthCallback() {
-    const url = new URL(location.href);
-    if (!url.searchParams.has("code") && !url.searchParams.has("error")) return;
-    const provider = url.searchParams.get("provider");
-    const cloud = ensureCloud();
-    if (!cloud) return;
-    let result = null;
-    if (provider === "wechat" && typeof cloud.auth.handleWechatWebCallback === "function") {
-      result = await cloud.auth.handleWechatWebCallback();
-    } else if (provider === "workbuddy" && typeof cloud.auth.handleWorkBuddyCallback === "function") {
-      result = await cloud.auth.handleWorkBuddyCallback();
-    } else {
-      return;
-    }
-    if (result && result.error) setAccountError(describeCloudError(result.error));
-    for (const key of ["code", "state", "provider"]) url.searchParams.delete(key);
-    history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    renderAccount();
   }
 
   async function signOutAccount() {
@@ -1017,7 +880,6 @@
     sync.user = null;
     sync.rowId = null;
     sync.rev = 0;
-    sync.pendingOtp = null;
     window.clearTimeout(sync.timer);
     writeSyncMeta({ userId: null, rev: 0, lastSyncedAt: 0 });
     setSyncStatus("signed-out");
@@ -1044,22 +906,14 @@
     };
     syncEl.button?.addEventListener("click", openAccountDialog);
     syncEl.close?.addEventListener("click", closeAccountDialog);
-    syncEl.sendCode?.addEventListener("click", guard(requestLoginCode));
-    syncEl.verify?.addEventListener("click", guard(submitLoginCode));
-    syncEl.wechat?.addEventListener("click", guard(startWechatLogin));
+    syncEl.verify?.addEventListener("click", guard(submitCredentials));
+    syncEl.switchMode?.addEventListener("click", guard(toggleAuthMode));
     syncEl.syncNow?.addEventListener("click", () => syncNow());
-    syncEl.exportBackup?.addEventListener("click", () => {
-      exportBackup();
-      showToast("词库备份已导出，去正式网址导入即可");
-    });
-    syncEl.openOfficial?.addEventListener("click", () => {
-      window.open(OFFICIAL_URL, "_blank", "noopener");
-    });
     syncEl.signOut?.addEventListener("click", guard(signOutAccount));
     syncEl.phone?.addEventListener("input", () => setAccountError(""));
-    syncEl.code?.addEventListener("input", () => setAccountError(""));
-    syncEl.code?.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") submitLoginCode();
+    syncEl.password?.addEventListener("input", () => setAccountError(""));
+    syncEl.password?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") submitCredentials();
     });
     window.addEventListener("online", () => syncNow({ silent: true }));
     document.addEventListener("visibilitychange", () => {
@@ -1073,7 +927,6 @@
     const cloud = ensureCloud();
     if (!cloud) return;
     try {
-      await processOAuthCallback();
       const { data: session } = await cloud.auth.getSession();
       if (!session || !session.user) {
         setSyncStatus("signed-out");
