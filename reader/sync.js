@@ -21,6 +21,9 @@
     publishableKey: "wbpk_tPA64Oi6tlVjs44BAAhFJT_ipl1PCQ17Dpwm8S2sqQqFz1XYTDk9Q21"
   };
 
+  // 云同步按精确 Origin 放行，只有正式发布域名能用；其它域名给一个搬迁入口。
+  const OFFICIAL_URL = "https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ";
+
   const TABLE_DOCS = "cizhe_reader_docs";
   const TABLE_RECORDS = "cizhe_reader_records";
   const META_KEY = "cizhe.reader.sync.v1";
@@ -70,6 +73,7 @@
     buttonLabel: document.querySelector("#readerAccountLabel"),
     dialog: document.querySelector("#readerAccountDialog"),
     signedOut: document.querySelector("#readerSignedOutView"),
+    loginForm: document.querySelector("#readerLoginForm"),
     signedIn: document.querySelector("#readerSignedInView"),
     phone: document.querySelector("#readerAccountPhone"),
     code: document.querySelector("#readerAccountCode"),
@@ -78,6 +82,8 @@
     error: document.querySelector("#readerAccountError"),
     wechat: document.querySelector("#readerAccountWechat"),
     unavailable: document.querySelector("#readerAccountUnavailable"),
+    unavailableHost: document.querySelector("#readerUnavailableHost"),
+    openOfficial: document.querySelector("#readerAccountOpenOfficial"),
     identity: document.querySelector("#readerAccountIdentity"),
     meta: document.querySelector("#readerAccountMeta"),
     syncNow: document.querySelector("#readerAccountSyncNow"),
@@ -123,10 +129,20 @@
 
   /* ---------------- 工具 ---------------- */
 
+  // 云端错误可能是 Error、PostgREST 对象，或后端原样返回的 {error, error_description}。
+  function errorDetail(error) {
+    if (!error) return "";
+    if (typeof error === "string") return error;
+    return [error.message, error.error_description, error.error, error.code, error.details, error.hint]
+      .filter((part) => typeof part === "string" && part.trim())
+      .join(" ")
+      .trim();
+  }
+
   function describeError(error) {
-    const raw = String((error && error.message) || error || "").trim();
-    if (/origin|forbidden|401|403|permission|row-level/i.test(raw)) {
-      return "这个网址还不能用云同步，请在发布后的地址打开";
+    const raw = errorDetail(error);
+    if (/origin|access_denied|not allowed for this client|forbidden|40[13]|permission|row-level/i.test(raw)) {
+      return "这个网址不能登录云同步，请改用正式网址";
     }
     if (/network|failed to fetch|timeout|abort|unavailable/i.test(raw)) return "网络不通，稍后自动重试";
     if (/payload|too large|413|quota|exceed/i.test(raw)) return "这篇文档太大，云端拒绝了这次上传";
@@ -945,8 +961,12 @@
       const blocked = state.unsupported && !signedIn;
       if (els.unavailable) {
         els.unavailable.hidden = !blocked;
-        if (blocked) els.unavailable.textContent = state.message || "这个网址还不能用云同步";
+        if (blocked && els.unavailableHost) {
+          els.unavailableHost.textContent = `当前网址 ${location.host || ""}`.trim();
+        }
       }
+      if (els.openOfficial) els.openOfficial.hidden = !blocked;
+      if (els.loginForm) els.loginForm.hidden = blocked;
       // 探测失败只做提示，不禁用表单：真正的权限问题会在发送验证码时给出明确错误，
       // 而网络抖动导致的探测失败不该让用户连登录都点不了。
       if (els.syncNow) els.syncNow.disabled = state.busy;
@@ -960,13 +980,24 @@
       const cloud = ensureCloud();
       if (!cloud) throw new Error("网络组件没有加载成功");
       const { error } = await cloud.database.from(TABLE_DOCS).select("doc_id").limit(1);
-      // 未登录时被行级权限拒绝（401/403）是正常现象，不等于这个网址不能同步
-      const anonymous = error && /40[13]|no session|permission|row-level|unauthor/i.test(String(error.message || error.code || ""));
+      // 未登录时被行级权限拒绝（401/403）是正常现象，不等于这个网址不能同步；
+      // 但 origin 被拒是真正的"换网址"信号，要单独识别。
+      const detail = errorDetail(error);
+      const originBlocked = /origin|access_denied|not allowed for this client/i.test(detail);
+      const anonymous = !originBlocked && /40[13]|no session|permission|row-level|unauthor|jwt/i.test(detail);
       if (error && !anonymous) throw error;
       state.unsupported = false;
     } catch (error) {
-      state.unsupported = true;
-      state.message = describeError(error);
+      const detail = errorDetail(error);
+      if (/origin|access_denied|not allowed for this client/i.test(detail)) {
+        state.unsupported = true;
+        state.message = describeError(error);
+      } else {
+        // 后端抖动/网络问题不是网址问题，别禁掉表单；下次打开弹窗再探测。
+        state.unsupported = false;
+        state.probed = false;
+        setError(describeError(error));
+      }
     }
     renderUi();
   }
@@ -1160,6 +1191,9 @@
     els.verify?.addEventListener("click", submitCode);
     els.wechat?.addEventListener("click", startWechat);
     els.syncNow?.addEventListener("click", () => syncNow());
+    els.openOfficial?.addEventListener("click", () => {
+      window.open(OFFICIAL_URL, "_blank", "noopener");
+    });
     els.signOut?.addEventListener("click", signOut);
     els.code?.addEventListener("keydown", (event) => {
       if (event.key === "Enter") submitCode();

@@ -417,6 +417,10 @@
     publishableKey: "wbpk_tPA64Oi6tlVjs44BAAhFJT_ipl1PCQ17Dpwm8S2sqQqFz1XYTDk9Q21"
   };
 
+  // 云服务按精确 Origin 放行，只有正式发布域名能登录；其它域名（GitHub Pages 等）
+  // 一律被云端拒绝，这里给出可点的搬迁入口。分享码用于首次访问时种下通行 Cookie。
+  const OFFICIAL_URL = "https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ";
+
   const sync = {
     cloud: null,
     user: null,
@@ -439,6 +443,7 @@
     buttonLabel: document.querySelector("#accountButtonLabel"),
     dialog: document.querySelector("#accountDialog"),
     signedOut: document.querySelector("#accountSignedOut"),
+    loginForm: document.querySelector("#accountLoginForm"),
     signedIn: document.querySelector("#accountSignedIn"),
     phone: document.querySelector("#accountPhone"),
     code: document.querySelector("#accountCode"),
@@ -449,6 +454,9 @@
     identity: document.querySelector("#accountIdentity"),
     meta: document.querySelector("#accountSyncMeta"),
     unsupported: document.querySelector("#accountUnsupported"),
+    unavailableHost: document.querySelector("#accountUnavailableHost"),
+    exportBackup: document.querySelector("#accountExportBackup"),
+    openOfficial: document.querySelector("#accountOpenOfficial"),
     syncNow: document.querySelector("#accountSyncNow"),
     signOut: document.querySelector("#accountSignOut"),
     close: document.querySelector("#closeAccountDialog")
@@ -470,10 +478,26 @@
     }
   }
 
+  // 云端错误有三种形状：Error 实例、PostgREST 风格对象、以及后端直接返回的
+  // {error, error_description}（跨域被拒时就是这种，没有 message 字段）。
+  function cloudErrorDetail(error) {
+    if (!error) return "";
+    if (typeof error === "string") return error;
+    const parts = [
+      error.message,
+      error.error_description,
+      error.error,
+      error.code,
+      error.details,
+      error.hint
+    ];
+    return parts.filter((part) => typeof part === "string" && part.trim()).join(" ").trim();
+  }
+
   function describeCloudError(error) {
-    const raw = String((error && error.message) || error || "").trim();
-    if (/origin|forbidden|401|403|permission|row-level/i.test(raw)) {
-      return "这个网址还不能用云同步，请在发布后的地址打开。";
+    const raw = cloudErrorDetail(error);
+    if (/origin|forbidden|access_denied|permission|row-level|40[13]/i.test(raw)) {
+      return "这个网址不能登录云同步，请改用正式网址。";
     }
     if (/network|failed to fetch|timeout|abort/i.test(raw)) return "网络不通，稍后再试。";
     return raw || "云同步暂时不可用，稍后再试。";
@@ -547,7 +571,13 @@
     if (syncEl.syncNow) syncEl.syncNow.disabled = sync.busy;
     const blocked = sync.unsupported && !signedIn;
     if (syncEl.unsupported) syncEl.unsupported.hidden = !blocked;
+    // 域名不被云端接受时，藏掉注定失败的表单，只留搬迁入口，避免白填手机号。
+    if (syncEl.loginForm) syncEl.loginForm.hidden = blocked;
     if (blocked) {
+      if (syncEl.unavailableHost) {
+        const host = location.host || location.hostname || "";
+        syncEl.unavailableHost.textContent = host ? `当前网址 ${host}` : "当前网址";
+      }
       if (syncEl.phone) syncEl.phone.disabled = true;
       if (syncEl.code) syncEl.code.disabled = true;
       if (syncEl.sendCode) syncEl.sendCode.disabled = true;
@@ -568,8 +598,20 @@
       await fetchRemoteMeta();
       sync.unsupported = false;
     } catch (error) {
-      sync.unsupported = true;
-      sync.message = describeCloudError(error);
+      const raw = cloudErrorDetail(error);
+      const status = Number((error && error.status) || 0);
+      const originBlocked =
+        status === 403 ||
+        /origin|forbidden|access_denied|not allowed for this client/i.test(raw);
+      if (originBlocked) {
+        sync.unsupported = true;
+        sync.message = describeCloudError(error);
+      } else {
+        // 网络问题不是域名问题，别误导用户去换网址；下次打开弹窗再重试。
+        sync.unsupported = false;
+        sync.probed = false;
+        setAccountError(describeCloudError(error));
+      }
     }
     renderAccount();
   }
@@ -997,6 +1039,13 @@
     syncEl.verify?.addEventListener("click", guard(submitLoginCode));
     syncEl.wechat?.addEventListener("click", guard(startWechatLogin));
     syncEl.syncNow?.addEventListener("click", () => syncNow());
+    syncEl.exportBackup?.addEventListener("click", () => {
+      exportBackup();
+      showToast("词库备份已导出，去正式网址导入即可");
+    });
+    syncEl.openOfficial?.addEventListener("click", () => {
+      window.open(OFFICIAL_URL, "_blank", "noopener");
+    });
     syncEl.signOut?.addEventListener("click", guard(signOutAccount));
     syncEl.phone?.addEventListener("input", () => setAccountError(""));
     syncEl.code?.addEventListener("input", () => setAccountError(""));

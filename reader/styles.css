@@ -3959,6 +3959,29 @@ select.text-field {
   line-height: 1.65;
 }
 
+.account-unavailable p {
+  margin: 0;
+}
+
+.account-unavailable-title strong {
+  font-weight: 600;
+}
+
+.account-unavailable-hint {
+  margin-top: 6px !important;
+  opacity: 0.86;
+}
+
+.account-unavailable-actions {
+  margin-top: 9px;
+}
+
+.account-unavailable-actions .secondary-button {
+  min-height: 32px;
+  padding: 0 14px;
+  font-size: 11.5px;
+}
+
 .account-code-row {
   display: flex;
   gap: 8px;

@@ -3762,11 +3762,56 @@ main {
 
 .account-unavailable {
   margin: 0 0 16px;
-  padding: 12px 14px;
-  border: 1px solid rgba(185, 99, 73, 0.32);
+  padding: 13px 15px;
+  border: 1px solid rgba(185, 99, 73, 0.28);
   border-radius: 12px;
   background: rgba(245, 222, 212, 0.6);
   color: var(--coral-deep);
   font-size: 12px;
   line-height: 1.7;
+}
+
+.account-unavailable p {
+  margin: 0;
+}
+
+.account-unavailable-title strong {
+  font-weight: 600;
+}
+
+.account-unavailable-hint {
+  margin-top: 6px !important;
+  opacity: 0.88;
+}
+
+.account-unavailable-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 11px;
+}
+
+.account-unavailable-actions .small-text-button {
+  min-height: 32px;
+  padding: 0 13px;
+  border: 1px solid rgba(185, 99, 73, 0.35);
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.8);
+  color: var(--coral-deep);
+  font-size: 12px;
+}
+
+.account-unavailable-actions .small-text-button:hover {
+  background: #fffdf8;
+  text-decoration: none;
+}
+
+.account-unavailable-actions .small-text-button.is-primary {
+  border-color: transparent;
+  background: var(--green);
+  color: #fffdf8;
+}
+
+.account-unavailable-actions .small-text-button.is-primary:hover {
+  background: var(--green-deep);
 }

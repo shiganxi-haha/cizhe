@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=15">
+  <link rel="stylesheet" href="./styles.css?v=16">
   <title>遮词 · 阅读生词卡</title>
 </head>
 <body>
@@ -667,30 +667,41 @@
     </div>
 
     <div id="accountSignedOut">
-      <p class="account-unavailable" id="accountUnsupported" hidden>
-        这个网址还没有开通云同步，登录会失败。请从发布后的正式网址打开，或继续在本机离线使用。
-      </p>
-      <p class="account-intro">
-        登录后，换手机或换电脑打开同一个网址，词库和设置会自动回到这里。不登录也能继续用，数据只留在当前设备。
-      </p>
-
-      <label class="field-label" for="accountPhone">手机号</label>
-      <input class="text-field" id="accountPhone" type="tel" inputmode="numeric" maxlength="11" autocomplete="tel" placeholder="11 位手机号">
-
-      <label class="field-label" for="accountCode">验证码</label>
-      <div class="account-code-row">
-        <input class="text-field" id="accountCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码">
-        <button class="secondary-button" type="button" id="accountSendCode">获取验证码</button>
+      <div class="account-unavailable" id="accountUnsupported" hidden>
+        <p class="account-unavailable-title">
+          <strong id="accountUnavailableHost">当前网址</strong> 不能登录云同步，云同步只认遮词的正式网址。
+        </p>
+        <p class="account-unavailable-hint">
+          词库和阅读记录仍留在这个网址里，不会丢。先导出词库备份（阅读器的文档请用它自己的「数据备份」整包导出），再到正式网址导入；也可以继续在这里离线使用。
+        </p>
+        <div class="account-unavailable-actions">
+          <button class="small-text-button" type="button" id="accountExportBackup">导出备份</button>
+          <button class="small-text-button is-primary" type="button" id="accountOpenOfficial">打开正式网址</button>
+        </div>
       </div>
+      <div id="accountLoginForm">
+        <p class="account-intro">
+          登录后，换手机或换电脑打开同一个网址，词库和设置会自动回到这里。不登录也能继续用，数据只留在当前设备。
+        </p>
 
-      <p class="account-error" id="accountError" role="status"></p>
+        <label class="field-label" for="accountPhone">手机号</label>
+        <input class="text-field" id="accountPhone" type="tel" inputmode="numeric" maxlength="11" autocomplete="tel" placeholder="11 位手机号">
 
-      <button class="primary-button account-submit" type="button" id="accountVerify">登录 / 注册</button>
+        <label class="field-label" for="accountCode">验证码</label>
+        <div class="account-code-row">
+          <input class="text-field" id="accountCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码">
+          <button class="secondary-button" type="button" id="accountSendCode">获取验证码</button>
+        </div>
 
-      <div class="account-divider"><span>或</span></div>
-      <button class="secondary-button account-wechat" type="button" id="accountWechatLogin">使用微信登录</button>
+        <p class="account-error" id="accountError" role="status"></p>
 
-      <p class="account-note">第一次登录会自动创建账号。手机号只用于登录，不会显示给其他人，也不会用在别的地方。</p>
+        <button class="primary-button account-submit" type="button" id="accountVerify">登录 / 注册</button>
+
+        <div class="account-divider"><span>或</span></div>
+        <button class="secondary-button account-wechat" type="button" id="accountWechatLogin">使用微信登录</button>
+
+        <p class="account-note">第一次登录会自动创建账号。手机号只用于登录，不会显示给其他人，也不会用在别的地方。</p>
+      </div>
     </div>
 
     <div id="accountSignedIn" hidden>
@@ -709,7 +720,7 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/workbuddy-cloud.js?v=15"></script>
-  <script src="./app.js?v=15"></script>
+  <script src="./vendor/workbuddy-cloud.js?v=16"></script>
+  <script src="./app.js?v=16"></script>
 </body>
 </html>

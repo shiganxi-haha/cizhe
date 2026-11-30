@@ -3,10 +3,11 @@
 ## 项目概况
 
 - 项目名称：遮词
-- 当前源码版本：v59（阅读器）· 首页资源 v15
+- 当前源码版本：v60（阅读器）· 首页资源 v16
 - 公开仓库：https://github.com/shiganxi-haha/cizhe
 - 部署地址：https://shiganxi-haha.github.io/cizhe/
 - 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
+- **账号同步专用地址**：https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ —— 云服务按精确 Origin 放行，只有这个域名能登录；GitHub Pages 上登录会被云端以 `origin is not allowed for this client` 拒绝，页面会显示搬迁引导（导出备份 + 跳转正式网址）
 - 技术栈：原生 HTML、CSS、JavaScript、IndexedDB、Service Worker
 - 构建步骤：没有打包步骤，源码就是可直接部署的静态网站
 - PDF 引擎：PDF.js 4.10.38，通过 CDN 动态加载
@@ -322,6 +323,22 @@ ability<TAB>n. 能力，能耐；才能<TAB>əˈbiliti
 - 登录方式：手机号验证码（Otp，必须缓存 `verificationId` 与 `isExistingUser`）、微信网页授权（`signInWithOAuth` + 回调分发）
 - 未登录一律不发请求；打开弹窗时先做一次**只读探测**。注意：未登录被行级权限拒绝（401/403）是正常现象，不能据此判定"这个网址不能用"，只把其它错误当成环境不可用
 - 不在前端保存任何长期密钥；API 密钥始终只留本机
+
+#### Origin 是硬约束（踩过的坑）
+
+云端对请求做**精确 Origin 匹配**，只有应用预留域名（`cizhe.app.workbuddy.host`）与本地开发域名放行。GitHub Pages 等其它域名会拿到：
+
+```json
+403 {"error":"access_denied","error_description":"the request origin is not allowed for this client"}
+```
+
+注意这个错误对象**没有 `message` 字段**，只有 `{error, error_description}`；用 `error.message` 取文案会得到 `[object Object]`，判类也会失效。`cloudErrorDetail()` / `errorDetail()` 就是为这个形状写的，别再退回 `error.message`。
+
+因此：
+
+- 站点必须发布在预留域名上，换域名 = 换 Origin = 登录直接失效
+- 该域名首次访问需要 `?sharecode=` 种 Cookie（30 天），裸域名无 Cookie 时全站 403
+- 前端在"域名被拒"时不再给一个禁用的死表单，而是藏起登录表单、显示当前域名 + `导出备份` + `打开正式网址` 两个入口
 
 ### 首页：整包快照
 
