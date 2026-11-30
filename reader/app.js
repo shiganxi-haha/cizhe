@@ -401,8 +401,28 @@
     return stored;
   }
 
+  // 第一次进阅读器时跟随生词卡的主题，避免从夜间卡片跳进来先撞上一片白。
+  function preferredReaderTheme() {
+    try {
+      const shared = JSON.parse(localStorage.getItem("cizhe.settings.v1") || "{}");
+      if (shared.theme === "night" || shared.theme === "black") return "dark";
+      if (shared.theme === "system") {
+        const darkChoice = shared.systemDark === "black" ? "black" : "night";
+        const lightChoice = shared.systemLight === "plain" ? "plain" : "paper";
+        const resolved = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+          ? darkChoice
+          : lightChoice;
+        return resolved === "night" || resolved === "black" ? "dark" : "light";
+      }
+      return "light";
+    } catch (error) {
+      return "light";
+    }
+  }
+
   function loadReaderSettings() {
-    return {
+    const stored = loadJson(READER_SETTINGS_KEY, {});
+    const settings = {
       fontSize: 19,
       lineHeight: 1.85,
       contentWidth: 720,
@@ -411,8 +431,10 @@
       rightPanelWidth: 360,
       theme: "light",
       translationMode: "original",
-      ...loadJson(READER_SETTINGS_KEY, {})
+      ...stored
     };
+    if (!stored || (stored.theme !== "dark" && stored.theme !== "light")) settings.theme = preferredReaderTheme();
+    return settings;
   }
 
   function loadLookupCache() {

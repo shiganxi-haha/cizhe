@@ -189,6 +189,7 @@
     typeScale: "standard",
     density: "cozy",
     motion: true,
+    pageTransition: "push",
     showPhonetic: true,
     showSource: true,
     showContext: true,
@@ -198,6 +199,7 @@
   };
 
   const THEMES = ["paper", "plain", "night", "black"];
+  const PAGE_TRANSITIONS = ["push", "fade", "zoom", "none"];
 
   const STOP_WORDS = new Set(`
     a about above after again against all am an and any are aren't as at be because been before
@@ -418,6 +420,7 @@
       testedAt: 0
     },
     currentView: "study",
+    viewTransitionBusy: false,
     search: "",
     studyIndex: 0,
     candidates: [],
@@ -598,6 +601,7 @@
     typeScaleControl: document.querySelector("#typeScaleControl"),
     densityControl: document.querySelector("#densityControl"),
     motionToggle: document.querySelector("#motionToggle"),
+    pageTransitionControl: document.querySelector("#pageTransitionControl"),
     settingsMaskControl: document.querySelector("#settingsMaskControl"),
     displayChecks: [...document.querySelectorAll("[data-display-toggle]")],
     resetDisplayButton: document.querySelector("#resetDisplayButton"),
@@ -1326,6 +1330,7 @@
       stored.typeScale = stored.typeScale === "large" ? "large" : "standard";
       stored.density = stored.density === "compact" ? "compact" : "cozy";
       stored.motion = stored.motion !== false;
+      if (!PAGE_TRANSITIONS.includes(stored.pageTransition)) stored.pageTransition = defaults.pageTransition;
       [
         "showPhonetic",
         "showSource",
@@ -1479,6 +1484,9 @@
     root.dataset.typeScale = state.settings.typeScale === "large" ? "large" : "standard";
     root.dataset.density = state.settings.density === "compact" ? "compact" : "cozy";
     root.dataset.motion = state.settings.motion === false ? "off" : "on";
+    root.dataset.pageTransition = PAGE_TRANSITIONS.includes(state.settings.pageTransition)
+      ? state.settings.pageTransition
+      : "push";
 
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
@@ -1509,6 +1517,7 @@
     markSegmented(elements.systemDarkControl, settings.systemDark, "data-system-dark");
     markSegmented(elements.typeScaleControl, settings.typeScale, "data-type-scale");
     markSegmented(elements.densityControl, settings.density, "data-density");
+    markSegmented(elements.pageTransitionControl, settings.pageTransition, "data-page-transition");
     markSegmented(elements.settingsMaskControl, settings.maskMode, "data-mask-mode");
 
     elements.systemThemeRows.hidden = settings.theme !== "system";
@@ -1828,24 +1837,56 @@
     `;
   }
 
-  function setView(viewName) {
-    state.currentView = viewName;
-    elements.views.forEach((view) => {
-      const active = view.dataset.view === viewName;
-      view.hidden = !active;
-      view.classList.toggle("is-active", active);
-    });
-    elements.viewButtons.forEach((button) => {
-      button.classList.toggle("is-active", button.dataset.viewTarget === viewName);
-    });
+  function canAnimateView() {
+    return typeof document.startViewTransition === "function"
+      && document.readyState !== "loading"
+      && state.settings.motion !== false
+      && state.settings.pageTransition !== "none"
+      && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
 
-    if (viewName === "study") renderStudy();
-    if (viewName === "archive") renderArchive();
-    if (viewName === "books") {
-      renderBookShelf();
-      if (getActiveBook() && !elements.bookPanel.hidden) renderBookList();
+  function setView(viewName) {
+    const apply = () => {
+      state.currentView = viewName;
+      elements.views.forEach((view) => {
+        const active = view.dataset.view === viewName;
+        view.hidden = !active;
+        view.classList.toggle("is-active", active);
+      });
+      elements.viewButtons.forEach((button) => {
+        button.classList.toggle("is-active", button.dataset.viewTarget === viewName);
+      });
+
+      if (viewName === "study") renderStudy();
+      if (viewName === "archive") renderArchive();
+      if (viewName === "books") {
+        renderBookShelf();
+        if (getActiveBook() && !elements.bookPanel.hidden) renderBookList();
+      }
+      window.scrollTo({ top: 0, behavior: "auto" });
+    };
+
+    if (viewName === state.currentView) {
+      apply();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
     }
-    window.scrollTo({ top: 0, behavior: "smooth" });
+
+    if (!canAnimateView() || state.viewTransitionBusy) {
+      apply();
+      return;
+    }
+
+    // 换页时让浏览器把新旧两种状态各自拍一张快照，再由 CSS 做上浮淡入。
+    const root = document.documentElement;
+    state.viewTransitionBusy = true;
+    root.classList.add("is-view-switch");
+    const transition = document.startViewTransition(apply);
+    const cleanup = () => {
+      state.viewTransitionBusy = false;
+      root.classList.remove("is-view-switch");
+    };
+    transition.finished.then(cleanup, cleanup);
   }
 
   function markKnown(word) {
@@ -4107,9 +4148,42 @@
     }, duration);
   }
 
+  let readerPrefetched = false;
+
+  // 鼠标移上去、手指按下之前，先把阅读器那一页连同它的脚本和样式拉进缓存。
+  // 真正跳转时不用等网络，过场才不会被一张静止的画面卡住。
+  function prefetchReader() {
+    if (readerPrefetched) return;
+    readerPrefetched = true;
+    fetch("./reader/", { credentials: "same-origin" })
+      .then((response) => (response.ok ? response.text() : ""))
+      .then((html) => {
+        if (!html) return;
+        const parsed = new DOMParser().parseFromString(html, "text/html");
+        const base = new URL("./reader/", location.href);
+        parsed.querySelectorAll("script[src], link[rel='stylesheet'][href]").forEach((node) => {
+          const raw = node.getAttribute("src") || node.getAttribute("href");
+          if (!raw) return;
+          const link = document.createElement("link");
+          link.rel = "prefetch";
+          link.as = node.tagName === "SCRIPT" ? "script" : "style";
+          link.href = new URL(raw, base).href;
+          document.head.appendChild(link);
+        });
+      })
+      .catch(() => {});
+  }
+
   function bindEvents() {
     elements.viewButtons.forEach((button) => {
       button.addEventListener("click", () => setView(button.dataset.viewTarget));
+    });
+
+    const readerLinks = document.querySelectorAll('.reader-nav-link, .mobile-nav a[href="./reader/"]');
+    readerLinks.forEach((link) => {
+      ["pointerenter", "focus", "touchstart"].forEach((type) => {
+        link.addEventListener(type, prefetchReader, { passive: true });
+      });
     });
 
     elements.maskModeControl.addEventListener("click", (event) => {
@@ -4380,6 +4454,10 @@
     });
     elements.motionToggle.addEventListener("click", () => {
       setDisplaySetting("motion", state.settings.motion === false);
+    });
+    elements.pageTransitionControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-page-transition]");
+      if (button) setDisplaySetting("pageTransition", button.dataset.pageTransition);
     });
     elements.displayChecks.forEach((input) => {
       input.addEventListener("change", () => {

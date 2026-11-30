@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-page-role="reader">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -8,11 +8,149 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="遮词阅读器">
   <meta name="description" content="阅读 TXT 和 Markdown，点击生词，用 DeepSeek 生成释义和例句，加入遮词复习。">
+  <script>
+    // 进入本页前先定好过场方式和主题：
+    // 过场方式与生词卡共用 cizhe.settings.v1；第一次来阅读器时主题也跟着生词卡走，
+    // 免得从夜间卡片跳进来先撞上一片白。
+    (function () {
+      var root = document.documentElement;
+      try {
+        var shared = JSON.parse(localStorage.getItem("cizhe.settings.v1") || "{}");
+        var mine = JSON.parse(localStorage.getItem("cizhe.reader.settings.v1") || "{}");
+        var transitions = ["push", "fade", "zoom", "none"];
+        root.dataset.pageTransition = transitions.indexOf(shared.pageTransition) >= 0 ? shared.pageTransition : "push";
+        root.dataset.motion = shared.motion === false ? "off" : "on";
+
+        var theme = mine.theme;
+        if (theme !== "dark" && theme !== "light") {
+          var pref = shared.theme;
+          if (pref === "night" || pref === "black") {
+            theme = "dark";
+          } else if (pref === "system") {
+            var darkChoice = shared.systemDark === "black" ? "black" : "night";
+            var lightChoice = shared.systemLight === "plain" ? "plain" : "paper";
+            var resolved = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? darkChoice
+              : lightChoice;
+            theme = resolved === "night" || resolved === "black" ? "dark" : "light";
+          } else {
+            theme = "light";
+          }
+        }
+        root.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", theme === "dark" ? "#191a17" : "#f3eee4");
+      } catch (error) {
+        root.dataset.pageTransition = "push";
+        root.dataset.motion = "on";
+        root.dataset.theme = "light";
+      }
+    })();
+  </script>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=67">
+  <link rel="stylesheet" href="./styles.css?v=68">
   <title>遮词阅读器</title>
+  <style>
+    /* 页面切换：生词卡 → 阅读器。
+       跨文档过渡的动画由「进入的那一页」定义，所以这里只管本页怎么进来。 */
+    @view-transition {
+      navigation: auto;
+    }
+
+    /* 左上角的品牌标记两端位置一致，当作同一个元素移过去，不参与淡入淡出。 */
+    .brand-mark {
+      view-transition-name: brand-mark;
+    }
+
+    ::view-transition-group(brand-mark) {
+      animation-duration: 380ms;
+      animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+    }
+
+    @keyframes vt-push-in {
+      from { transform: translate3d(100%, 0, 0); }
+      to { transform: translate3d(0, 0, 0); }
+    }
+
+    @keyframes vt-push-out {
+      from { transform: translate3d(0, 0, 0); }
+      to { transform: translate3d(-30%, 0, 0); }
+    }
+
+    @keyframes vt-fade-in {
+      from { opacity: 0; transform: scale(1.012); }
+      to { opacity: 1; transform: none; }
+    }
+
+    @keyframes vt-fade-out {
+      from { opacity: 1; }
+      to { opacity: 0; }
+    }
+
+    @keyframes vt-zoom-in {
+      from { opacity: 0; transform: scale(0.94); }
+      to { opacity: 1; transform: none; }
+    }
+
+    @keyframes vt-zoom-out {
+      from { opacity: 1; transform: none; }
+      to { opacity: 0; transform: scale(1.04); }
+    }
+
+    /* ① 推进：生词卡向左让位，阅读器从右侧推入。 */
+    html[data-page-transition="push"]::view-transition-old(root) {
+      animation: vt-push-out 420ms cubic-bezier(0.32, 0.72, 0, 1) both;
+      mix-blend-mode: normal;
+    }
+
+    html[data-page-transition="push"]::view-transition-new(root) {
+      animation: vt-push-in 420ms cubic-bezier(0.32, 0.72, 0, 1) both;
+      mix-blend-mode: normal;
+      box-shadow: -22px 0 44px rgba(32, 25, 16, 0.16);
+    }
+
+    /* ② 淡入：先退后进，避免两页文字叠在一起发糊。 */
+    html[data-page-transition="fade"]::view-transition-old(root) {
+      animation: vt-fade-out 130ms ease-out both;
+      mix-blend-mode: normal;
+    }
+
+    html[data-page-transition="fade"]::view-transition-new(root) {
+      animation: vt-fade-in 200ms cubic-bezier(0.32, 0.72, 0, 1) 130ms both;
+      mix-blend-mode: normal;
+    }
+
+    /* ③ 展开：从生词卡那张卡片展开成阅读器。 */
+    html[data-page-transition="zoom"]::view-transition-old(root) {
+      animation: vt-zoom-out 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+      mix-blend-mode: normal;
+    }
+
+    html[data-page-transition="zoom"]::view-transition-new(root) {
+      animation: vt-zoom-in 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+      mix-blend-mode: normal;
+    }
+
+    /* ④ 关闭，或在设置里关掉动态效果时，直接换页。 */
+    html[data-page-transition="none"]::view-transition-old(root),
+    html[data-page-transition="none"]::view-transition-new(root),
+    html[data-motion="off"]::view-transition-old(root),
+    html[data-motion="off"]::view-transition-new(root) {
+      animation-duration: 1ms !important;
+      animation-delay: 0ms !important;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      ::view-transition-old(root),
+      ::view-transition-new(root),
+      ::view-transition-group(*) {
+        animation-duration: 1ms !important;
+        animation-delay: 0ms !important;
+      }
+    }
+  </style>
 </head>
 <body>
   <div class="paper-noise" aria-hidden="true"></div>
@@ -815,12 +953,12 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../vendor/supabase.js?v=67"></script>
-  <script src="../cloud.config.js?v=67"></script>
-  <script src="../vendor/cloud-adapter.js?v=67"></script>
-  <script src="./app.js?v=67"></script>
-  <script src="./sync.js?v=67"></script>
-  <script src="./onboard-steps.js?v=67"></script>
-  <script src="../vendor/onboard.js?v=67"></script>
+  <script src="../vendor/supabase.js?v=68"></script>
+  <script src="../cloud.config.js?v=68"></script>
+  <script src="../vendor/cloud-adapter.js?v=68"></script>
+  <script src="./app.js?v=68"></script>
+  <script src="./sync.js?v=68"></script>
+  <script src="./onboard-steps.js?v=68"></script>
+  <script src="../vendor/onboard.js?v=68"></script>
 </body>
 </html>

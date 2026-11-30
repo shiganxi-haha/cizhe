@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-page-role="card">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -25,18 +25,147 @@
         root.dataset.typeScale = stored.typeScale === "large" ? "large" : "standard";
         root.dataset.density = stored.density === "compact" ? "compact" : "cozy";
         root.dataset.motion = stored.motion === false ? "off" : "on";
+        var transitions = ["push", "fade", "zoom", "none"];
+        root.dataset.pageTransition = transitions.indexOf(stored.pageTransition) >= 0 ? stored.pageTransition : "push";
         var darkMode = resolved === "night" || resolved === "black";
         document.querySelector('meta[name="theme-color"]').setAttribute("content", darkMode ? "#16181b" : "#f3eee4");
       } catch (error) {
         document.documentElement.dataset.theme = "paper";
+        document.documentElement.dataset.motion = "on";
+        document.documentElement.dataset.pageTransition = "push";
       }
     })();
   </script>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=33">
+  <link rel="stylesheet" href="./styles.css?v=34">
   <title>遮词 · 阅读生词卡</title>
+  <style>
+    /* 页面切换：阅读器 → 生词卡。
+       跨文档过渡的动画由「进入的那一页」定义，所以这里只管本页怎么进来。 */
+    @view-transition {
+      navigation: auto;
+    }
+
+    /* 左上角的品牌标记两端位置一致，当作同一个元素移过去，不参与淡入淡出。 */
+    .brand-mark {
+      view-transition-name: brand-mark;
+    }
+
+    ::view-transition-group(brand-mark) {
+      animation-duration: 380ms;
+      animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+    }
+
+    @keyframes vt-pop-in {
+      from { transform: translate3d(-30%, 0, 0); }
+      to { transform: translate3d(0, 0, 0); }
+    }
+
+    @keyframes vt-pop-out {
+      from { transform: translate3d(0, 0, 0); }
+      to { transform: translate3d(100%, 0, 0); }
+    }
+
+    @keyframes vt-fade-in {
+      from { opacity: 0; transform: scale(1.012); }
+      to { opacity: 1; transform: none; }
+    }
+
+    @keyframes vt-fade-out {
+      from { opacity: 1; }
+      to { opacity: 0; }
+    }
+
+    @keyframes vt-zoom-in {
+      from { opacity: 0; transform: scale(0.94); }
+      to { opacity: 1; transform: none; }
+    }
+
+    @keyframes vt-zoom-out {
+      from { opacity: 1; transform: none; }
+      to { opacity: 0; transform: scale(1.04); }
+    }
+
+    /* ① 推进：旧页向右让位，生词卡从左侧滑回。 */
+    html[data-page-transition="push"]::view-transition-old(root) {
+      animation: vt-pop-out 420ms cubic-bezier(0.32, 0.72, 0, 1) both;
+      mix-blend-mode: normal;
+    }
+
+    html[data-page-transition="push"]::view-transition-new(root) {
+      animation: vt-pop-in 420ms cubic-bezier(0.32, 0.72, 0, 1) both;
+      mix-blend-mode: normal;
+      box-shadow: 22px 0 44px rgba(32, 25, 16, 0.16);
+    }
+
+    /* ② 淡入：先退后进，避免两页文字叠在一起发糊。 */
+    html[data-page-transition="fade"]::view-transition-old(root) {
+      animation: vt-fade-out 130ms ease-out both;
+      mix-blend-mode: normal;
+    }
+
+    html[data-page-transition="fade"]::view-transition-new(root) {
+      animation: vt-fade-in 200ms cubic-bezier(0.32, 0.72, 0, 1) 130ms both;
+      mix-blend-mode: normal;
+    }
+
+    /* ③ 展开：像从一张卡片展开成一页。 */
+    html[data-page-transition="zoom"]::view-transition-old(root) {
+      animation: vt-zoom-out 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+      mix-blend-mode: normal;
+    }
+
+    html[data-page-transition="zoom"]::view-transition-new(root) {
+      animation: vt-zoom-in 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+      mix-blend-mode: normal;
+    }
+
+    /* ④ 关闭，或在设置里关掉动态效果时，直接换页。 */
+    html[data-page-transition="none"]::view-transition-old(root),
+    html[data-page-transition="none"]::view-transition-new(root),
+    html[data-motion="off"]::view-transition-old(root),
+    html[data-motion="off"]::view-transition-new(root) {
+      animation-duration: 1ms !important;
+      animation-delay: 0ms !important;
+    }
+
+    /* 站内换页（生词卡 / 词书 / 导入 / 已掌握）：轻微上浮，不再横向推。 */
+    @keyframes vt-view-in {
+      from { opacity: 0; transform: translateY(9px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    @keyframes vt-view-out {
+      from { opacity: 1; }
+      to { opacity: 0; }
+    }
+
+    html.is-view-switch .view {
+      animation: none;
+    }
+
+    html.is-view-switch::view-transition-old(root) {
+      animation: vt-view-out 150ms ease-out both;
+      mix-blend-mode: normal;
+    }
+
+    html.is-view-switch::view-transition-new(root) {
+      animation: vt-view-in 210ms cubic-bezier(0.22, 0.68, 0.35, 1) both;
+      mix-blend-mode: normal;
+      box-shadow: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      ::view-transition-old(root),
+      ::view-transition-new(root),
+      ::view-transition-group(*) {
+        animation-duration: 1ms !important;
+        animation-delay: 0ms !important;
+      }
+    }
+  </style>
 </head>
 <body>
   <div class="paper-noise" aria-hidden="true"></div>
@@ -896,6 +1025,19 @@
         </button>
       </div>
 
+      <div class="settings-control-row">
+        <div class="settings-control-copy">
+          <strong>页面切换</strong>
+          <small>从生词卡进入阅读、返回时的过场方式。</small>
+        </div>
+        <div class="segmented settings-segmented is-four" id="pageTransitionControl" role="group" aria-label="页面切换方式">
+          <button type="button" data-page-transition="push" title="左右推进，像翻到下一页">推进</button>
+          <button type="button" data-page-transition="fade" title="先隐后现，最安静">淡入</button>
+          <button type="button" data-page-transition="zoom" title="从卡片展开成一页">展开</button>
+          <button type="button" data-page-transition="none" title="直接换页，不做任何动画">关闭</button>
+        </div>
+      </div>
+
       <div class="settings-divider"></div>
 
       <div class="settings-section-head">
@@ -1032,10 +1174,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=33"></script>
-  <script src="./cloud.config.js?v=33"></script>
-  <script src="./vendor/cloud-adapter.js?v=33"></script>
-  <script src="./app.js?v=33"></script>
-  <script src="./vendor/onboard.js?v=33"></script>
+  <script src="./vendor/supabase.js?v=34"></script>
+  <script src="./cloud.config.js?v=34"></script>
+  <script src="./vendor/cloud-adapter.js?v=34"></script>
+  <script src="./app.js?v=34"></script>
+  <script src="./vendor/onboard.js?v=34"></script>
 </body>
 </html>

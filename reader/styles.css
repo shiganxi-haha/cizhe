@@ -4120,3 +4120,24 @@ select.text-field {
     font-size: 11px;
   }
 }
+
+/* 小屏（iPhone SE 一类）：顶栏按钮再收一号，别让工具栏把页面撑出横向滚动。 */
+@media (max-width: 380px) {
+  .reader-topbar {
+    padding: 0 10px;
+  }
+
+  .brand-copy {
+    display: none;
+  }
+
+  .toolbar-button,
+  .back-link {
+    width: 32px;
+    min-height: 32px;
+  }
+
+  .back-link {
+    margin-left: 0;
+  }
+}
