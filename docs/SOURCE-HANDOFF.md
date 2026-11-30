@@ -3,7 +3,7 @@
 ## 项目概况
 
 - 项目名称：遮词
-- 当前源码版本：v62（阅读器）· 首页资源 v20
+- 当前源码版本：v63（阅读器）· 首页资源 v22
 - 公开仓库：https://github.com/shiganxi-haha/cizhe
 - 部署地址：https://shiganxi-haha.github.io/cizhe/（GitHub Pages）
 - 后端：Supabase（Postgres + Auth 邮箱密码 + Storage），配置见 `cloud.config.js`
@@ -79,7 +79,9 @@ http://127.0.0.1:8080/reader/
 
 ## 部署
 
-- 站点托管在 GitHub Pages，仓库根目录即站点根目录，`main` 分支推送后自动重建，没有构建步骤，也没有 `dist/`
+- 站点托管在 GitHub Pages，仓库根目录即站点根目录，`main` 分支推送后自动重建（实测 30 秒内生效），没有构建步骤，也没有 `dist/`
+- 推送凭据：`~/.ssh/cizhe_deploy`（ed25519，已在 GitHub 账号 `shiganxi-haha` 的 Settings → SSH keys 里登记为 `cizhe`，读写权限）。`~/.ssh/config` 里已为 `github.com` 指定该私钥；换机器时必须重新生成并登记，否则 `git push` 会报 `Permission denied (publickey)`
+- 后端凭据：`cloud.config.js` 里的 Supabase 项目 `fgyjtqeaonkrdtopymem`，publishable key 可公开；`service_role` key 只存在于 Supabase 控制台，任何情况下都不要写进仓库
 - 页面以子路径 `/cizhe/` 发布，所有资源引用必须是相对路径；写成 `/app.js` 会 404
 - `.nojekyll` 必须保留，否则 Pages 会走 Jekyll
 - 后端在 Supabase 上独立部署，改前端不影响数据；建表脚本见 `docs/supabase-schema.sql`

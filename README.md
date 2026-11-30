@@ -6,7 +6,7 @@
 - 在线使用：https://shiganxi-haha.github.io/cizhe/
 - 阅读器：https://shiganxi-haha.github.io/cizhe/reader/
 - 使用教程：https://shiganxi-haha.github.io/cizhe/guide.html
-- 当前版本：阅读器 v62 · 首页资源 v20 · [下载完整包（源码 + 部署快照 + Git 历史）](https://github.com/shiganxi-haha/cizhe/releases/latest)
+- 当前版本：阅读器 v63 · 首页资源 v22 · [下载完整包（源码 + 部署快照 + Git 历史）](https://github.com/shiganxi-haha/cizhe/releases/latest)
 
 后端用 Supabase（Postgres + Auth + Storage），前端只放可公开的 anon key。自建一份的步骤见 [docs/supabase-schema.sql](docs/supabase-schema.sql)。
 
