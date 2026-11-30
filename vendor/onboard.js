@@ -41,6 +41,8 @@
     }
   }
 
+  // 四步固定，不再按「是否已做过」把步骤裁掉——裁掉的后果是重看时只剩一步，
+  // 点一下就走到结尾，看起来像「被跳过整个教程」。做过的步骤改成「已完成 + 下一步」。
   const STEPS = [
     {
       id: "demo",
@@ -49,7 +51,10 @@
       body: "不用准备素材，点一下这 4 个词就进词库了，正好用来看效果。以后加自己的词走「导入单词」。",
       mode: "click",
       allowSkip: true,
-      available: () => wordCount() === 0
+      already: () => wordCount() > 0,
+      doneTitle: "示例词已经在了",
+      doneBody: "词库里已经有词，这一步不用再做，点「下一步」往下看。",
+      doneAction: "下一步"
     },
     {
       id: "mask",
@@ -57,8 +62,7 @@
       title: "换个遮挡方式",
       body: "自测就靠这里：只遮中文、只遮英文，或者全遮。点任意一个就继续。",
       mode: "click",
-      allowSkip: true,
-      available: () => true
+      allowSkip: true
     },
     {
       id: "api",
@@ -70,7 +74,10 @@
       primary: "去配置",
       extraHtml: '<a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">还没有 key？去 DeepSeek 领一个 →</a>',
       wait: () => Boolean(document.querySelector("#apiStatusDot.is-configured")),
-      available: () => true
+      already: () => Boolean(document.querySelector("#apiStatusDot.is-configured")),
+      doneTitle: "AI 已经配好了",
+      doneBody: "检测到接口已配置，这一步不用再做，点「下一步」往下看。",
+      doneAction: "下一步"
     },
     {
       id: "account",
@@ -81,7 +88,10 @@
       allowSkip: true,
       primary: "去登录",
       wait: () => signedIn(),
-      available: () => !signedIn()
+      already: () => signedIn(),
+      doneTitle: "已经登录了",
+      doneBody: "当前是登录状态，同步开着，点「完成」收尾。",
+      doneAction: "完成"
     }
   ];
 
@@ -178,6 +188,10 @@
   let exitArmed = false;
   let exitTimer = null;
   let skippedSteps = 0;
+  let currentMode = "";
+  let stepToken = 0;
+  let missingSteps = [];
+  let centered = false;
 
   function blockers() {
     return root.querySelectorAll(".cz-tour-blocker");
@@ -202,13 +216,32 @@
     document.removeEventListener("click", onDocumentClick, true);
     if (!root) return;
     if (reason === "done") {
-      const tail = skippedSteps
-        ? `<p>你跳过了 ${skippedSteps} 步。想补上，教程页底部有「重看新手引导」。</p>`
+      ui.bubble.style.maxHeight = "";
+      ui.bubble.style.overflowY = "";
+      const bits = [];
+      if (skippedSteps) bits.push(`跳过了 ${skippedSteps} 步`);
+      if (missingSteps.length) bits.push(`「${missingSteps.join("」「")}」的入口没找到`);
+      const tail = bits.length
+        ? `<p>${bits.join("，")}。想补上，教程页底部有「重看新手引导」。</p>`
         : '<p>想再看一遍，教程页底部有「重看新手引导」。</p>';
       ui.bubble.innerHTML = '<div class="cz-tour-kicker"><span>新手引导</span><b>完成</b></div>'
         + '<h3>可以开始用了</h3>'
-        + tail;
-      window.setTimeout(() => { root.hidden = true; root.remove(); root = null; }, 2200);
+        + tail
+        + '<div class="cz-tour-actions"><button class="cz-tour-primary" type="button" data-cz-close="1">知道啦</button></div>';
+      const closeBtn = ui.bubble.querySelector("[data-cz-close]");
+      if (closeBtn) {
+        closeBtn.addEventListener("click", () => {
+          if (!root) return;
+          root.remove();
+          root = null;
+        });
+      }
+      window.setTimeout(() => {
+        if (!root) return;
+        root.hidden = true;
+        root.remove();
+        root = null;
+      }, 4200);
       return;
     }
     root.remove();
@@ -236,8 +269,29 @@
     });
   }
 
-  function setRing(rect) {
-    const ring = root.querySelector(".cz-tour-ring");
+  // 没有目标的「已完成」步骤：整屏压暗、不放洞、气泡居中
+  function setFullCover() {
+    blockers().forEach((node) => {
+      const full = node.dataset.side === "top";
+      node.style.left = "0px";
+      node.style.top = "0px";
+      node.style.width = full ? `${window.innerWidth}px` : "0px";
+      node.style.height = full ? `${window.innerHeight}px` : "0px";
+    });
+  }
+
+  function centerBubble() {
+    const bubble = ui.bubble;
+    const margin = 12;
+    bubble.style.maxHeight = `${Math.max(160, window.innerHeight - margin * 2)}px`;
+    bubble.style.overflowY = "auto";
+    const height = bubble.offsetHeight || 210;
+    const width = bubble.offsetWidth || 326;
+    bubble.style.left = `${Math.max(margin, (window.innerWidth - width) / 2)}px`;
+    bubble.style.top = `${Math.max(margin, (window.innerHeight - height) / 2)}px`;
+  }
+
+  function setRing(rect) {    const ring = root.querySelector(".cz-tour-ring");
     ring.hidden = false;
     ring.style.left = `${rect.left - 4}px`;
     ring.style.top = `${rect.top - 4}px`;
@@ -284,7 +338,7 @@
   }
 
   function onDocumentClick(event) {
-    if (!current || current.mode !== "click") return;
+    if (!current || currentMode !== "click") return;
     const target = targetOf(current);
     if (!target) return;
     if (!target.contains(event.target)) return;
@@ -294,8 +348,6 @@
 
   function track() {
     if (!current || !root || root.hidden) return;
-    const target = targetOf(current);
-    if (!target) return;
     const openDialog = document.querySelector("dialog[open]");
     if (openDialog) {
       dialogSeen = true;
@@ -305,6 +357,14 @@
     if (root.classList.contains("is-suppressed")) {
       root.classList.remove("is-suppressed");
     }
+    if (centered) {
+      setFullCover();
+      root.querySelector(".cz-tour-ring").hidden = true;
+      centerBubble();
+      return;
+    }
+    const target = targetOf(current);
+    if (!target) return;
     const rect = target.getBoundingClientRect();
     if (!rect.width && !rect.height) return;
     setBlockers(rect);
@@ -329,14 +389,15 @@
     skipConfirming = false;
     ui.confirm.hidden = true;
     ui.goskip.disabled = true;
-    ui.skip.hidden = !current || !current.allowSkip;
-    ui.skiprow.hidden = !current || !current.allowSkip;
+    const allow = Boolean(current) && currentMode !== "manual" && current.allowSkip;
+    ui.skip.hidden = !allow;
+    ui.skiprow.hidden = !allow;
   }
 
   // 跳过要点两次：第一下只把按钮换成「继续看 / 确定跳过」，
   // 且「继续看」占住原来的位置，手快连点只会点回引导本身。
   function enterSkipConfirm() {
-    if (!current || !current.allowSkip || skipConfirming) return;
+    if (!current || currentMode === "manual" || !current.allowSkip || skipConfirming) return;
     skipConfirming = true;
     const at = stepIndex;
     ui.skip.hidden = true;
@@ -370,17 +431,38 @@
     return style.visibility !== "hidden" && style.display !== "none";
   }
 
-  function showStep(attempt) {
+  function safeCall(fn, fallback) {
+    try {
+      return fn ? fn() : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  // 目标暂时不可见时最多等 12 × 160ms ≈ 2 秒（导入词后卡片区要重排）
+  const WAIT_TRIES = 12;
+
+  function showStep(attempt, token) {
     const tries = attempt || 0;
+    const mine = token === undefined ? ++stepToken : token;
+    // 过期的重试链直接退出：以前两条链并发时，会各自 stepIndex++ 把剩下的步骤一口吃光
+    if (mine !== stepToken) return;
     while (stepIndex < planned.length) {
       current = planned[stepIndex];
+      // 已完成的步骤照常展示（「已完成 + 下一步」），不依赖目标元素是否存在——
+      // 比如词库里已有词时，「先放示例卡」那个按钮本来就没了。
+      if (safeCall(current.already, false)) break;
       const target = targetOf(current);
       if (isVisible(target)) break;
-      // 目标还没渲染出来（比如刚导入完词、卡片区刚挂载），先等一小会儿再看
-      if (tries < 6) {
-        window.setTimeout(() => showStep(tries + 1), 160);
+      if (tries < WAIT_TRIES) {
+        window.setTimeout(() => {
+          if (mine !== stepToken) return;
+          showStep(tries + 1, mine);
+        }, 160);
         return;
       }
+      // 等不到入口：记下来在完成卡里明说，不让用户以为整段引导自己结束了
+      missingSteps.push(current.title);
       stepIndex += 1;
     }
     if (stepIndex >= planned.length) {
@@ -388,17 +470,33 @@
       return;
     }
     const target = targetOf(current);
-    target.scrollIntoView({ block: "center", behavior: "smooth" });
+    const hasTarget = isVisible(target);
+    if (hasTarget) target.scrollIntoView({ block: "center", behavior: "smooth" });
     dialogSeen = false;
     root.classList.remove("is-suppressed");
     ui.count.textContent = `${stepIndex + 1}/${planned.length}`;
-    ui.title.textContent = current.title;
-    ui.body.textContent = current.body;
-    ui.extra.hidden = !current.extraHtml;
-    ui.extra.innerHTML = current.extraHtml || "";
-    ui.primary.hidden = current.mode !== "wait";
-    ui.primary.textContent = current.primary || "继续";
-    ui.hint.textContent = current.mode === "click" ? "点高亮处继续" : "完成后自动继续";
+
+    const done = safeCall(current.already, false);
+    currentMode = done ? "manual" : (current.mode || "click");
+    // 没有目标的「已完成」步骤：遮罩铺满、气泡居中，像一张小结卡
+    centered = done && !hasTarget;
+    if (done) {
+      ui.title.textContent = current.doneTitle || current.title;
+      ui.body.textContent = current.doneBody || current.body;
+      ui.extra.hidden = true;
+      ui.extra.innerHTML = "";
+      ui.primary.hidden = false;
+      ui.primary.textContent = current.doneAction || "下一步";
+      ui.hint.textContent = "这一步已经完成了，点按钮往下看";
+    } else {
+      ui.title.textContent = current.title;
+      ui.body.textContent = current.body;
+      ui.extra.hidden = !current.extraHtml;
+      ui.extra.innerHTML = current.extraHtml || "";
+      ui.primary.hidden = current.mode !== "wait";
+      ui.primary.textContent = current.primary || "继续";
+      ui.hint.textContent = current.mode === "click" ? "点高亮处继续" : "完成后自动继续";
+    }
     resetSkipState();
     window.setTimeout(track, 260);
   }
@@ -426,6 +524,11 @@
       advance(at);
     });
     ui.primary.addEventListener("click", () => {
+      // 已完成的步骤没有可点的目标，主按钮本身就是「下一步」
+      if (currentMode === "manual") {
+        advance(stepIndex);
+        return;
+      }
       const target = targetOf(current);
       if (target) target.click();
     });
@@ -440,13 +543,7 @@
   }
 
   function start() {
-    planned = STEPS.filter((step) => {
-      try {
-        return step.available();
-      } catch {
-        return false;
-      }
-    });
+    planned = STEPS.slice();
     if (!planned.length) {
       finish("done");
       return;
@@ -470,7 +567,7 @@
     showStep();
     timer = window.setInterval(() => {
       track();
-      if (current && current.mode === "wait" && !root.hidden) {
+      if (current && currentMode === "wait" && !root.hidden) {
         let done = false;
         try {
           done = current.wait();
