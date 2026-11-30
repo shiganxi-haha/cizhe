@@ -585,9 +585,15 @@
     try {
       await fetchRemoteMeta();
     } catch (error) {
-      // 网络抖动或还没登录都不算"不能用"，只提示这一次，下次打开弹窗再试。
-      sync.probed = false;
-      setAccountError(describeCloudError(error));
+      const raw = cloudErrorDetail(error);
+      // 未登录时行级权限会挡住这次只读探测（permission denied / 42501），属于正常现象，
+      // 不能当成故障提示 —— 否则用户一打开弹窗就先看到一行红字。
+      const anonymous = /permission denied|42501|40[13]|no session|row-level|unauthor|jwt/i.test(raw);
+      if (!anonymous) {
+        // 网络抖动不锁表单，只提示一次，下次打开弹窗再探测。
+        sync.probed = false;
+        setAccountError(describeCloudError(error));
+      }
     }
     renderAccount();
   }
@@ -745,6 +751,8 @@
 
   async function enterSignedIn(user) {
     sync.user = user || {};
+    // 登录成功后清掉注册前探测留下的文案（探测是异步的，可能晚于这次登录返回）。
+    setAccountError("");
     writeSyncMeta({ userId: sync.user.id || null });
     setSyncStatus("syncing");
     try {
@@ -780,6 +788,8 @@
       if (!localCount && remoteWords.length) {
         applySnapshot(full.payload);
         writeSyncMeta({ rev: sync.rev, lastSyncedAt: Date.now() });
+        // renderAll() 不含 renderAccount()，这里不显式收尾，顶部会一直停在「同步中」。
+        setSyncStatus("idle");
         showToast(`已从账号恢复 ${remoteWords.length} 个词`);
       } else if (localCount > 0) {
         applySnapshot(full.payload, { merge: true });
