@@ -178,7 +178,7 @@ svg {
   z-index: 30;
   top: 0;
   display: grid;
-  grid-template-columns: minmax(160px, 1fr) auto minmax(160px, 1fr);
+  grid-template-columns: minmax(160px, 1fr) auto minmax(min-content, 1fr);
   align-items: center;
   width: min(1280px, calc(100% - 48px));
   min-height: 84px;
@@ -274,6 +274,7 @@ svg {
   color: var(--muted);
   font-size: 14px;
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
   transition: 160ms ease;
 }
@@ -323,6 +324,14 @@ svg {
   align-items: center;
   justify-self: end;
   gap: 9px;
+}
+
+/* 顶栏标签一律不换行：空间不够时宁可整组换行/挪位，也不要出现「登/录」竖排。 */
+.topbar-guide,
+.topbar-account,
+.topbar-settings,
+.topbar-api {
+  white-space: nowrap;
 }
 
 .topbar-api,
@@ -2386,24 +2395,45 @@ main {
   }
 }
 
-@media (max-width: 900px) {
+/* 1120px 以下一排放不下：品牌 124 + 导航 429 + 操作 344 ≈ 897，再窄导航就会钻到操作按钮底下。
+   改成两行网格：品牌与操作一行，导航独占一行居中。 */
+@media (max-width: 1120px) {
   .topbar {
     grid-template-columns: auto 1fr auto;
-    width: min(100% - 32px, 1280px);
+    grid-template-areas:
+      "brand . actions"
+      "nav nav nav";
+    row-gap: 8px;
+    min-height: 0;
+    padding: 6px 0 10px;
+  }
+
+  .brand {
+    grid-area: brand;
+    flex: 0 0 auto;
+  }
+
+  .topbar-actions {
+    position: static;
+    grid-area: actions;
+    justify-self: end;
   }
 
   .main-nav {
-    justify-self: end;
-    margin-right: 148px;
+    grid-area: nav;
+    justify-self: center;
+    justify-content: center;
+    margin: 0;
   }
 
   .topbar-add {
     position: static;
   }
+}
 
-  .topbar-actions {
-    position: absolute;
-    right: 16px;
+@media (max-width: 900px) {
+  .topbar {
+    width: min(100% - 32px, 1280px);
   }
 
   main {

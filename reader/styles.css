@@ -3701,6 +3701,22 @@ select.text-field {
   }
 }
 
+/* 平板宽度（721–1299）顶栏放不下全部文字标签：按钮组会压到中间的文档标题。
+   这一档只留图标，标题保留；1300 以上恢复文字。 */
+@media (min-width: 721px) and (max-width: 1299px) {
+  .reader-topbar {
+    grid-template-columns: minmax(120px, 1fr) auto minmax(max-content, 1fr);
+  }
+
+  .toolbar-button span:last-child {
+    display: none;
+  }
+
+  .toolbar-button {
+    padding: 0 8px;
+  }
+}
+
 @media (max-width: 720px) {
   .library-view {
     width: 100%;
