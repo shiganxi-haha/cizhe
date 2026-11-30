@@ -3565,12 +3565,17 @@ select.text-field {
     border-right: 1px solid var(--line);
     background: var(--surface);
     box-shadow: 24px 0 70px rgba(35, 31, 25, 0.2);
-    transform: translateX(-105%);
-    transition: transform 180ms ease;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateX(calc(-100% - 24px));
+    transition: transform 180ms ease, visibility 0s linear 180ms;
   }
 
   .outline-panel.is-open {
+    visibility: visible;
+    pointer-events: auto;
     transform: translateX(0);
+    transition: transform 200ms cubic-bezier(0.32, 0.72, 0, 1), visibility 0s;
   }
 
   .panel-close {
@@ -3601,6 +3606,7 @@ select.text-field {
     top: auto;
     min-height: 0;
     max-height: min(76vh, 660px);
+    max-height: min(76svh, 660px);
     padding: 19px 22px calc(24px + env(safe-area-inset-bottom));
     overflow: auto;
     border-top: 1px solid var(--line);
@@ -3608,8 +3614,12 @@ select.text-field {
     border-radius: 22px 22px 0 0;
     background: var(--surface);
     box-shadow: 0 -20px 70px rgba(35, 31, 25, 0.2);
-    transform: translateY(105%);
-    transition: transform 200ms ease;
+    /* 内置浏览器（微信等）的底部工具条会盖住视口，只推 105% 会从屏幕底边漏出一条标签栏，
+       既挡正文又容易被误触，所以多推一段并直接隐藏。 */
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(calc(100% + 48px));
+    transition: transform 200ms ease, visibility 0s linear 200ms;
   }
 
   .pdf-page-pair {
@@ -3654,7 +3664,10 @@ select.text-field {
   }
 
   .lookup-panel.is-open {
+    visibility: visible;
+    pointer-events: auto;
     transform: translateY(0);
+    transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), visibility 0s;
   }
 
   .lookup-sheet-handle {
