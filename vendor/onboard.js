@@ -126,13 +126,17 @@
   .cz-tour-skip { padding: 5px 10px; border: 0; background: transparent; color: #a49d91; font-size: 12px; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
   .cz-tour-skip:hover { color: #746f65; }
   /* 二次确认：「继续看」占原来的位置，手快连点只会点回引导本身 */
-  .cz-tour-confirm { display: flex; align-items: center; gap: 8px; width: 100%; }
+  /* 二次确认：纵向排列，「继续看」占满原来整整一行，手指连点只会点回引导本身 */
+  .cz-tour-confirm { display: flex; flex-direction: column; gap: 8px; width: 100%; }
   /* 显式 display 会盖掉 UA 的 [hidden]，这两处必须自己兜住 */
   .cz-tour-skiprow[hidden], .cz-tour-confirm[hidden] { display: none; }
-  .cz-tour-keep { flex: 1.6; padding: 8px 10px; border: 1px solid rgba(46, 95, 77, 0.28); border-radius: 8px; background: #f3f7f3; color: #2e5f4d; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .cz-tour-keep { width: 100%; padding: 9px 10px; border: 1px solid rgba(46, 95, 77, 0.28); border-radius: 8px; background: #f3f7f3; color: #2e5f4d; font-size: 13px; font-weight: 600; cursor: pointer; }
   .cz-tour-keep:hover { background: #e6eee8; }
-  .cz-tour-goskip { flex: 1; padding: 8px 10px; border: 1px solid rgba(55, 50, 42, 0.12); border-radius: 8px; background: transparent; color: #8d8779; font-size: 12.5px; cursor: pointer; }
+  .cz-tour-goskip { width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: #a49d91; font-size: 12px; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
   .cz-tour-goskip:disabled { opacity: 0.4; cursor: not-allowed; }
+  /* 跳过后回显：让「只跳了一步」这件事可见 */
+  .cz-tour-note { margin: 10px 0 0; padding: 6px 9px; border-radius: 7px; background: rgba(55, 50, 42, 0.05); color: #8d8779; font-size: 12px; line-height: 1.5; }
+  .cz-tour-note[hidden] { display: none; }
   @media (max-width: 420px) { .cz-tour-bubble { padding: 15px 15px 14px; } .cz-tour h3 { font-size: 17px; } }
   `;
 
@@ -161,12 +165,13 @@
       '  <div class="cz-tour-actions">',
       '    <button class="cz-tour-primary" type="button" hidden></button>',
       '  </div>',
+      '  <p class="cz-tour-note" hidden></p>',
       '  <p class="cz-tour-hint"></p>',
       '  <div class="cz-tour-skiprow">',
       '    <button class="cz-tour-skip" type="button">跳过这一步</button>',
       '    <div class="cz-tour-confirm" hidden>',
       '      <button class="cz-tour-keep" type="button">继续看</button>',
-      '      <button class="cz-tour-goskip" type="button" disabled>确定跳过</button>',
+      '      <button class="cz-tour-goskip" type="button" disabled>确定跳过这一步</button>',
       '    </div>',
       '  </div>',
       '</div>'
@@ -187,7 +192,9 @@
   let skipResetTimer = null;
   let exitArmed = false;
   let exitTimer = null;
-  let skippedSteps = 0;
+
+  let skippedNames = [];
+  let pendingNote = "";
   let currentMode = "";
   let stepToken = 0;
   let missingSteps = [];
@@ -219,7 +226,7 @@
       ui.bubble.style.maxHeight = "";
       ui.bubble.style.overflowY = "";
       const bits = [];
-      if (skippedSteps) bits.push(`跳过了 ${skippedSteps} 步`);
+      if (skippedNames.length) bits.push(`跳过了「${skippedNames.join("」「")}」这一步`);
       if (missingSteps.length) bits.push(`「${missingSteps.join("」「")}」的入口没找到`);
       const tail = bits.length
         ? `<p>${bits.join("，")}。想补上，教程页底部有「重看新手引导」。</p>`
@@ -480,6 +487,16 @@
     currentMode = done ? "manual" : (current.mode || "click");
     // 没有目标的「已完成」步骤：遮罩铺满、气泡居中，像一张小结卡
     centered = done && !hasTarget;
+
+    // 刚刚跳过的步骤在这里回显一次：跳过只作用在当前这一步，不是整段
+    if (pendingNote) {
+      ui.note.hidden = false;
+      ui.note.textContent = pendingNote;
+      pendingNote = "";
+    } else {
+      ui.note.hidden = true;
+      ui.note.textContent = "";
+    }
     if (done) {
       ui.title.textContent = current.doneTitle || current.title;
       ui.body.textContent = current.doneBody || current.body;
@@ -519,7 +536,10 @@
     ui.goskip.addEventListener("click", () => {
       if (ui.goskip.disabled) return;
       const at = stepIndex;
-      skippedSteps += 1;
+      if (current) {
+        skippedNames.push(current.title);
+        pendingNote = `已跳过「${current.title}」，只跳过这一步，后面的照旧。`;
+      }
       resetSkipState();
       advance(at);
     });
@@ -561,6 +581,7 @@
     ui.keep = root.querySelector(".cz-tour-keep");
     ui.confirm = root.querySelector(".cz-tour-confirm");
     ui.goskip = root.querySelector(".cz-tour-goskip");
+    ui.note = root.querySelector(".cz-tour-note");
     ui.hint = root.querySelector(".cz-tour-hint");
     bind();
     stepIndex = 0;
