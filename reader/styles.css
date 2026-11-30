@@ -3390,6 +3390,17 @@ select.text-field {
   font-size: 10px;
 }
 
+.field-hint {
+  margin: 6px 1px 0;
+  color: var(--faint);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.field-hint.is-warn {
+  color: var(--coral-deep);
+}
+
 .api-test-status.is-success {
   color: var(--green);
 }

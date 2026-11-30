@@ -7,7 +7,7 @@
   <meta name="description" content="遮词使用教程：导入生词、遮词自测、阅读原文与译文、批注问答、账号同步与备份迁移。">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=32">
+  <link rel="stylesheet" href="./styles.css?v=33">
   <title>使用教程 · 遮词</title>
   <style>
     html {
@@ -436,6 +436,7 @@
       width: 100%;
       margin-top: 14px;
       border-collapse: collapse;
+      table-layout: fixed;
       font-size: 12.5px;
     }
 
@@ -464,6 +465,11 @@
 
     .guide-table td:last-child {
       color: var(--muted);
+    }
+
+    /* 接口地址很长，不让它把表格撑出屏幕；短词仍按正常位置换行 */
+    .guide-table code {
+      overflow-wrap: anywhere;
     }
 
     .kbd {
@@ -740,22 +746,28 @@
           <h3>支持哪些服务</h3>
           <table class="guide-table">
             <thead>
-              <tr><th>接口预设</th><th>地址、模型与适合谁</th></tr>
+              <tr><th>接口预设</th><th>地址、默认模型与协议</th></tr>
             </thead>
             <tbody>
-              <tr><td>DeepSeek（推荐）</td><td><code>https://api.deepseek.com</code>，模型 <code>deepseek-chat</code>。中文释义准、价格低、国内网络能直连，第一次配就选它。</td></tr>
-              <tr><td>OpenAI</td><td><code>https://api.openai.com/v1</code>，模型 <code>gpt-4.1-mini</code>。已有 OpenAI 付费账号、网络能访问时用。</td></tr>
-              <tr><td>Moonshot</td><td><code>https://api.moonshot.cn/v1</code>，模型 <code>moonshot-v1-8k</code>。已有月之暗面账号时用。</td></tr>
-              <tr><td>自定义</td><td>地址和模型名都自己填。适合中转服务、自建代理，或任何兼容 <code>/chat/completions</code> 的接口。</td></tr>
+              <tr><td>DeepSeek（推荐）</td><td><code>https://api.deepseek.com</code>，<code>deepseek-chat</code>。OpenAI 兼容协议。中文释义准、价格低、国内直连，第一次配就选它。</td></tr>
+              <tr><td>OpenAI（ChatGPT）</td><td><code>https://api.openai.com/v1</code>，<code>gpt-5-mini</code>（也可以填 <code>gpt-6-luna</code> 这种更便宜的）。OpenAI 兼容协议，国内访问一般要代理。</td></tr>
+              <tr><td>Claude（Anthropic）</td><td><code>https://api.anthropic.com/v1</code>，<code>claude-haiku-5-5</code>。<strong>原生 Messages 协议</strong>（<code>x-api-key</code> + <code>anthropic-version</code>），程序会自动加 <code>/messages</code> 和浏览器直连所需的请求头。</td></tr>
+              <tr><td>Gemini（Google）</td><td><code>https://generativelanguage.googleapis.com/v1beta/openai</code>，<code>gemini-3.8-flash</code>。走 Google 的 OpenAI 兼容端点，密钥是 AI Studio 里 <code>AIza…</code> 开头的那串。</td></tr>
+              <tr><td>Moonshot（Kimi）</td><td><code>https://api.moonshot.cn/v1</code>，<code>moonshot-v1-8k</code>。OpenAI 兼容协议，中文释义比较自然。</td></tr>
+              <tr><td>自定义</td><td>地址和模型名都自己填。OpenRouter、通义千问兼容模式、硅基流动、本地 Ollama 都行，只要兼容 <code>/chat/completions</code>。</td></tr>
             </tbody>
           </table>
+          <div class="guide-callout is-tip">
+            <p><strong>协议是自动的，不用你选。</strong>选完预设，卡片第二行会写清当前是「OpenAI 兼容」还是「Messages 协议」。换平台只要改预设，地址和模型名会一起换掉。</p>
+          </div>
 
-          <h3>第一步：去拿一个 API 密钥</h3>
+          <h3>第一步：去拿一个 API 密钥（以 DeepSeek 为例）</h3>
           <ol class="guide-steps">
-            <li>打开 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">DeepSeek 开放平台</a>，注册并登录。配置弹窗里也有同一个入口链接。</li>
+            <li>打开 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">DeepSeek 开放平台</a>，注册并登录。配置面板里也有同一个入口链接，会跟着预设变。</li>
             <li>先在「充值」里充一点钱。DeepSeek 是<strong>预付费</strong>，账户余额为 0 时接口会直接报余额不足，不是密钥错了。</li>
             <li>进入「API keys」，点「创建 API key」，名字随便填（比如 <code>cizhe</code>）。</li>
             <li>复制 <code>sk-</code> 开头的那一整串。它<strong>只显示这一次</strong>，关掉窗口就再也看不到了，先粘到记事本里。</li>
+            <li>换平台时注意密钥长相：OpenAI 是 <code>sk-proj-…</code>，Claude 是 <code>sk-ant-api03-…</code>，Gemini 是 <code>AIza…</code>。填错平台的密钥会直接报鉴权失败。</li>
           </ol>
           <div class="guide-callout is-warn">
             <p><strong>不要用别人的密钥，也不要把自己的发到群里。</strong>密钥等于钱包，谁拿到都能花你的余额。丢了就在平台上删掉重建一个，旧的立刻失效。</p>
@@ -770,19 +782,22 @@
           </ol>
 
           <h3>第三步：填四个字段</h3>
-          <p class="lead" style="font-size:12px;">「连接与密钥」这一栏默认是折叠的，先点开它。</p>
+          <p class="lead" style="font-size:12px;">「连接与密钥」这一栏默认是折叠的，先点开它。没配过的时候它会自动展开。</p>
           <table class="guide-table">
             <thead>
               <tr><th>字段</th><th>怎么填</th></tr>
             </thead>
             <tbody>
-              <tr><td>接口预设</td><td>保持 <span class="ui-name">DeepSeek（推荐）</span>。选它以后，地址和模型名会自动填好，下面那栏「API 地址」是<strong>隐藏</strong>的——这是正常的，不用找。</td></tr>
-              <tr><td>API 地址</td><td>只有选 OpenAI / Moonshot / 自定义才出现。可以填基础地址，也可以带 <code>/v1</code>，程序会自己补 <code>/chat/completions</code>。</td></tr>
-              <tr><td>默认模型</td><td>DeepSeek 保持 <code>deepseek-chat</code>。想换推理模型可以填 <code>deepseek-reasoner</code>，但更慢、更贵，日常释义没必要。</td></tr>
-              <tr><td>API 密钥</td><td>粘贴 <code>sk-</code> 开头那串，<strong>前后不要带空格</strong>。用中转或自建代理时这一栏可以留空。</td></tr>
+              <tr><td>接口预设</td><td>第一次用选 <span class="ui-name">DeepSeek（推荐）</span>。切换预设会同时换掉地址与默认模型，下拉里会提示「点保存设置后生效」。预设下面那行小字写着当前走的协议和这个平台的特点。</td></tr>
+              <tr><td>API 地址</td><td>一直可见，预设已经填好。可以填基础地址，也可以带 <code>/v1</code>；OpenAI 兼容的自动补 <code>/chat/completions</code>，Claude 的自动补 <code>/messages</code>。用中转站就把它改成中转地址。</td></tr>
+              <tr><td>默认模型</td><td>预设会带一个便宜的默认值（DeepSeek <code>deepseek-chat</code>、OpenAI <code>gpt-5-mini</code>、Claude <code>claude-haiku-5-5</code>、Gemini <code>gemini-3.8-flash</code>）。输入框有候选，也可以直接敲平台文档里的新模型名。</td></tr>
+              <tr><td>API 密钥</td><td>粘贴对应平台那串密钥，<strong>前后不要带空格</strong>。用中转或自建代理时这一栏可以留空。</td></tr>
               <tr><td>在此设备保存密钥</td><td>自己的设备保持勾选。共用电脑或图书馆机器取消勾选，关掉页面就失效，但下次还得重填。</td></tr>
             </tbody>
           </table>
+          <div class="guide-callout is-warn">
+            <p><strong>三个平台各有一个坑：</strong>OpenAI 的 GPT-5 之后部分模型不收自定义 <code>temperature</code> 与 <code>max_tokens</code>，程序会自动换参数重试一次，你看到重试成功就不用管；Claude 默认拒绝浏览器直连，我们带了官方要求的 <code>anthropic-dangerous-direct-browser-access</code> 请求头，如果仍报跨域，说明网络中间有代理拦了；Gemini 的免费额度按模型算，<code>flash</code> 系列最宽松。</p>
+          </div>
 
           <h3>分工模型与细致度</h3>
           <p class="lead" style="font-size:12px;">
@@ -822,9 +837,9 @@
               <tr><th>位置</th><th>含义</th></tr>
             </thead>
             <tbody>
-              <tr><td>左侧圆形标记</td><td>当前接口的缩写（DeepSeek 是 D）。</td></tr>
-              <tr><td>下面一行灰字</td><td>默认模型，以及密钥是否保存在本机。</td></tr>
-              <tr><td>右侧「余额」</td><td>DeepSeek 官方 <code>/user/balance</code> 返回的总余额；打开设置时自动查一次，也可以点右上角 ↻ 手动刷新。其他接口不提供这个查询，只显示「—」。</td></tr>
+              <tr><td>左侧圆形标记</td><td>当前接口的缩写：DeepSeek 是 D、OpenAI 是 O、Claude 是 C、Gemini 是 G、Moonshot 是 M，自定义接口是 API。</td></tr>
+              <tr><td>下面一行灰字</td><td>默认模型，以及当前走的是「OpenAI 兼容」还是「Messages 协议」。</td></tr>
+              <tr><td>右侧「余额」</td><td>只有 DeepSeek 有：官方 <code>/user/balance</code> 返回的总余额，打开设置时自动查一次，也可以点右上角 ↻ 手动刷新。OpenAI / Claude / Gemini 没有公开的余额接口，这里显示「—」，用量去各自后台看。</td></tr>
               <tr><td>状态胶囊</td><td>未连接 / 已配置 / 查询中 / 已连接 / 连接失败。余额查询失败不影响生成，可以用「测试连接」单独确认密钥。</td></tr>
             </tbody>
           </table>
@@ -868,10 +883,12 @@
               <tr><th>提示</th><th>原因与处理</th></tr>
             </thead>
             <tbody>
-              <tr><td>DeepSeek 需要填写 API 密钥。</td><td>密钥栏是空的，或只填了空格。粘贴完整的 <code>sk-…</code>。</td></tr>
+              <tr><td>DeepSeek 需要填写 API 密钥。</td><td>密钥栏是空的，或只填了空格。前缀会跟着预设变（Claude 提示「Claude 需要填写 API 密钥」）。</td></tr>
               <tr><td>API 请求失败：Authentication Fails…</td><td>密钥错了、被删了，或复制时漏了尾部字符。回平台重建一个，整串重新粘贴。</td></tr>
               <tr><td>API 请求失败：Insufficient Balance…</td><td>余额不足，不是密钥问题。去平台充值，再点一次测试。</td></tr>
-              <tr><td>无法连接接口。请检查网络、API 地址，以及接口是否允许浏览器跨域调用。</td><td>网络或代理有问题；或者自定义接口不允许网页直接调用（跨域被拦）。换网络重试，或改用 DeepSeek 预设。</td></tr>
+              <tr><td>API 请求失败：model not found / 模型不存在</td><td>模型名写错了，或这个账号没有该模型权限。换回预设自带的默认模型，或去平台文档复制准确的模型 ID。</td></tr>
+              <tr><td>接口地址或模型不存在（HTTP 404）</td><td>地址少了或多了 <code>/v1</code>。Claude 填到 <code>/v1</code>、Gemini 用它的兼容地址，其余填基础地址即可。</td></tr>
+              <tr><td>无法连接接口。请检查网络、API 地址，以及接口是否允许浏览器跨域调用。</td><td>网络或代理有问题；或者自定义接口不允许网页直接调用（跨域被拦）。换网络重试，或改用 DeepSeek 预设；Claude 记得用官方地址（程序已带浏览器直连请求头）。</td></tr>
               <tr><td>请求超时。可以在设置里把「请求超时」调大，或减少每批单词数。</td><td>网络慢，或一次生成的词太多。去「AI 助手 → 请求与限额」把超时调到 180–300 秒、每批降到 3–5 个，再试一次。</td></tr>
               <tr><td>请填写模型名称 / API 地址格式不正确</td><td>选了自定义却没填全。模型名写 <code>deepseek-chat</code>，地址要 <code>https://</code> 开头。</td></tr>
             </tbody>

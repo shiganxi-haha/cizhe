@@ -22,11 +22,104 @@
   const PDF_WORKER_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
   const MAMMOTH_URL = "https://cdn.jsdelivr.net/npm/mammoth@1.9.0/mammoth.browser.min.js";
 
+  // 与首页共用同一份配置（cizhe.deepseek.v1），所以协议表也要一致。
+  // protocol: openai → /chat/completions + Bearer；anthropic → /messages + x-api-key。
   const API_PRESETS = {
-    deepseek: { baseUrl: "https://api.deepseek.com", model: "deepseek-chat" },
-    openai: { baseUrl: "https://api.openai.com/v1", model: "gpt-4.1-mini" },
-    custom: { baseUrl: "", model: "" }
+    deepseek: {
+      label: "DeepSeek",
+      protocol: "openai",
+      baseUrl: "https://api.deepseek.com",
+      model: "deepseek-chat",
+      keyPlaceholder: "sk-...",
+      keyUrl: "https://platform.deepseek.com/api_keys",
+      keyUrlTitle: "打开 DeepSeek 开放平台",
+      keyUrlHint: "登录后创建或管理 API Key",
+      hint: "OpenAI 兼容协议 · 支持余额查询 · 国内最稳"
+    },
+    openai: {
+      label: "OpenAI",
+      protocol: "openai",
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-5-mini",
+      keyPlaceholder: "sk-proj-...",
+      keyUrl: "https://platform.openai.com/api-keys",
+      keyUrlTitle: "打开 OpenAI 平台",
+      keyUrlHint: "创建 API Key，并确认账户有余额",
+      hint: "OpenAI 兼容协议 · GPT-5 之后部分模型会自动换用 max_completion_tokens"
+    },
+    anthropic: {
+      label: "Claude",
+      protocol: "anthropic",
+      baseUrl: "https://api.anthropic.com/v1",
+      model: "claude-haiku-5-5",
+      keyPlaceholder: "sk-ant-api03-...",
+      keyUrl: "https://console.anthropic.com/settings/keys",
+      keyUrlTitle: "打开 Claude Console",
+      keyUrlHint: "创建 API Key，并给账户充值",
+      hint: "Claude Messages 协议 · 已带浏览器直连请求头"
+    },
+    gemini: {
+      label: "Gemini",
+      protocol: "openai",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      model: "gemini-3.8-flash",
+      keyPlaceholder: "AIza...",
+      keyUrl: "https://aistudio.google.com/app/apikey",
+      keyUrlTitle: "打开 Google AI Studio",
+      keyUrlHint: "用 Google 账号创建 API Key",
+      hint: "OpenAI 兼容协议 · 密钥是 AI Studio 的 AIza… 密钥"
+    },
+    moonshot: {
+      label: "Moonshot",
+      protocol: "openai",
+      baseUrl: "https://api.moonshot.cn/v1",
+      model: "moonshot-v1-8k",
+      keyPlaceholder: "sk-...",
+      keyUrl: "https://platform.moonshot.cn/console/api-keys",
+      keyUrlTitle: "打开 Moonshot 开放平台",
+      keyUrlHint: "登录后创建 API Key",
+      hint: "OpenAI 兼容协议 · Kimi 的官方接口"
+    },
+    custom: {
+      label: "自定义接口",
+      protocol: "openai",
+      baseUrl: "",
+      model: "",
+      keyPlaceholder: "sk-...（代理可留空）",
+      keyUrl: "",
+      keyUrlTitle: "",
+      keyUrlHint: "",
+      hint: "OpenAI 兼容协议 · 填任意 /chat/completions 地址"
+    }
   };
+
+  function apiProvider(preset) {
+    return API_PRESETS[preset] || API_PRESETS.custom;
+  }
+
+  // 只用来在填错平台密钥时提醒一句，不阻止保存。
+  const API_KEY_PREFIXES = {
+    deepseek: "sk-",
+    openai: "sk-",
+    anthropic: "sk-ant-",
+    gemini: "AIza",
+    moonshot: "sk-",
+    custom: ""
+  };
+
+  // 只用于输入框的下拉提示，用户仍然可以自己填任意模型名。
+  const API_MODEL_HINTS = {
+    deepseek: ["deepseek-chat", "deepseek-reasoner"],
+    openai: ["gpt-6-luna", "gpt-5-mini", "gpt-5-nano", "gpt-5.1", "gpt-4o-mini"],
+    anthropic: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1"],
+    gemini: ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-4-hydrogen"],
+    moonshot: ["moonshot-v1-8k", "moonshot-v1-32k", "kimi-latest"],
+    custom: []
+  };
+
+  function providerLabel(preset) {
+    return apiProvider(preset).label;
+  }
 
   const state = {
     api: loadApiConfig(),
@@ -240,9 +333,14 @@
     apiPreset: document.querySelector("#apiPreset"),
     apiBaseUrl: document.querySelector("#apiBaseUrl"),
     apiBaseUrlGroup: document.querySelector("#apiBaseUrlGroup"),
-    deepseekPlatformLink: document.querySelector("#deepseekPlatformLink"),
+    apiPlatformLink: document.querySelector("#apiPlatformLink"),
+    apiPlatformTitle: document.querySelector("#apiPlatformTitle"),
+    apiPlatformHint: document.querySelector("#apiPlatformHint"),
+    apiPresetHint: document.querySelector("#apiPresetHint"),
     apiModel: document.querySelector("#apiModel"),
+    apiModelOptions: document.querySelector("#apiModelOptions"),
     apiKey: document.querySelector("#apiKey"),
+    apiKeyHint: document.querySelector("#apiKeyHint"),
     apiSaveKey: document.querySelector("#apiSaveKey"),
     apiTestStatus: document.querySelector("#apiTestStatus"),
     testApiButton: document.querySelector("#testApiButton"),
@@ -289,7 +387,7 @@
   }
 
   function loadApiConfig() {
-    return {
+    const stored = {
       preset: "deepseek",
       baseUrl: API_PRESETS.deepseek.baseUrl,
       model: API_PRESETS.deepseek.model,
@@ -297,6 +395,10 @@
       saveKey: true,
       ...loadJson(API_CONFIG_KEY, {})
     };
+    // 与首页保持一致：不认识的预设回落，避免协议判断走到 custom 而界面还显示旧值。
+    if (!API_PRESETS[stored.preset]) stored.preset = "deepseek";
+    if (!String(stored.baseUrl || "").trim()) stored.baseUrl = API_PRESETS[stored.preset].baseUrl;
+    return stored;
   }
 
   function loadReaderSettings() {
@@ -2566,7 +2668,7 @@
     if (!state.document || state.translationRunning) return;
     if (!isApiConfigured()) {
       openApiDialog();
-      showToast("先配置 DeepSeek API");
+      showToast("先配置 AI 接口");
       return;
     }
     const blocks = state.blocks.filter(isTranslatableBlock);
@@ -2738,7 +2840,7 @@
     if (target === "qa") {
       elements.qaModelHint.textContent = isApiConfigured()
         ? state.api.model
-        : "DeepSeek 尚未配置";
+        : "尚未配置接口";
       window.setTimeout(() => elements.qaInput.focus(), 120);
     }
   }
@@ -2788,7 +2890,7 @@
       article.dataset.messageId = message.id;
       const role = document.createElement("span");
       role.className = "qa-role";
-      role.textContent = message.role === "user" ? "YOU" : "DEEPSEEK";
+      role.textContent = message.role === "user" ? "YOU" : providerLabel(state.api.preset);
       const answer = document.createElement("div");
       answer.className = "qa-answer";
       answer.innerHTML = message.content
@@ -2808,7 +2910,7 @@
     elements.qaInput.disabled = state.qaStreaming;
     elements.qaModelHint.textContent = isApiConfigured()
       ? state.api.model
-      : "DeepSeek 尚未配置";
+      : "尚未配置接口";
   }
 
   async function loadQaHistory() {
@@ -2921,22 +3023,13 @@
   }
 
   async function streamChatCompletion(messages, maxTokens, signal, onDelta) {
-    const endpoint = getChatEndpoint(state.api.baseUrl);
-    const headers = {
-      "Content-Type": "application/json"
-    };
-    if (state.api.apiKey) headers.Authorization = `Bearer ${state.api.apiKey}`;
-    const response = await fetch(endpoint, {
+    const protocol = apiProvider(state.api.preset).protocol;
+    const request = buildApiRequest(state.api, messages, maxTokens, true);
+    const response = await fetch(request.endpoint, {
       method: "POST",
-      headers,
+      headers: request.headers,
       signal,
-      body: JSON.stringify({
-        model: state.api.model,
-        messages,
-        temperature: 0.2,
-        max_tokens: maxTokens,
-        stream: true
-      })
+      body: JSON.stringify(request.body)
     });
     if (!response.ok) {
       const raw = await response.text();
@@ -2946,11 +3039,13 @@
       } catch {
         data = {};
       }
-      throw new Error(`API 请求失败：${data?.error?.message || raw.slice(0, 180) || response.status}`);
+      throw new Error(`API 请求失败：${apiErrorMessage(data, raw, response.status)}`);
     }
     if (!response.body) {
       const fallback = await response.json();
-      const content = fallback?.choices?.[0]?.message?.content || "";
+      const content = protocol === "anthropic"
+        ? (fallback?.content || []).filter((part) => part?.type === "text").map((part) => part.text).join("")
+        : fallback?.choices?.[0]?.message?.content || "";
       onDelta(content);
       return content;
     }
@@ -2974,13 +3069,18 @@
           if (!payload || payload === "[DONE]") continue;
           try {
             const data = JSON.parse(payload);
-            const delta = data?.choices?.[0]?.delta?.content;
+            // Claude 的流事件是 content_block_delta，增量在 delta.text；OpenAI 在 choices[0].delta.content。
+            const delta = protocol === "anthropic"
+              ? (data?.type === "content_block_delta" ? data?.delta?.text : "")
+              : data?.choices?.[0]?.delta?.content;
+            if (data?.type === "error") throw new Error(data?.error?.message || "接口返回了错误");
             if (delta) {
               content += delta;
               onDelta(content);
             }
-          } catch {
-            // Ignore keep-alive or malformed partial events.
+          } catch (error) {
+            if (error instanceof SyntaxError) continue;
+            throw error;
           }
         }
       }
@@ -2998,7 +3098,7 @@
     }
     if (!isApiConfigured()) {
       openApiDialog();
-      showToast("先配置 DeepSeek API");
+      showToast("先配置 AI 接口");
       return;
     }
 
@@ -3217,7 +3317,7 @@
     if (!state.document || state.summaryRunning) return;
     if (!isApiConfigured()) {
       openApiDialog();
-      showToast("先配置 DeepSeek API");
+      showToast("先配置 AI 接口");
       return;
     }
     const chunks = buildSummaryChunks();
@@ -3706,15 +3806,16 @@
 
   function updateApiState() {
     const configured = isApiConfigured();
+    const provider = providerLabel(state.api.preset);
     elements.apiStateCard.classList.toggle("is-configured", configured);
-    elements.apiStateTitle.textContent = configured ? "DeepSeek 已连接" : "DeepSeek 尚未连接";
+    elements.apiStateTitle.textContent = configured ? `${provider} 已连接` : `${provider} 尚未连接`;
     elements.apiStateText.textContent = configured
       ? `${state.api.model} · 点击可修改接口`
       : "配置 API 后，可以直接生成释义与例句。";
     elements.configureApiButton.textContent = configured ? "修改" : "去配置";
     elements.generateWordButton.disabled = state.lookupBusy;
     if (elements.qaModelHint) {
-      elements.qaModelHint.textContent = configured ? state.api.model : "DeepSeek 尚未配置";
+      elements.qaModelHint.textContent = configured ? state.api.model : `${provider} 尚未配置`;
     }
   }
 
@@ -3740,7 +3841,7 @@
     if (!state.selected || state.lookupBusy) return;
     if (!isApiConfigured()) {
       openApiDialog();
-      showToast("先配置 DeepSeek API");
+      showToast("先配置 AI 接口");
       return;
     }
 
@@ -3855,40 +3956,145 @@
     return /\/chat\/completions$/i.test(trimmed) ? trimmed : `${trimmed}/chat/completions`;
   }
 
+  function getMessagesEndpoint(baseUrl) {
+    const trimmed = String(baseUrl || "").trim().replace(/\/+$/, "");
+    if (!trimmed) return "";
+    if (/\/messages$/i.test(trimmed)) return trimmed;
+    if (/\/v1$/i.test(trimmed)) return `${trimmed}/messages`;
+    return `${trimmed}/v1/messages`;
+  }
+
+  // 组装请求：Claude 把 system 提到顶层、用 x-api-key；其余走 OpenAI 兼容格式。
+  function buildApiRequest(config, messages, maxTokens, stream) {
+    const provider = apiProvider(config.preset);
+    if (provider.protocol === "anthropic") {
+      const systemText = messages
+        .filter((message) => message.role === "system")
+        .map((message) => message.content)
+        .join("\n\n")
+        .trim();
+      const turns = messages
+        .filter((message) => message.role !== "system")
+        .map((message) => ({ role: message.role, content: message.content }));
+      const body = {
+        model: config.model,
+        max_tokens: maxTokens,
+        messages: turns.length ? turns : [{ role: "user", content: "ping" }],
+        stream: Boolean(stream)
+      };
+      if (systemText) body.system = systemText;
+      return {
+        endpoint: getMessagesEndpoint(config.baseUrl),
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": config.apiKey,
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true"
+        },
+        body
+      };
+    }
+    const headers = { "Content-Type": "application/json" };
+    if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+    return {
+      endpoint: getChatEndpoint(config.baseUrl),
+      headers,
+      body: {
+        model: config.model,
+        messages,
+        temperature: 0.2,
+        max_tokens: maxTokens,
+        stream: Boolean(stream)
+      }
+    };
+  }
+
+  function adjustBodyForModel(body, errorText) {
+    const text = String(errorText || "").toLowerCase();
+    const next = { ...body };
+    let changed = false;
+    if (text.includes("max_completion_tokens") && next.max_tokens !== undefined) {
+      next.max_completion_tokens = next.max_tokens;
+      delete next.max_tokens;
+      changed = true;
+    }
+    if (text.includes("temperature") && next.temperature !== undefined) {
+      delete next.temperature;
+      changed = true;
+    }
+    return changed ? next : null;
+  }
+
+  function apiErrorMessage(data, raw, status) {
+    const detail = data?.error?.message || data?.message || String(raw || "").slice(0, 200);
+    if (detail) return detail;
+    if (status === 401 || status === 403) return `鉴权失败（HTTP ${status}），请检查 API 密钥`;
+    if (status === 404) return `接口地址或模型不存在（HTTP ${status}）`;
+    if (status === 429) return "请求过于频繁或额度不足（HTTP 429）";
+    return `HTTP ${status}`;
+  }
+
+  function extractApiText(data, protocol) {
+    if (protocol === "anthropic") {
+      if (data?.type === "error") throw new Error(data?.error?.message || "Claude 返回了错误");
+      const parts = Array.isArray(data?.content) ? data.content : [];
+      const text = parts
+        .filter((part) => part?.type === "text" && typeof part.text === "string")
+        .map((part) => part.text)
+        .join("")
+        .trim();
+      if (text) return text;
+      if (data?.stop_reason === "max_tokens") throw new Error("模型输出被 max_tokens 截断");
+      throw new Error("接口响应中没有模型输出");
+    }
+    const content = data?.choices?.[0]?.message?.content;
+    if (typeof content === "string" && content.trim()) return content.trim();
+    if (Array.isArray(content)) {
+      const joined = content.map((part) => part?.text || "").join("").trim();
+      if (joined) return joined;
+    }
+    if (data?.choices?.[0]?.finish_reason === "length") throw new Error("模型输出被 max_tokens 截断");
+    throw new Error("接口响应中没有模型输出");
+  }
+
   async function requestChatCompletion(messages, maxTokens = 700, config = state.api, externalSignal = null) {
+    const protocol = apiProvider(config.preset).protocol;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 90000);
     const abortFromExternal = () => controller.abort();
     externalSignal?.addEventListener("abort", abortFromExternal, { once: true });
     try {
-      const headers = { "Content-Type": "application/json" };
-      if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
-      const response = await fetch(getChatEndpoint(config.baseUrl), {
-        method: "POST",
-        headers,
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: config.model,
-          messages,
-          temperature: 0.2,
-          max_tokens: maxTokens,
-          stream: false
-        })
-      });
-      const raw = await response.text();
-      let data = {};
-      try {
-        data = raw ? JSON.parse(raw) : {};
-      } catch {
-        data = {};
+      let request = buildApiRequest(config, messages, maxTokens, false);
+      const send = async () => {
+        const response = await fetch(request.endpoint, {
+          method: "POST",
+          headers: request.headers,
+          signal: controller.signal,
+          body: JSON.stringify(request.body)
+        });
+        const raw = await response.text();
+        let data = {};
+        try {
+          data = raw ? JSON.parse(raw) : {};
+        } catch {
+          data = {};
+        }
+        return { response, raw, data };
+      };
+
+      let result = await send();
+      // 有些模型会连着报两个参数问题（先说 max_tokens，再说不收 temperature），所以最多重试两次。
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (result.response.ok || result.response.status !== 400 || protocol !== "openai") break;
+        const retryBody = adjustBodyForModel(request.body, result.data?.error?.message || result.raw);
+        if (!retryBody) break;
+        request = { ...request, body: retryBody };
+        result = await send();
       }
-      if (!response.ok) {
-        throw new Error(`API 请求失败：${data?.error?.message || raw.slice(0, 180) || response.status}`);
+      if (!result.response.ok) {
+        throw new Error(`API 请求失败：${apiErrorMessage(result.data, result.raw, result.response.status)}`);
       }
-      const content = data?.choices?.[0]?.message?.content;
-      if (typeof content === "string") return content.trim();
-      if (Array.isArray(content)) return content.map((part) => part?.text || "").join("").trim();
-      throw new Error("接口响应中没有模型输出");
+      return extractApiText(result.data, protocol);
     } finally {
       clearTimeout(timeout);
       externalSignal?.removeEventListener("abort", abortFromExternal);
@@ -3924,9 +4130,9 @@
   }
 
   function openApiDialog() {
-    elements.apiPreset.value = state.api.preset || "deepseek";
-    elements.apiBaseUrl.value = state.api.baseUrl || API_PRESETS.deepseek.baseUrl;
-    elements.apiModel.value = state.api.model || API_PRESETS.deepseek.model;
+    elements.apiPreset.value = API_PRESETS[state.api.preset] ? state.api.preset : "deepseek";
+    elements.apiBaseUrl.value = state.api.baseUrl || apiProvider(state.api.preset).baseUrl;
+    elements.apiModel.value = state.api.model || "";
     elements.apiKey.value = state.api.apiKey || "";
     elements.apiSaveKey.checked = state.api.saveKey !== false;
     syncApiPresetFields();
@@ -3938,9 +4144,7 @@
     const preset = elements.apiPreset.value;
     return {
       preset,
-      baseUrl: preset === "deepseek"
-        ? API_PRESETS.deepseek.baseUrl
-        : elements.apiBaseUrl.value.trim(),
+      baseUrl: elements.apiBaseUrl.value.trim() || apiProvider(preset).baseUrl,
       model: elements.apiModel.value.trim(),
       apiKey: elements.apiKey.value.trim(),
       saveKey: elements.apiSaveKey.checked
@@ -3948,9 +4152,40 @@
   }
 
   function syncApiPresetFields() {
-    const isDeepSeek = elements.apiPreset.value === "deepseek";
-    elements.apiBaseUrlGroup.hidden = isDeepSeek;
-    elements.deepseekPlatformLink.hidden = !isDeepSeek;
+    const presetName = elements.apiPreset.value;
+    const provider = apiProvider(presetName);
+    elements.apiBaseUrlGroup.hidden = false;
+    elements.apiBaseUrl.placeholder = provider.baseUrl || "https://your-proxy.example.com/v1";
+    elements.apiKey.placeholder = provider.keyPlaceholder;
+    elements.apiModel.placeholder = provider.model || "模型名称";
+    elements.apiPresetHint.textContent = provider.hint;
+    if (elements.apiModelOptions) {
+      elements.apiModelOptions.innerHTML = (API_MODEL_HINTS[presetName] || [])
+        .map((model) => `<option value="${model}"></option>`)
+        .join("");
+    }
+    if (provider.keyUrl) {
+      elements.apiPlatformLink.hidden = false;
+      elements.apiPlatformLink.href = provider.keyUrl;
+      elements.apiPlatformTitle.textContent = provider.keyUrlTitle;
+      elements.apiPlatformHint.textContent = provider.keyUrlHint;
+    } else {
+      elements.apiPlatformLink.hidden = true;
+      elements.apiPlatformLink.removeAttribute("href");
+    }
+    updateKeyPrefixHint();
+  }
+
+  function updateKeyPrefixHint() {
+    const presetName = elements.apiPreset.value;
+    const provider = apiProvider(presetName);
+    const expected = API_KEY_PREFIXES[presetName] || "";
+    const value = elements.apiKey.value.trim();
+    const mismatch = Boolean(value && expected && !value.startsWith(expected));
+    elements.apiKeyHint.hidden = !mismatch;
+    elements.apiKeyHint.textContent = mismatch
+      ? `这串密钥不像 ${provider.label} 的：以 ${expected} 开头才对，填错平台会报鉴权失败。`
+      : "";
   }
 
   function validateApiConfig(config) {
@@ -3984,7 +4219,7 @@
     updateApiState();
     if (state.document) loadCachedTranslations().catch(() => {});
     if (state.document) loadSummaryCache().catch(() => {});
-    showToast("DeepSeek 设置已保存");
+    showToast(`${providerLabel(config.preset)} 设置已保存`);
   }
 
   async function testApiConnection() {
@@ -3995,8 +4230,8 @@
       setApiStatus(error.message, "error");
       return;
     }
-    if (config.preset === "deepseek" && !config.apiKey) {
-      setApiStatus("DeepSeek 需要填写 API 密钥", "error");
+    if (config.preset !== "custom" && !config.apiKey) {
+      setApiStatus(`${providerLabel(config.preset)} 需要填写 API 密钥`, "error");
       return;
     }
     elements.testApiButton.disabled = true;
@@ -5751,6 +5986,7 @@
       }
       syncApiPresetFields();
     });
+    elements.apiKey.addEventListener("input", updateKeyPrefixHint);
 
     document.querySelectorAll("[data-close-dialog]").forEach((button) => {
       button.addEventListener("click", () => {

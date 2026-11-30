@@ -27,37 +27,134 @@
     }
   };
 
-  const API_PRESETS = {
+  // 一个预设 = 一套协议 + 默认地址 + 默认模型 + 密钥入口。
+  // protocol 决定请求怎么发：openai 走 /chat/completions（Bearer），anthropic 走原生 /messages（x-api-key）。
+  const API_PROVIDERS = {
     deepseek: {
+      label: "DeepSeek",
+      mark: "D",
+      protocol: "openai",
       baseUrl: "https://api.deepseek.com",
-      model: "deepseek-chat"
+      model: "deepseek-chat",
+      models: ["deepseek-chat", "deepseek-reasoner"],
+      keyPlaceholder: "sk-...",
+      keyUrl: "https://platform.deepseek.com/api_keys",
+      keyUrlTitle: "打开 DeepSeek 开放平台",
+      keyUrlHint: "登录后创建或管理 API Key",
+      endpointHint: "可填基础地址或带 <code>/v1</code> 的地址，应用会自动补 <code>/chat/completions</code>。",
+      note: "国内直连最稳，支持余额查询。deepseek-chat 便宜够用，deepseek-reasoner 更慢也更贵。",
+      consoleName: "DeepSeek 开放平台",
+      balance: true
     },
     openai: {
+      label: "OpenAI",
+      mark: "O",
+      protocol: "openai",
       baseUrl: "https://api.openai.com/v1",
-      model: "gpt-4.1-mini"
+      model: "gpt-5-mini",
+      models: ["gpt-6-luna", "gpt-5-mini", "gpt-5-nano", "gpt-5.1", "gpt-4o-mini"],
+      keyPlaceholder: "sk-proj-...",
+      keyUrl: "https://platform.openai.com/api-keys",
+      keyUrlTitle: "打开 OpenAI 平台",
+      keyUrlHint: "创建 API Key，并确认账户有余额",
+      endpointHint: "填到 <code>/v1</code> 即可，应用会自动补 <code>/chat/completions</code>。国内访问通常需要代理。",
+      note: "ChatGPT 背后的官方接口。GPT-5 之后的部分模型不接受自定义 temperature 与 max_tokens，应用会自动换用 max_completion_tokens 重试。不提供余额查询。",
+      consoleName: "OpenAI 平台",
+      balance: false
+    },
+    anthropic: {
+      label: "Claude",
+      mark: "C",
+      protocol: "anthropic",
+      baseUrl: "https://api.anthropic.com/v1",
+      model: "claude-haiku-5-5",
+      models: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1"],
+      keyPlaceholder: "sk-ant-api03-...",
+      keyUrl: "https://console.anthropic.com/settings/keys",
+      keyUrlTitle: "打开 Claude Console",
+      keyUrlHint: "创建 API Key，并给账户充值",
+      endpointHint: "填到 <code>/v1</code> 即可，应用会自动补 <code>/messages</code>。",
+      note: "用 x-api-key + anthropic-version 鉴权，已带上浏览器直连所需的请求头；system 提示词走顶层字段。claude-haiku-5-5 最便宜最快，适合逐词释义。不提供余额查询。",
+      consoleName: "Claude Console",
+      balance: false
+    },
+    gemini: {
+      label: "Gemini",
+      mark: "G",
+      protocol: "openai",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      model: "gemini-3.8-flash",
+      models: ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-4-hydrogen", "gemini-3.1-pro-preview"],
+      keyPlaceholder: "AIza...",
+      keyUrl: "https://aistudio.google.com/app/apikey",
+      keyUrlTitle: "打开 Google AI Studio",
+      keyUrlHint: "用 Google 账号创建 API Key",
+      endpointHint: "填 Google 的 OpenAI 兼容地址即可，应用会自动补 <code>/chat/completions</code>。",
+      note: "走 Google 官方的兼容端点，密钥是 AI Studio 里 AIza 开头的那串。免费额度较宽松，flash 系列最划算。不提供余额查询。",
+      consoleName: "Google AI Studio",
+      balance: false
     },
     moonshot: {
+      label: "Moonshot",
+      mark: "M",
+      protocol: "openai",
       baseUrl: "https://api.moonshot.cn/v1",
-      model: "moonshot-v1-8k"
+      model: "moonshot-v1-8k",
+      models: ["moonshot-v1-8k", "moonshot-v1-32k", "kimi-latest"],
+      keyPlaceholder: "sk-...",
+      keyUrl: "https://platform.moonshot.cn/console/api-keys",
+      keyUrlTitle: "打开 Moonshot 开放平台",
+      keyUrlHint: "登录后创建 API Key",
+      endpointHint: "填到 <code>/v1</code> 即可，应用会自动补 <code>/chat/completions</code>。",
+      note: "Kimi 的官方接口，兼容 OpenAI 协议，中文释义比较自然。不提供余额查询。",
+      consoleName: "Moonshot 控制台",
+      balance: false
     },
     custom: {
+      label: "自定义接口",
+      mark: "API",
+      protocol: "openai",
       baseUrl: "",
-      model: ""
+      model: "",
+      models: [],
+      keyPlaceholder: "sk-...（代理可留空）",
+      keyUrl: "",
+      keyUrlTitle: "",
+      keyUrlHint: "",
+      endpointHint: "填任意 OpenAI 兼容地址（OpenRouter、通义千问兼容模式、硅基流动、本地 Ollama 等），应用会自动补 <code>/chat/completions</code>。",
+      note: "用于接自建代理或中转站。密钥按需填写，地址要能直接接受 /chat/completions 请求。",
+      consoleName: "",
+      balance: false
     }
   };
 
-  const API_PROVIDER_LABELS = {
-    deepseek: "DeepSeek",
-    openai: "OpenAI",
-    moonshot: "Moonshot",
-    custom: "自定义接口"
-  };
+  const API_PRESETS = Object.fromEntries(
+    Object.entries(API_PROVIDERS).map(([key, provider]) => [
+      key,
+      { baseUrl: provider.baseUrl, model: provider.model, protocol: provider.protocol }
+    ])
+  );
 
-  const API_MODEL_OPTIONS = {
-    deepseek: ["deepseek-chat", "deepseek-reasoner"],
-    openai: ["gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini"],
-    moonshot: ["moonshot-v1-8k", "moonshot-v1-32k", "kimi-latest"],
-    custom: []
+  const API_PROVIDER_LABELS = Object.fromEntries(
+    Object.entries(API_PROVIDERS).map(([key, provider]) => [key, provider.label])
+  );
+
+  const API_MODEL_OPTIONS = Object.fromEntries(
+    Object.entries(API_PROVIDERS).map(([key, provider]) => [key, provider.models])
+  );
+
+  function providerInfo(preset) {
+    return API_PROVIDERS[preset] || API_PROVIDERS.custom;
+  }
+
+  // 只用来在填错平台密钥时提醒一句，不阻止保存。
+  const API_KEY_PREFIXES = {
+    deepseek: "sk-",
+    openai: "sk-",
+    anthropic: "sk-ant-",
+    gemini: "AIza",
+    moonshot: "sk-",
+    custom: ""
   };
 
   // 细致度只影响提示词与 token 预算，不伪造接口参数。
@@ -477,14 +574,20 @@
     apiPreset: document.querySelector("#apiPreset"),
     apiBaseUrl: document.querySelector("#apiBaseUrl"),
     apiBaseUrlGroup: document.querySelector("#apiBaseUrlGroup"),
-    deepseekPlatformLink: document.querySelector("#deepseekPlatformLink"),
+    apiBaseUrlHint: document.querySelector("#apiBaseUrlHint"),
+    apiPlatformLink: document.querySelector("#apiPlatformLink"),
+    apiPlatformTitle: document.querySelector("#apiPlatformTitle"),
+    apiPlatformHint: document.querySelector("#apiPlatformHint"),
+    apiProviderNote: document.querySelector("#apiProviderNote"),
     apiModel: document.querySelector("#apiModel"),
     apiModelOptions: document.querySelector("#apiModelOptions"),
     apiKey: document.querySelector("#apiKey"),
+    apiKeyHint: document.querySelector("#apiKeyHint"),
     apiSaveKey: document.querySelector("#apiSaveKey"),
     apiTimeout: document.querySelector("#apiTimeout"),
     apiBatchSize: document.querySelector("#apiBatchSize"),
     apiAdvanced: document.querySelector("#apiAdvanced"),
+    apiAdvancedSummaryMeta: document.querySelector("#apiAdvancedSummaryMeta"),
     apiTestStatus: document.querySelector("#apiTestStatus"),
     testApiButton: document.querySelector("#testApiButton"),
     saveApiButton: document.querySelector("#saveApiButton"),
@@ -1269,6 +1372,9 @@
     };
     try {
       const stored = { ...defaults, ...JSON.parse(localStorage.getItem(API_CONFIG_KEY) || "{}") };
+      // 旧版本或手工改过的配置里可能出现不认识的预设，回落而不是让表单空着。
+      if (!API_PROVIDERS[stored.preset]) stored.preset = "deepseek";
+      if (!String(stored.baseUrl || "").trim()) stored.baseUrl = API_PRESETS[stored.preset].baseUrl;
       stored.timeoutSec = Math.min(300, Math.max(15, Number(stored.timeoutSec) || 120));
       stored.batchSize = Math.min(20, Math.max(1, Number(stored.batchSize) || 8));
       stored.roles = {
@@ -1348,10 +1454,10 @@
     elements.apiStatusDot.classList.toggle("is-configured", configured);
     elements.apiSettingsButton.title = configured
       ? `${state.api.model || "AI"} 已配置，点击修改`
-      : "配置 DeepSeek API";
+      : "配置 AI 接口";
     elements.apiSettingsButton.setAttribute(
       "aria-label",
-      configured ? "修改 AI 接口设置" : "配置 DeepSeek API"
+      configured ? "修改 AI 接口设置" : "配置 AI 接口"
     );
   }
 
@@ -2800,6 +2906,19 @@
       : `${trimmed}/chat/completions`;
   }
 
+  // Claude 走原生 Messages 协议，路径是 /v1/messages。
+  function getMessagesEndpoint(baseUrl) {
+    const trimmed = String(baseUrl || "").trim().replace(/\/+$/, "");
+    if (!trimmed) return "";
+    if (/\/messages$/i.test(trimmed)) return trimmed;
+    if (/\/v1$/i.test(trimmed)) return `${trimmed}/messages`;
+    return `${trimmed}/v1/messages`;
+  }
+
+  function apiProtocol(config) {
+    return providerInfo(config?.preset).protocol;
+  }
+
   function providerLabel(preset) {
     return API_PROVIDER_LABELS[preset] || "自定义接口";
   }
@@ -2835,8 +2954,9 @@
 
   function syncApiFormFromState() {
     const api = state.api;
-    elements.apiPreset.value = api.preset || "deepseek";
-    elements.apiBaseUrl.value = api.baseUrl || API_PRESETS.deepseek.baseUrl;
+    const provider = providerInfo(api.preset);
+    elements.apiPreset.value = API_PROVIDERS[api.preset] ? api.preset : "deepseek";
+    elements.apiBaseUrl.value = api.baseUrl || provider.baseUrl;
     elements.apiModel.value = api.model || "";
     elements.apiKey.value = api.apiKey || "";
     elements.apiSaveKey.checked = api.saveKey !== false;
@@ -2866,30 +2986,68 @@
   }
 
   function applyApiPreset(presetName) {
-    const preset = API_PRESETS[presetName];
-    if (preset && presetName !== "custom") {
-      elements.apiBaseUrl.value = preset.baseUrl;
-      elements.apiModel.value = preset.model;
-    }
+    const provider = providerInfo(presetName);
+    elements.apiBaseUrl.value = provider.baseUrl;
+    // 自定义接口保留用户已经填过的模型名，其余预设直接换成该平台的默认模型。
+    elements.apiModel.value = presetName === "custom" ? "" : provider.model;
     syncApiPresetFields();
     fillRoleModelSelect(elements.meaningModelSelect, "meaning", presetName, elements.apiModel.value.trim());
     fillRoleModelSelect(elements.proofreadModelSelect, "proofread", presetName, elements.apiModel.value.trim());
-    setApiTestStatus("接口预设已切换，点「保存设置」后生效。");
+    setApiTestStatus(`已切到 ${provider.label}，点「保存设置」后生效。`);
   }
 
   function syncApiPresetFields() {
-    const isDeepSeek = elements.apiPreset.value === "deepseek";
-    elements.apiBaseUrlGroup.hidden = isDeepSeek;
-    elements.deepseekPlatformLink.hidden = !isDeepSeek;
+    const presetName = elements.apiPreset.value;
+    const provider = providerInfo(presetName);
+
+    elements.apiBaseUrlGroup.hidden = false;
+    elements.apiBaseUrl.placeholder = provider.baseUrl || "https://your-proxy.example.com/v1";
+    elements.apiBaseUrlHint.innerHTML = provider.endpointHint;
+    elements.apiKey.placeholder = provider.keyPlaceholder;
+
+    // 模型输入框的下拉候选跟着平台走，换平台后旧平台的模型不会残留。
+    elements.apiModelOptions.innerHTML = provider.models
+      .map((model) => `<option value="${escapeHtml(model)}"></option>`)
+      .join("");
+    elements.apiModel.placeholder = provider.model || "模型名称";
+
+    const link = elements.apiPlatformLink;
+    if (provider.keyUrl) {
+      link.hidden = false;
+      link.href = provider.keyUrl;
+      elements.apiPlatformTitle.textContent = provider.keyUrlTitle;
+      elements.apiPlatformHint.textContent = provider.keyUrlHint;
+    } else {
+      link.hidden = true;
+      link.removeAttribute("href");
+    }
+
+    const protocolText = provider.protocol === "anthropic" ? "Claude 原生" : "OpenAI 兼容";
+    elements.apiProviderNote.innerHTML = `<span class="api-protocol-tag">${escapeHtml(protocolText)}</span><span class="api-provider-copy">${escapeHtml(provider.note)}</span>`;
+    elements.apiAdvancedSummaryMeta.textContent = provider.keyUrl
+      ? `${provider.label} · 密钥、地址、模型`
+      : "自定义接口 · 地址、密钥、模型";
+    updateKeyPrefixHint();
+  }
+
+  // 换预设时密钥框里的旧内容会留着，填错平台的密钥只会得到 401，所以先提醒一句。
+  function updateKeyPrefixHint() {
+    const provider = providerInfo(elements.apiPreset.value);
+    const expected = API_KEY_PREFIXES[elements.apiPreset.value] || "";
+    const value = elements.apiKey.value.trim();
+    const mismatch = Boolean(value && expected && !value.startsWith(expected));
+    elements.apiKeyHint.hidden = !mismatch;
+    elements.apiKeyHint.textContent = mismatch
+      ? `这串密钥不像 ${provider.label} 的：${provider.label} 的密钥以 ${expected} 开头，填错平台会直接报鉴权失败。`
+      : "";
   }
 
   function readApiForm() {
     const preset = elements.apiPreset.value;
+    const provider = providerInfo(preset);
     return {
       preset,
-      baseUrl: preset === "deepseek"
-        ? API_PRESETS.deepseek.baseUrl
-        : elements.apiBaseUrl.value.trim(),
+      baseUrl: elements.apiBaseUrl.value.trim() || provider.baseUrl,
       model: elements.apiModel.value.trim(),
       apiKey: elements.apiKey.value.trim(),
       saveKey: elements.apiSaveKey.checked,
@@ -2936,10 +3094,11 @@
     const configured = isApiConfigured();
     const balance = state.apiBalance;
     const provider = providerLabel(state.api.preset);
-    elements.connectionMark.textContent = state.api.preset === "deepseek" ? "D" : provider.slice(0, 1).toUpperCase();
+    const info = providerInfo(state.api.preset);
+    elements.connectionMark.textContent = info.mark || provider.slice(0, 1).toUpperCase();
     elements.connectionName.textContent = provider;
     elements.connectionMeta.textContent = configured
-      ? `${state.api.model || "未命名模型"}${state.api.preset === "custom" ? " · 自定义接口" : " · 密钥已保存"}`
+      ? `${state.api.model || "未命名模型"} · ${info.protocol === "anthropic" ? "Messages 协议" : "OpenAI 兼容"}`
       : "尚未配置接口，生成释义和校对都需要它";
 
     elements.connectionBalance.textContent = balance.status === "ok"
@@ -2969,8 +3128,8 @@
 
     if (!configured) {
       elements.connectionNote.textContent = "填入并保存 API 密钥后，这里会显示连接状态；DeepSeek 还会显示账户余额。";
-    } else if (state.api.preset !== "deepseek") {
-      elements.connectionNote.textContent = "当前接口不支持余额查询，只能显示连接状态。可以点右上角图标测试一次连接。";
+    } else if (!info.balance) {
+      elements.connectionNote.textContent = `${provider} 不提供余额查询，用量到 ${info.consoleName || "开发者后台"} 查看；点右上角刷新或「测试连接」可以确认密钥是否可用。`;
     } else if (balance.status === "busy") {
       elements.connectionNote.textContent = "正在向 DeepSeek 查询账户余额…";
     } else if (balance.status === "error" || balance.status === "unknown") {
@@ -2994,11 +3153,11 @@
       if (!silent) showToast("先填写并保存接口配置");
       return;
     }
-    if (state.api.preset !== "deepseek") {
+    if (!providerInfo(state.api.preset).balance) {
       state.apiBalance = { ...state.apiBalance, status: "ready", message: "" };
       renderConnectionCard();
       if (!silent) {
-        setApiTestStatus("当前接口不支持余额查询，可以用「测试连接」确认密钥可用。");
+        setApiTestStatus(`${providerLabel(state.api.preset)} 不提供余额查询，可以用「测试连接」确认密钥可用。`);
       }
       return;
     }
@@ -3061,7 +3220,7 @@
     renderConnectionCard();
     setApiTestStatus(`${providerLabel(config.preset)} 设置已保存。`, "success");
     showToast(`${providerLabel(config.preset)} 设置已保存`);
-    if (config.preset === "deepseek") refreshConnection({ silent: true });
+    if (providerInfo(config.preset).balance) refreshConnection({ silent: true });
   }
 
   async function testApiConnection() {
@@ -3072,8 +3231,8 @@
       setApiTestStatus(error.message, "error");
       return;
     }
-    if (config.preset === "deepseek" && !config.apiKey) {
-      setApiTestStatus("DeepSeek 需要填写 API 密钥。", "error");
+    if (config.preset !== "custom" && !config.apiKey) {
+      setApiTestStatus(`${providerLabel(config.preset)} 需要填写 API 密钥。`, "error");
       return;
     }
 
@@ -3111,45 +3270,147 @@
     return message;
   }
 
+  // 把统一格式的 messages 组装成该平台真正接受的请求。
+  // OpenAI 兼容：system 留在 messages 里，用 Bearer 鉴权，max_tokens + temperature。
+  // Claude：system 提到顶层，x-api-key + anthropic-version，且必须带 max_tokens；
+  //         新版 Claude 的 thinking 与 temperature 会打架，所以干脆不带 temperature。
+  function buildApiRequest(config, messages, maxTokens, stream = false) {
+    const provider = providerInfo(config.preset);
+    if (provider.protocol === "anthropic") {
+      const systemText = messages
+        .filter((message) => message.role === "system")
+        .map((message) => message.content)
+        .join("\n\n")
+        .trim();
+      const turns = messages
+        .filter((message) => message.role !== "system")
+        .map((message) => ({ role: message.role, content: message.content }));
+      const body = {
+        model: config.model,
+        max_tokens: maxTokens,
+        messages: turns.length ? turns : [{ role: "user", content: "ping" }],
+        stream
+      };
+      if (systemText) body.system = systemText;
+      return {
+        endpoint: getMessagesEndpoint(config.baseUrl),
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": config.apiKey,
+          "anthropic-version": "2023-06-01",
+          // Claude 默认拒绝浏览器直连，必须显式声明才放行跨域请求。
+          "anthropic-dangerous-direct-browser-access": "true"
+        },
+        body
+      };
+    }
+
+    const headers = { "Content-Type": "application/json" };
+    if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+    return {
+      endpoint: getChatEndpoint(config.baseUrl),
+      headers,
+      body: {
+        model: config.model,
+        messages,
+        temperature: typeof config.temperature === "number" ? config.temperature : 0.2,
+        max_tokens: maxTokens,
+        stream
+      }
+    };
+  }
+
+  // GPT-5 之后的部分模型只认 max_completion_tokens，也不接受自定义 temperature。
+  // 这里只在报错明确指向这两个参数时改请求体重试一次，不提前猜模型能力。
+  function adjustBodyForModel(body, errorText) {
+    const text = String(errorText || "").toLowerCase();
+    const next = { ...body };
+    let changed = false;
+    if (text.includes("max_completion_tokens") && next.max_tokens !== undefined) {
+      next.max_completion_tokens = next.max_tokens;
+      delete next.max_tokens;
+      changed = true;
+    }
+    if (text.includes("temperature") && next.temperature !== undefined) {
+      delete next.temperature;
+      changed = true;
+    }
+    return changed ? next : null;
+  }
+
+  function apiErrorMessage(data, raw, status) {
+    const detail = data?.error?.message || data?.message || String(raw || "").slice(0, 200);
+    if (detail) return detail;
+    if (status === 401 || status === 403) return `鉴权失败（HTTP ${status}），请检查 API 密钥`;
+    if (status === 404) return `接口地址或模型不存在（HTTP ${status}）`;
+    if (status === 429) return "请求过于频繁或额度不足（HTTP 429）";
+    return `HTTP ${status}`;
+  }
+
+  function extractApiText(data, protocol) {
+    if (protocol === "anthropic") {
+      if (data?.type === "error") throw new Error(data?.error?.message || "Claude 返回了错误");
+      if (data?.stop_reason === "refusal") throw new Error("模型拒绝了这次请求，请换个说法或换模型");
+      const parts = Array.isArray(data?.content) ? data.content : [];
+      const text = parts
+        .filter((part) => part?.type === "text" && typeof part.text === "string")
+        .map((part) => part.text)
+        .join("")
+        .trim();
+      if (text) return text;
+      if (data?.stop_reason === "max_tokens") {
+        throw new Error("模型输出被 max_tokens 截断，试着把细致度调低或换更便宜的模型");
+      }
+      throw new Error("接口响应中没有找到模型输出");
+    }
+    const content = data?.choices?.[0]?.message?.content;
+    if (typeof content === "string" && content.trim()) return content.trim();
+    if (Array.isArray(content)) {
+      const joined = content.map((part) => part?.text || "").join("").trim();
+      if (joined) return joined;
+    }
+    const finish = data?.choices?.[0]?.finish_reason;
+    if (finish === "length") throw new Error("模型输出被 max_tokens 截断，试着把细致度调低或换更便宜的模型");
+    throw new Error("接口响应中没有找到模型输出");
+  }
+
   async function requestChatCompletion(config, messages, maxTokens = 2000) {
-    const endpoint = getChatEndpoint(config.baseUrl);
+    const protocol = apiProtocol(config);
     const controller = new AbortController();
     const timeoutMs = Math.min(300, Math.max(15, Number(config.timeoutSec) || 120)) * 1000;
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const headers = {
-        "Content-Type": "application/json"
+      let request = buildApiRequest(config, messages, maxTokens, false);
+      const send = async () => {
+        const response = await fetch(request.endpoint, {
+          method: "POST",
+          headers: request.headers,
+          signal: controller.signal,
+          body: JSON.stringify(request.body)
+        });
+        const raw = await response.text();
+        let data = {};
+        try {
+          data = raw ? JSON.parse(raw) : {};
+        } catch {
+          data = {};
+        }
+        return { response, raw, data };
       };
-      if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers,
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: config.model,
-          messages,
-          temperature: typeof config.temperature === "number" ? config.temperature : 0.2,
-          max_tokens: maxTokens,
-          stream: false
-        })
-      });
-      const raw = await response.text();
-      let data = {};
-      try {
-        data = raw ? JSON.parse(raw) : {};
-      } catch {
-        data = {};
+
+      let result = await send();
+      // 有些模型会连着报两个参数问题（先说 max_tokens，再说不收 temperature），所以最多重试两次。
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (result.response.ok || result.response.status !== 400 || protocol !== "openai") break;
+        const retryBody = adjustBodyForModel(request.body, result.data?.error?.message || result.raw);
+        if (!retryBody) break;
+        request = { ...request, body: retryBody };
+        result = await send();
       }
-      if (!response.ok) {
-        const detail = data?.error?.message || raw.slice(0, 180) || `HTTP ${response.status}`;
-        throw new Error(`API 请求失败：${detail}`);
+      if (!result.response.ok) {
+        throw new Error(`API 请求失败：${apiErrorMessage(result.data, result.raw, result.response.status)}`);
       }
-      const content = data?.choices?.[0]?.message?.content;
-      if (typeof content === "string") return content.trim();
-      if (Array.isArray(content)) {
-        return content.map((part) => part?.text || "").join("").trim();
-      }
-      throw new Error("接口响应中没有找到模型输出");
+      return extractApiText(result.data, protocol);
     } finally {
       clearTimeout(timeout);
     }
@@ -3238,7 +3499,7 @@
     if (!selected.length) return;
     if (!isApiConfigured()) {
       openApiDialog();
-      showToast("先配置 DeepSeek API，再生成释义和例句");
+      showToast("先配置 AI 接口，再生成释义和例句");
       return;
     }
 
@@ -3278,7 +3539,7 @@
   async function aiEnrichWord(word) {
     if (!isApiConfigured()) {
       openApiDialog();
-      showToast("先配置 DeepSeek API，再生成释义和例句");
+      showToast("先配置 AI 接口，再生成释义和例句");
       return;
     }
     if (state.generatingWordIds.has(word.id)) return;
@@ -4076,6 +4337,7 @@
       });
     });
     elements.apiPreset.addEventListener("change", () => applyApiPreset(elements.apiPreset.value));
+    elements.apiKey.addEventListener("input", updateKeyPrefixHint);
     elements.testApiButton.addEventListener("click", testApiConnection);
     elements.saveApiButton.addEventListener("click", saveApiSettings);
     elements.refreshApiButton.addEventListener("click", () => refreshConnection());

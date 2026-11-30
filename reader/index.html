@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=66">
+  <link rel="stylesheet" href="./styles.css?v=67">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -317,7 +317,7 @@
             </span>
             <h2>点一个词试试</h2>
             <p>点击正文里的英文单词，或选中一个短语。我会帮你生成释义、例句和例句翻译。</p>
-            <button class="text-button" id="openApiFromEmptyButton">配置 DeepSeek API</button>
+            <button class="text-button" id="openApiFromEmptyButton">配置 AI 接口</button>
           </div>
 
           <div class="lookup-content" id="lookupContent" hidden>
@@ -337,7 +337,7 @@
 
           <div class="api-state-card" id="apiStateCard">
             <div>
-              <strong id="apiStateTitle">DeepSeek 尚未连接</strong>
+              <strong id="apiStateTitle">AI 接口尚未连接</strong>
               <p id="apiStateText">配置 API 后，可以直接生成释义与例句。</p>
             </div>
             <button class="small-text-button" id="configureApiButton">去配置</button>
@@ -407,7 +407,7 @@
           <form class="qa-composer" id="qaForm">
             <textarea id="qaInput" rows="3" placeholder="针对这篇文档提问，例如：作者的主要结论是什么？"></textarea>
             <div class="qa-composer-actions">
-              <span class="qa-model-hint" id="qaModelHint">DeepSeek</span>
+              <span class="qa-model-hint" id="qaModelHint">未配置</span>
               <button class="secondary-button stop-qa-button" type="button" id="stopQaButton" hidden>停止回答</button>
               <button class="primary-button" type="submit" id="askQaButton">提问</button>
             </div>
@@ -586,8 +586,8 @@
     <form id="apiForm">
       <div class="dialog-heading">
         <div>
-          <p class="eyebrow">DEEPSEEK API</p>
-          <h2>连接 DeepSeek</h2>
+          <p class="eyebrow">AI PROVIDER</p>
+          <h2>连接 AI 接口</h2>
         </div>
         <button class="icon-button" type="button" data-close-dialog="apiDialog" aria-label="关闭">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -601,14 +601,18 @@
       <label class="field-label" for="apiPreset">接口预设</label>
       <select class="text-field" id="apiPreset">
         <option value="deepseek">DeepSeek（推荐）</option>
-        <option value="openai">OpenAI</option>
+        <option value="openai">OpenAI（ChatGPT）</option>
+        <option value="anthropic">Claude（Anthropic）</option>
+        <option value="gemini">Gemini（Google）</option>
+        <option value="moonshot">Moonshot（Kimi）</option>
         <option value="custom">自定义兼容接口</option>
       </select>
+      <p class="field-hint" id="apiPresetHint">OpenAI 兼容协议 · 支持余额查询 · 国内最稳</p>
 
-      <a class="api-platform-link" id="deepseekPlatformLink" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">
+      <a class="api-platform-link" id="apiPlatformLink" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">
         <span>
-          <strong>打开 DeepSeek API 开放平台</strong>
-          <small>登录后创建或管理 API Key</small>
+          <strong id="apiPlatformTitle">打开 DeepSeek 开放平台</strong>
+          <small id="apiPlatformHint">登录后创建或管理 API Key</small>
         </span>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M5 12h14M14 7l5 5-5 5"></path>
@@ -621,10 +625,12 @@
       </div>
 
       <label class="field-label" for="apiModel">模型名称</label>
-      <input class="text-field" id="apiModel" type="text" placeholder="deepseek-chat">
+      <input class="text-field" id="apiModel" type="text" placeholder="deepseek-chat" list="apiModelOptions">
+      <datalist id="apiModelOptions"></datalist>
 
       <label class="field-label" for="apiKey">API 密钥</label>
       <input class="text-field" id="apiKey" type="password" placeholder="sk-..." autocomplete="off">
+      <p class="field-hint is-warn" id="apiKeyHint" hidden></p>
 
       <label class="save-key-row">
         <input id="apiSaveKey" type="checkbox" checked>
@@ -809,12 +815,12 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../vendor/supabase.js?v=66"></script>
-  <script src="../cloud.config.js?v=66"></script>
-  <script src="../vendor/cloud-adapter.js?v=66"></script>
-  <script src="./app.js?v=66"></script>
-  <script src="./sync.js?v=66"></script>
-  <script src="./onboard-steps.js?v=66"></script>
-  <script src="../vendor/onboard.js?v=66"></script>
+  <script src="../vendor/supabase.js?v=67"></script>
+  <script src="../cloud.config.js?v=67"></script>
+  <script src="../vendor/cloud-adapter.js?v=67"></script>
+  <script src="./app.js?v=67"></script>
+  <script src="./sync.js?v=67"></script>
+  <script src="./onboard-steps.js?v=67"></script>
+  <script src="../vendor/onboard.js?v=67"></script>
 </body>
 </html>

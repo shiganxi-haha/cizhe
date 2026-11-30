@@ -57,7 +57,7 @@ npx serve .
 - 识别语言可选英文、中文或中英混合，中英混排的教材和双语论文都能处理。
 - 自动补中文释义；识别失败时可手动编辑。
 - 导入后自动做「识别校对」：AI 找出像识别错的单词和中文释义，弹窗给出「识别为 → 可能为」，可逐条采用建议、保留原样或自己改；改过的词会自动重新生成释义和音标。
-- 配置 DeepSeek API 后，批量生成中文释义、英文例句和例句翻译。
+- 配置 AI 接口（DeepSeek / OpenAI / Claude / Gemini / Moonshot 或任意 OpenAI 兼容代理）后，批量生成中文释义、英文例句和例句翻译。
 - 每个单词带 IPA 音标，音标和单词一起遮挡。
 - 设置前景，让英文和中文分别遮挡或全部遮挡；中文释义和例句一起遮挡，遮英文时原句与例句里出现的这个词也会被涂掉。
 - 点按遮挡区查看答案，点击朗读英文。
@@ -67,7 +67,10 @@ npx serve .
 ### 设置
 
 - 顶栏齿轮打开「设置」，分「AI 助手」和「显示」两页；AI 按钮也直接进 AI 助手页。
-- AI 助手：连接卡片显示当前接口、默认模型、状态与 DeepSeek 余额（官方 `/user/balance`，打开设置时查询一次，可手动刷新；其他接口不提供余额查询）。
+- AI 接口支持六个预设：**DeepSeek**、**OpenAI（ChatGPT）**、**Claude（Anthropic）**、**Gemini（Google）**、**Moonshot（Kimi）**、**自定义兼容接口**。切换预设会同时换掉 API 地址、默认模型、密钥输入提示与「去哪儿拿密钥」的入口，输入框的下拉候选也跟着换。
+- 两种协议由预设自动决定：DeepSeek / OpenAI / Gemini / Moonshot / 自定义走 **OpenAI 兼容**（`/chat/completions` + `Authorization: Bearer`）；Claude 走**原生 Messages**（`/messages` + `x-api-key` + `anthropic-version`，并带上浏览器直连所需的 `anthropic-dangerous-direct-browser-access`）。换平台不用改代码，只改预设。
+- GPT-5 之后的部分 OpenAI 模型不接受自定义 `temperature` 与 `max_tokens`：程序会在 400 报错明确指向这两个参数时，自动改用 `max_completion_tokens` 并去掉 `temperature` 重试一次。
+- 连接卡片显示当前接口、默认模型、协议类型与状态；余额只有 DeepSeek 支持（官方 `/user/balance`，打开设置时查询一次，可手动刷新），OpenAI / Claude / Gemini 没有公开余额接口，显示「—」。
 - 分工模型：「释义与例句」和「识别校对」可以分别选模型与细致度（精简 / 标准 / 细致）。细致度只调整提示词和 token 预算，不会伪造接口参数；模型留空时跟随默认模型。
 - 请求与限额：请求超时（15–300 秒）与每批单词数（1–20 个）可调，保存后生效。
 - 密钥、地址与角色配置仍只保存在当前浏览器，不随账号同步。

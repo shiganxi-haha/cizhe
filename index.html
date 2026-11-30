@@ -35,7 +35,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=32">
+  <link rel="stylesheet" href="./styles.css?v=33">
   <title>遮词 · 阅读生词卡</title>
 </head>
 <body>
@@ -700,27 +700,30 @@
             <span id="connectionStateText">未连接</span>
           </span>
         </div>
-        <p class="connection-note" id="connectionNote">密钥只保存在这台设备，余额通过 DeepSeek 官方接口查询。</p>
+        <p class="connection-note" id="connectionNote">密钥只保存在这台设备，请求直接发给你选择的接口。</p>
       </div>
 
       <details class="settings-advanced" id="apiAdvanced">
         <summary>
           <span>连接与密钥</span>
-          <small>接口预设、API 地址、密钥</small>
+          <small id="apiAdvancedSummaryMeta">接口预设、API 地址、密钥</small>
         </summary>
         <div class="settings-advanced-body">
           <label class="field-label" for="apiPreset">接口预设</label>
           <select class="text-field" id="apiPreset">
             <option value="deepseek">DeepSeek（推荐）</option>
-            <option value="openai">OpenAI</option>
-            <option value="moonshot">Moonshot</option>
+            <option value="openai">OpenAI（ChatGPT）</option>
+            <option value="anthropic">Claude（Anthropic）</option>
+            <option value="gemini">Gemini（Google）</option>
+            <option value="moonshot">Moonshot（Kimi）</option>
             <option value="custom">自定义兼容接口</option>
           </select>
+          <p class="api-provider-note" id="apiProviderNote"></p>
 
-          <a class="api-platform-link" id="deepseekPlatformLink" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">
+          <a class="api-platform-link" id="apiPlatformLink" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">
             <span>
-              <strong>打开 DeepSeek API 开放平台</strong>
-              <small>登录后创建或管理 API Key</small>
+              <strong id="apiPlatformTitle">打开 DeepSeek API 开放平台</strong>
+              <small id="apiPlatformHint">登录后创建或管理 API Key</small>
             </span>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M5 12h14M14 7l5 5-5 5"></path>
@@ -729,6 +732,7 @@
 
           <label class="field-label" for="apiKey">API 密钥 <span>代理接口可留空</span></label>
           <input class="text-field" id="apiKey" type="password" placeholder="sk-..." autocomplete="off">
+          <p class="field-hint is-warn" id="apiKeyHint" hidden></p>
 
           <label class="api-save-key">
             <input id="apiSaveKey" type="checkbox" checked>
@@ -738,7 +742,7 @@
           <div id="apiBaseUrlGroup">
             <label class="field-label" for="apiBaseUrl">API 地址</label>
             <input class="text-field" id="apiBaseUrl" type="url" placeholder="https://api.deepseek.com" autocomplete="url">
-            <p class="field-hint">可填写 API 基础地址或带 <code>/v1</code> 的地址；应用会自动补上 <code>/chat/completions</code>。</p>
+            <p class="field-hint" id="apiBaseUrlHint">可填 API 基础地址或带 <code>/v1</code> 的地址；应用会自动补上 <code>/chat/completions</code>。</p>
           </div>
 
           <label class="field-label" for="apiModel">默认模型</label>
@@ -747,7 +751,7 @@
 
           <div class="api-security-note">
             <strong>密钥只保存在当前浏览器</strong>
-            <p>网页直接从这台设备请求你配置的接口，不经过遮词服务器。请使用设置了额度限制的密钥，不要在共享设备上保存。</p>
+            <p>网页直接从这台设备请求你配置的接口，不经过遮词服务器。Claude 与 Gemini 也是浏览器直连，因此密钥会出现在本机的网络请求里——请使用设置了额度限制的密钥，不要在共享设备上保存。</p>
           </div>
         </div>
       </details>
@@ -1028,10 +1032,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=32"></script>
-  <script src="./cloud.config.js?v=32"></script>
-  <script src="./vendor/cloud-adapter.js?v=32"></script>
-  <script src="./app.js?v=32"></script>
-  <script src="./vendor/onboard.js?v=32"></script>
+  <script src="./vendor/supabase.js?v=33"></script>
+  <script src="./cloud.config.js?v=33"></script>
+  <script src="./vendor/cloud-adapter.js?v=33"></script>
+  <script src="./app.js?v=33"></script>
+  <script src="./vendor/onboard.js?v=33"></script>
 </body>
 </html>
