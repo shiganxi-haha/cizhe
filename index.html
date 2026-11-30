@@ -8,10 +8,34 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="遮词">
   <meta name="description" content="把阅读中遇到的生词变成可以遮挡自测的单词卡。">
+  <script>
+    // 在样式表之前确定主题，避免刷新时先闪一下默认配色。
+    (function () {
+      try {
+        var stored = JSON.parse(localStorage.getItem("cizhe.settings.v1") || "{}");
+        var pref = ["paper", "plain", "night", "black", "system"].indexOf(stored.theme) >= 0 ? stored.theme : "paper";
+        var light = stored.systemLight === "plain" ? "plain" : "paper";
+        var dark = stored.systemDark === "black" ? "black" : "night";
+        var resolved = pref === "system"
+          ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? dark : light)
+          : pref;
+        var root = document.documentElement;
+        root.dataset.theme = resolved;
+        root.dataset.themePref = pref;
+        root.dataset.typeScale = stored.typeScale === "large" ? "large" : "standard";
+        root.dataset.density = stored.density === "compact" ? "compact" : "cozy";
+        root.dataset.motion = stored.motion === false ? "off" : "on";
+        var darkMode = resolved === "night" || resolved === "black";
+        document.querySelector('meta[name="theme-color"]').setAttribute("content", darkMode ? "#16181b" : "#f3eee4");
+      } catch (error) {
+        document.documentElement.dataset.theme = "paper";
+      }
+    })();
+  </script>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=30">
+  <link rel="stylesheet" href="./styles.css?v=32">
   <title>遮词 · 阅读生词卡</title>
 </head>
 <body>
@@ -56,6 +80,13 @@
             <path d="M4.9 19.4a7.1 7.1 0 0 1 14.2 0"></path>
           </svg>
           <span id="accountButtonLabel">登录</span>
+        </button>
+        <button class="topbar-settings" id="settingsButton" aria-label="打开设置" title="设置">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.1"></circle>
+            <path d="M19.4 13.5a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H4a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H10a1.7 1.7 0 0 0 1-1.5V4a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V10a1.7 1.7 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1Z"></path>
+          </svg>
+          <span>设置</span>
         </button>
         <button class="topbar-api" id="apiSettingsButton" aria-label="配置 AI 接口" title="配置 AI 接口">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -615,71 +646,305 @@
     </div>
   </dialog>
 
-  <dialog class="edit-dialog api-dialog" id="apiDialog">
-    <form id="apiSettingsForm">
-      <div class="dialog-heading">
-        <div>
-          <p class="eyebrow">AI CONNECTION</p>
-          <h2>连接 AI 接口</h2>
-        </div>
-        <button class="icon-button" type="button" id="closeApiDialogButton" aria-label="关闭">
+  <dialog class="edit-dialog settings-dialog" id="settingsDialog">
+    <div class="settings-heading">
+      <h2>设置</h2>
+      <button class="icon-button" type="button" id="closeSettingsButton" aria-label="关闭设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+
+    <div class="settings-tabs" role="tablist" aria-label="设置分类">
+      <button class="settings-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="settingsPaneAi" id="settingsTabAi" data-settings-tab="ai">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
+          <path d="m18.5 15 .9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6Z"></path>
+        </svg>
+        AI 助手
+      </button>
+      <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsPaneDisplay" id="settingsTabDisplay" data-settings-tab="display">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="4.5" width="18" height="12" rx="2.2"></rect>
+          <path d="M8.5 20h7M12 16.5V20"></path>
+        </svg>
+        显示
+      </button>
+    </div>
+
+    <section class="settings-pane is-active" id="settingsPaneAi" role="tabpanel" aria-labelledby="settingsTabAi" data-settings-pane="ai">
+      <div class="settings-section-head">
+        <h3>AI 连接</h3>
+        <button class="icon-button settings-refresh" type="button" id="refreshApiButton" aria-label="刷新连接与余额" title="刷新连接与余额">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="m6 6 12 12M18 6 6 18"></path>
+            <path d="M20 12a8 8 0 1 1-2.3-5.6"></path>
+            <path d="M20 5v5h-5"></path>
           </svg>
         </button>
       </div>
 
-      <p class="api-intro">
-        默认使用 DeepSeek，也支持 OpenAI 兼容接口。配置后，可以为单词生成准确中文释义、例句和例句翻译。
-      </p>
-
-      <label class="field-label" for="apiPreset">接口预设</label>
-      <select class="text-field" id="apiPreset">
-        <option value="deepseek">DeepSeek（推荐）</option>
-        <option value="openai">OpenAI</option>
-        <option value="moonshot">Moonshot</option>
-        <option value="custom">自定义兼容接口</option>
-      </select>
-
-      <a class="api-platform-link" id="deepseekPlatformLink" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">
-        <span>
-          <strong>打开 DeepSeek API 开放平台</strong>
-          <small>登录后创建或管理 API Key</small>
-        </span>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M5 12h14M14 7l5 5-5 5"></path>
-        </svg>
-      </a>
-
-      <div id="apiBaseUrlGroup">
-        <label class="field-label" for="apiBaseUrl">API 地址</label>
-        <input class="text-field" id="apiBaseUrl" type="url" placeholder="https://api.deepseek.com" autocomplete="url">
-        <p class="field-hint">可填写 API 基础地址或带 <code>/v1</code> 的地址；应用会自动补上 <code>/chat/completions</code>。</p>
+      <div class="connection-card" id="connectionCard">
+        <div class="connection-main">
+          <span class="connection-mark" id="connectionMark" aria-hidden="true">D</span>
+          <div class="connection-copy">
+            <strong id="connectionName">DeepSeek</strong>
+            <span id="connectionMeta">尚未配置接口</span>
+          </div>
+          <div class="connection-balance">
+            <span>余额</span>
+            <strong id="connectionBalance">—</strong>
+          </div>
+          <span class="connection-state" id="connectionState" data-state="idle" aria-live="polite">
+            <i aria-hidden="true"></i>
+            <span id="connectionStateText">未连接</span>
+          </span>
+        </div>
+        <p class="connection-note" id="connectionNote">密钥只保存在这台设备，余额通过 DeepSeek 官方接口查询。</p>
       </div>
 
-      <label class="field-label" for="apiModel">模型名称</label>
-      <input class="text-field" id="apiModel" type="text" placeholder="deepseek-chat">
+      <details class="settings-advanced" id="apiAdvanced">
+        <summary>
+          <span>连接与密钥</span>
+          <small>接口预设、API 地址、密钥</small>
+        </summary>
+        <div class="settings-advanced-body">
+          <label class="field-label" for="apiPreset">接口预设</label>
+          <select class="text-field" id="apiPreset">
+            <option value="deepseek">DeepSeek（推荐）</option>
+            <option value="openai">OpenAI</option>
+            <option value="moonshot">Moonshot</option>
+            <option value="custom">自定义兼容接口</option>
+          </select>
 
-      <label class="field-label" for="apiKey">API 密钥 <span>代理接口可留空</span></label>
-      <input class="text-field" id="apiKey" type="password" placeholder="sk-..." autocomplete="off">
+          <a class="api-platform-link" id="deepseekPlatformLink" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">
+            <span>
+              <strong>打开 DeepSeek API 开放平台</strong>
+              <small>登录后创建或管理 API Key</small>
+            </span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12h14M14 7l5 5-5 5"></path>
+            </svg>
+          </a>
 
-      <label class="api-save-key">
-        <input id="apiSaveKey" type="checkbox" checked>
-        <span>在此设备保存密钥</span>
-      </label>
+          <label class="field-label" for="apiKey">API 密钥 <span>代理接口可留空</span></label>
+          <input class="text-field" id="apiKey" type="password" placeholder="sk-..." autocomplete="off">
 
-      <div class="api-security-note">
-        <strong>密钥只保存在当前浏览器</strong>
-        <p>网页会直接从 iPad 请求你配置的接口，不经过遮词服务器。请使用设置了额度限制的密钥，不要在共享设备上保存。</p>
+          <label class="api-save-key">
+            <input id="apiSaveKey" type="checkbox" checked>
+            <span>在此设备保存密钥</span>
+          </label>
+
+          <div id="apiBaseUrlGroup">
+            <label class="field-label" for="apiBaseUrl">API 地址</label>
+            <input class="text-field" id="apiBaseUrl" type="url" placeholder="https://api.deepseek.com" autocomplete="url">
+            <p class="field-hint">可填写 API 基础地址或带 <code>/v1</code> 的地址；应用会自动补上 <code>/chat/completions</code>。</p>
+          </div>
+
+          <label class="field-label" for="apiModel">默认模型</label>
+          <input class="text-field" id="apiModel" type="text" placeholder="deepseek-chat" list="apiModelOptions" autocomplete="off">
+          <datalist id="apiModelOptions"></datalist>
+
+          <div class="api-security-note">
+            <strong>密钥只保存在当前浏览器</strong>
+            <p>网页直接从这台设备请求你配置的接口，不经过遮词服务器。请使用设置了额度限制的密钥，不要在共享设备上保存。</p>
+          </div>
+        </div>
+      </details>
+
+      <div class="settings-section-head">
+        <h3>分工模型</h3>
+        <span class="settings-caption">模型留空时沿用默认模型</span>
+      </div>
+      <p class="settings-hint">不同任务可以选不同模型。细致度决定释义的义项数量与例句长度，也会影响生成耗时和花费。</p>
+
+      <div class="role-row">
+        <div class="role-copy">
+          <strong>释义与例句</strong>
+          <small>生成释义、音标、例句和例句翻译</small>
+        </div>
+        <label class="role-field">
+          <span class="sr-only">释义任务使用的模型</span>
+          <select id="meaningModelSelect"></select>
+        </label>
+        <label class="role-field">
+          <span class="sr-only">释义任务的细致度</span>
+          <select id="meaningLevelSelect">
+            <option value="brief">精简</option>
+            <option value="standard">标准</option>
+            <option value="detailed">细致</option>
+          </select>
+        </label>
       </div>
 
-      <p class="api-test-status" id="apiTestStatus" role="status"></p>
-
-      <div class="dialog-actions api-dialog-actions">
-        <button class="secondary-button" type="button" id="testApiButton">测试连接</button>
-        <button class="primary-button" type="submit" id="saveApiButton">保存设置</button>
+      <div class="role-row">
+        <div class="role-copy">
+          <strong>识别校对</strong>
+          <small>导入后检查识别错的单词与释义</small>
+        </div>
+        <label class="role-field">
+          <span class="sr-only">校对任务使用的模型</span>
+          <select id="proofreadModelSelect"></select>
+        </label>
+        <label class="role-field">
+          <span class="sr-only">校对任务的细致度</span>
+          <select id="proofreadLevelSelect">
+            <option value="brief">精简</option>
+            <option value="standard">标准</option>
+            <option value="detailed">细致</option>
+          </select>
+        </label>
       </div>
-    </form>
+
+      <div class="settings-section-head">
+        <h3>请求与限额</h3>
+        <span class="settings-caption">改动在保存后生效</span>
+      </div>
+      <div class="settings-two-col">
+        <label class="settings-field" for="apiTimeout">
+          <span>请求超时 <small>秒</small></span>
+          <input class="text-field" id="apiTimeout" type="number" min="15" max="300" step="5" inputmode="numeric">
+        </label>
+        <label class="settings-field" for="apiBatchSize">
+          <span>每批单词数 <small>一次请求处理几个词</small></span>
+          <input class="text-field" id="apiBatchSize" type="number" min="1" max="20" step="1" inputmode="numeric">
+        </label>
+      </div>
+
+
+      <div class="settings-savebar">
+        <p class="api-test-status" id="apiTestStatus" role="status"></p>
+        <div class="settings-savebar-actions">
+          <button class="secondary-button" type="button" id="testApiButton">测试连接</button>
+          <button class="primary-button" type="button" id="saveApiButton">保存设置</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-pane" id="settingsPaneDisplay" role="tabpanel" aria-labelledby="settingsTabDisplay" data-settings-pane="display" hidden>
+      <div class="settings-section-head">
+        <h3>外观</h3>
+        <span class="settings-caption">立即生效</span>
+      </div>
+
+      <div class="settings-control-row">
+        <div class="settings-control-copy">
+          <strong>主题</strong>
+          <small>纸张偏暖，浅色偏冷；夜间适合弱光环境。</small>
+        </div>
+        <div class="segmented settings-segmented" id="themeControl" role="group" aria-label="界面主题">
+          <button type="button" data-theme-choice="paper">纸张</button>
+          <button type="button" data-theme-choice="plain">浅色</button>
+          <button type="button" data-theme-choice="night">夜间</button>
+          <button type="button" data-theme-choice="black">纯黑</button>
+          <button type="button" data-theme-choice="system">跟随系统</button>
+        </div>
+      </div>
+
+      <div class="system-theme-rows" id="systemThemeRows" hidden>
+        <div class="settings-control-row is-sub">
+          <span class="control-label">系统浅色时</span>
+          <div class="segmented settings-segmented is-two" id="systemLightControl" role="group" aria-label="系统浅色时使用的主题">
+            <button type="button" data-system-light="paper">纸张</button>
+            <button type="button" data-system-light="plain">浅色</button>
+          </div>
+        </div>
+        <div class="settings-control-row is-sub">
+          <span class="control-label">系统深色时</span>
+          <div class="segmented settings-segmented is-two" id="systemDarkControl" role="group" aria-label="系统深色时使用的主题">
+            <button type="button" data-system-dark="night">夜间</button>
+            <button type="button" data-system-dark="black">纯黑</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-divider"></div>
+
+      <div class="settings-control-row">
+        <div class="settings-control-copy">
+          <strong>字号</strong>
+          <small>只放大生词卡里的单词、释义和例句。</small>
+        </div>
+        <div class="segmented settings-segmented is-two" id="typeScaleControl" role="group" aria-label="卡片字号">
+          <button type="button" data-type-scale="standard">标准</button>
+          <button type="button" data-type-scale="large">大号</button>
+        </div>
+      </div>
+
+      <div class="settings-control-row">
+        <div class="settings-control-copy">
+          <strong>卡片间距</strong>
+          <small>紧凑会在一屏里放下更多卡片。</small>
+        </div>
+        <div class="segmented settings-segmented is-two" id="densityControl" role="group" aria-label="卡片间距">
+          <button type="button" data-density="cozy">宽松</button>
+          <button type="button" data-density="compact">紧凑</button>
+        </div>
+      </div>
+
+      <div class="settings-control-row">
+        <div class="settings-control-copy">
+          <strong>动态效果</strong>
+          <small>关闭后卡片只做必要的显示切换，不再有过渡动画。</small>
+        </div>
+        <button class="toggle-switch" id="motionToggle" type="button" role="switch" aria-checked="true" aria-label="动态效果">
+          <span class="toggle-thumb"></span>
+        </button>
+      </div>
+
+      <div class="settings-divider"></div>
+
+      <div class="settings-section-head">
+        <h3>卡片显示内容</h3>
+        <span class="settings-caption">隐藏的内容仍保留在词库里</span>
+      </div>
+      <div class="display-checks">
+        <label class="display-check">
+          <input type="checkbox" data-display-toggle="showPhonetic">
+          <span>音标</span>
+        </label>
+        <label class="display-check">
+          <input type="checkbox" data-display-toggle="showSource">
+          <span>来源标签</span>
+        </label>
+        <label class="display-check">
+          <input type="checkbox" data-display-toggle="showContext">
+          <span>原句</span>
+        </label>
+        <label class="display-check">
+          <input type="checkbox" data-display-toggle="showExample">
+          <span>AI 例句</span>
+        </label>
+        <label class="display-check">
+          <input type="checkbox" data-display-toggle="showExampleZh">
+          <span>例句翻译</span>
+        </label>
+        <label class="display-check">
+          <input type="checkbox" data-display-toggle="showTools">
+          <span>朗读按钮</span>
+        </label>
+      </div>
+
+      <div class="settings-divider"></div>
+
+      <div class="settings-control-row">
+        <div class="settings-control-copy">
+          <strong>默认遮挡方式</strong>
+          <small>打开生词卡时先遮住哪一侧，随时可以在卡片上点开。</small>
+        </div>
+        <div class="segmented settings-segmented is-four" id="settingsMaskControl" role="group" aria-label="默认遮挡方式">
+          <button type="button" data-mask-mode="show">全显</button>
+          <button type="button" data-mask-mode="hide-zh">遮中文</button>
+          <button type="button" data-mask-mode="hide-en">遮英文</button>
+          <button type="button" data-mask-mode="hide-both">全遮</button>
+        </div>
+      </div>
+
+      <div class="settings-savebar">
+        <p class="settings-footnote">显示设置会立即生效，登录后会随账号同步到其他设备。</p>
+        <button class="secondary-button" type="button" id="resetDisplayButton">恢复默认</button>
+      </div>
+    </section>
   </dialog>
 
   <dialog class="edit-dialog account-dialog" id="accountDialog">
@@ -763,10 +1028,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=30"></script>
-  <script src="./cloud.config.js?v=30"></script>
-  <script src="./vendor/cloud-adapter.js?v=30"></script>
-  <script src="./app.js?v=30"></script>
-  <script src="./vendor/onboard.js?v=30"></script>
+  <script src="./vendor/supabase.js?v=32"></script>
+  <script src="./cloud.config.js?v=32"></script>
+  <script src="./vendor/cloud-adapter.js?v=32"></script>
+  <script src="./app.js?v=32"></script>
+  <script src="./vendor/onboard.js?v=32"></script>
 </body>
 </html>

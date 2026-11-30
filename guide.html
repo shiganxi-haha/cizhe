@@ -7,7 +7,7 @@
   <meta name="description" content="遮词使用教程：导入生词、遮词自测、阅读原文与译文、批注问答、账号同步与备份迁移。">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=30">
+  <link rel="stylesheet" href="./styles.css?v=32">
   <title>使用教程 · 遮词</title>
   <style>
     html {
@@ -691,10 +691,11 @@
         <a href="#ai">2 · 连接 AI <span aria-hidden="true">★</span></a>
         <a href="#import">3 · 把词存进来</a>
         <a href="#study">4 · 遮词自测</a>
-        <a href="#reader">5 · 阅读器</a>
-        <a href="#account">6 · 账号与多设备</a>
-        <a href="#backup">7 · 备份与迁移</a>
-        <a href="#faq">8 · 常见问题</a>
+        <a href="#display">5 · 显示与主题</a>
+        <a href="#reader">6 · 阅读器</a>
+        <a href="#account">7 · 账号与多设备</a>
+        <a href="#backup">8 · 备份与迁移</a>
+        <a href="#faq">9 · 常见问题</a>
       </nav>
 
       <div class="guide-content">
@@ -762,13 +763,14 @@
 
           <h3>第二步：打开配置窗口</h3>
           <ol class="guide-steps">
-            <li><strong>电脑：</strong>顶栏右上角有个 <span class="ui-name">✦ AI</span> 按钮，旁边一个很小的圆点，点它。</li>
-            <li><strong>手机：</strong>屏幕窄的时候这个按钮只剩星形图标，位置在「登录」和加号按钮之间，点一下就行。</li>
+            <li><strong>电脑：</strong>顶栏右上角有个 <span class="ui-name">✦ AI</span> 按钮，旁边一个很小的圆点，点它。也可以点旁边的 <span class="ui-name">⚙ 设置</span>，打开后默认停在「AI 助手」。</li>
+            <li><strong>手机：</strong>屏幕窄的时候这两个按钮只剩图标，位置在「登录」和加号按钮之间，点星形或齿轮都行。</li>
             <li><strong>直接打开：</strong>在地址后面加 <code>?api=1</code>，例如 <a href="./?api=1" target="_blank" rel="noopener">当前网址/?api=1</a>，进来就自动弹出。</li>
             <li>另外，没配的时候点 <span class="ui-name">识别校对</span> 或 <span class="ui-name">AI 生成释义与例句</span>，也会自动弹出这个窗口。</li>
           </ol>
 
           <h3>第三步：填四个字段</h3>
+          <p class="lead" style="font-size:12px;">「连接与密钥」这一栏默认是折叠的，先点开它。</p>
           <table class="guide-table">
             <thead>
               <tr><th>字段</th><th>怎么填</th></tr>
@@ -776,22 +778,56 @@
             <tbody>
               <tr><td>接口预设</td><td>保持 <span class="ui-name">DeepSeek（推荐）</span>。选它以后，地址和模型名会自动填好，下面那栏「API 地址」是<strong>隐藏</strong>的——这是正常的，不用找。</td></tr>
               <tr><td>API 地址</td><td>只有选 OpenAI / Moonshot / 自定义才出现。可以填基础地址，也可以带 <code>/v1</code>，程序会自己补 <code>/chat/completions</code>。</td></tr>
-              <tr><td>模型名称</td><td>DeepSeek 保持 <code>deepseek-chat</code>。想换推理模型可以填 <code>deepseek-reasoner</code>，但更慢、更贵，日常释义没必要。</td></tr>
+              <tr><td>默认模型</td><td>DeepSeek 保持 <code>deepseek-chat</code>。想换推理模型可以填 <code>deepseek-reasoner</code>，但更慢、更贵，日常释义没必要。</td></tr>
               <tr><td>API 密钥</td><td>粘贴 <code>sk-</code> 开头那串，<strong>前后不要带空格</strong>。用中转或自建代理时这一栏可以留空。</td></tr>
               <tr><td>在此设备保存密钥</td><td>自己的设备保持勾选。共用电脑或图书馆机器取消勾选，关掉页面就失效，但下次还得重填。</td></tr>
             </tbody>
           </table>
 
+          <h3>分工模型与细致度</h3>
+          <p class="lead" style="font-size:12px;">
+            同一个接口下，两个任务可以分开设置：<strong>释义与例句</strong>决定卡片内容的质量，<strong>识别校对</strong>负责导入后找错词。
+            模型留空时跟随默认模型；细致度只改提示词和 token 预算，不会偷偷换接口参数。
+          </p>
+          <table class="guide-table">
+            <thead>
+              <tr><th>细致度</th><th>释义与例句</th><th>识别校对</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>精简</td><td>只给最相关的一个义项，例句不超过 14 个词，最快最省。</td><td>只报明显的拼写错误，不碰释义措辞。</td></tr>
+              <tr><td>标准</td><td>1-2 个义项，例句不超过 22 个词，日常默认。</td><td>拼写错误和明显错别字都会报。</td></tr>
+              <tr><td>细致</td><td>2-3 个义项加一个常见搭配，例句可以比原句稍难，token 约多 45%。</td><td>额外检查词形、单复数和专有名词大小写，仍然只报有把握的。</td></tr>
+            </tbody>
+          </table>
+
+          <h3>请求与限额</h3>
+          <div class="guide-callout is-tip">
+            <p><strong>请求超时</strong>默认 120 秒，网络慢可以调到 180–300；<strong>每批单词数</strong>默认 8 个，一次生成很多词时调小更稳，但请求次数会变多。两项都在保存后生效。</p>
+          </div>
+
           <h3>第四步：先测试，再保存</h3>
           <ol class="guide-steps">
-            <li>点左下角 <span class="ui-name">测试连接</span>。它会真的发一句话给模型，按钮会变成「测试中…」。</li>
-            <li>成功会显示 <strong>「连接成功，deepseek-chat 已响应。」</strong>。看到这句再点 <span class="ui-name">保存设置</span>。</li>
+            <li>点右下角 <span class="ui-name">测试连接</span>。它会真的发一句话给模型，按钮会变成「测试中…」。</li>
+            <li>成功会显示类似 <strong>「连接成功 · deepseek-chat · 860ms」</strong>。看到这句再点 <span class="ui-name">保存设置</span>。</li>
             <li>顶栏 <span class="ui-name">AI</span> 旁边的小圆点从灰色变成<strong>绿色</strong>，就配好了。</li>
             <li>如果报错，先看下一节的对照表，别急着反复保存。</li>
           </ol>
           <div class="guide-callout is-tip">
             <p><strong>顺序别颠倒：</strong>直接保存也能存进去，但错在哪要等到真正用 AI 的时候才发现。先测试，一次就把问题解决掉。测试只发一句 ping，花费可以忽略。</p>
           </div>
+
+          <h3>那张连接卡片在说什么</h3>
+          <table class="guide-table">
+            <thead>
+              <tr><th>位置</th><th>含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>左侧圆形标记</td><td>当前接口的缩写（DeepSeek 是 D）。</td></tr>
+              <tr><td>下面一行灰字</td><td>默认模型，以及密钥是否保存在本机。</td></tr>
+              <tr><td>右侧「余额」</td><td>DeepSeek 官方 <code>/user/balance</code> 返回的总余额；打开设置时自动查一次，也可以点右上角 ↻ 手动刷新。其他接口不提供这个查询，只显示「—」。</td></tr>
+              <tr><td>状态胶囊</td><td>未连接 / 已配置 / 查询中 / 已连接 / 连接失败。余额查询失败不影响生成，可以用「测试连接」单独确认密钥。</td></tr>
+            </tbody>
+          </table>
 
           <h3>那个小圆点是什么意思</h3>
           <table class="guide-table">
@@ -836,7 +872,7 @@
               <tr><td>API 请求失败：Authentication Fails…</td><td>密钥错了、被删了，或复制时漏了尾部字符。回平台重建一个，整串重新粘贴。</td></tr>
               <tr><td>API 请求失败：Insufficient Balance…</td><td>余额不足，不是密钥问题。去平台充值，再点一次测试。</td></tr>
               <tr><td>无法连接接口。请检查网络、API 地址，以及接口是否允许浏览器跨域调用。</td><td>网络或代理有问题；或者自定义接口不允许网页直接调用（跨域被拦）。换网络重试，或改用 DeepSeek 预设。</td></tr>
-              <tr><td>请求超时，请检查网络或缩短批量单词数量。</td><td>网络慢，或一次生成的词太多。少选几个再试。</td></tr>
+              <tr><td>请求超时。可以在设置里把「请求超时」调大，或减少每批单词数。</td><td>网络慢，或一次生成的词太多。去「AI 助手 → 请求与限额」把超时调到 180–300 秒、每批降到 3–5 个，再试一次。</td></tr>
               <tr><td>请填写模型名称 / API 地址格式不正确</td><td>选了自定义却没填全。模型名写 <code>deepseek-chat</code>，地址要 <code>https://</code> 开头。</td></tr>
             </tbody>
           </table>
@@ -926,6 +962,32 @@
           </table>
           <div class="guide-callout is-tip">
             <p><strong>小技巧：</strong>一次别加太多。一天 10–20 个词、连续一周，比一次导入 300 个词然后放弃有效得多。</p>
+          </div>
+        </section>
+
+        <section class="guide-section" id="display">
+          <p class="eyebrow">DISPLAY</p>
+          <h2>把界面调成你习惯的样子</h2>
+          <p class="lead">
+            点顶栏 <span class="ui-name">⚙ 设置</span> → <span class="ui-name">显示</span>。这里的改动立即生效，登录后会随账号同步到其他设备；换设备打开也会保持一致。
+          </p>
+
+          <table class="guide-table">
+            <thead>
+              <tr><th>设置</th><th>会变成什么样</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>主题</td><td>纸张（默认暖白）、浅色（冷白）、夜间（深灰）、纯黑（OLED 省电）。选「跟随系统」后，可以分别指定系统浅色时用纸张还是浅色、系统深色时用夜间还是纯黑。</td></tr>
+              <tr><td>字号</td><td>只放大卡片里的单词、音标、释义和例句，不改变页面其他部分。「大号」下音标会单独占一行，避免挤在单词后面换行。</td></tr>
+              <tr><td>卡片间距</td><td>紧凑会减小卡片内边距和网格间距，一屏能多看一两张卡，适合快速过词。</td></tr>
+              <tr><td>动态效果</td><td>关闭后卡片、弹窗、遮罩都不再做过渡动画，低性能设备更跟手。系统的「减少动态效果」也会被尊重。</td></tr>
+              <tr><td>卡片显示内容</td><td>音标、来源标签、原句、AI 例句、例句翻译、朗读按钮，可以逐项隐藏。隐藏的内容仍然保存在词库里，随时可以重新打开。</td></tr>
+              <tr><td>默认遮挡方式</td><td>和复习栏的遮挡按钮是同一个设置：全显、遮中文、遮英文、全遮。</td></tr>
+            </tbody>
+          </table>
+
+          <div class="guide-callout is-tip">
+            <p><strong>看错了想反悔：</strong>「显示」页最下面有 <span class="ui-name">恢复默认</span>，一次把主题、字号、间距、动效和卡片内容全部还原成纸张 + 标准 + 遮中文。</p>
           </div>
         </section>
 

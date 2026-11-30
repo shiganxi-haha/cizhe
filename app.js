@@ -46,6 +46,62 @@
     }
   };
 
+  const API_PROVIDER_LABELS = {
+    deepseek: "DeepSeek",
+    openai: "OpenAI",
+    moonshot: "Moonshot",
+    custom: "自定义接口"
+  };
+
+  const API_MODEL_OPTIONS = {
+    deepseek: ["deepseek-chat", "deepseek-reasoner"],
+    openai: ["gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini"],
+    moonshot: ["moonshot-v1-8k", "moonshot-v1-32k", "kimi-latest"],
+    custom: []
+  };
+
+  // 细致度只影响提示词与 token 预算，不伪造接口参数。
+  const DETAIL_LEVELS = {
+    brief: {
+      label: "精简",
+      tokenScale: 0.7,
+      temperature: 0.15,
+      meaning: "释义只保留最相关的一个义项，例句不超过 14 个单词。",
+      proofread: "只报告明显的拼写错误（形近字母、连字、大小写），不要检查释义措辞。"
+    },
+    standard: {
+      label: "标准",
+      tokenScale: 1,
+      temperature: 0.2,
+      meaning: "释义保留最相关的 1-2 个义项，例句不超过 22 个单词。",
+      proofread: "拼写错误与明显的中文释义错别字都要报告，没有把握就跳过。"
+    },
+    detailed: {
+      label: "细致",
+      tokenScale: 1.45,
+      temperature: 0.3,
+      meaning: "释义可保留 2-3 个义项并补充一个常见搭配；例句不超过 26 个单词，可以比原句稍难。",
+      proofread: "除了拼写和错别字，还要检查词形、单复数与专有名词大小写；仍然只报告有把握的问题。"
+    }
+  };
+
+  const DISPLAY_DEFAULTS = {
+    theme: "paper",
+    systemLight: "paper",
+    systemDark: "night",
+    typeScale: "standard",
+    density: "cozy",
+    motion: true,
+    showPhonetic: true,
+    showSource: true,
+    showContext: true,
+    showExample: true,
+    showExampleZh: true,
+    showTools: true
+  };
+
+  const THEMES = ["paper", "plain", "night", "black"];
+
   const STOP_WORDS = new Set(`
     a about above after again against all am an and any are aren't as at be because been before
     being below between both but by can can't cannot could couldn't did didn't do does doesn't
@@ -255,6 +311,15 @@
     words: loadWords(),
     settings: loadSettings(),
     api: loadApiConfig(),
+    apiBalance: {
+      status: "idle",
+      amount: "",
+      currency: "CNY",
+      granted: "",
+      toppedUp: "",
+      message: "",
+      testedAt: 0
+    },
     currentView: "study",
     search: "",
     studyIndex: 0,
@@ -392,18 +457,47 @@
     editSource: document.querySelector("#editSource"),
     apiSettingsButton: document.querySelector("#apiSettingsButton"),
     apiStatusDot: document.querySelector("#apiStatusDot"),
-    apiDialog: document.querySelector("#apiDialog"),
-    apiSettingsForm: document.querySelector("#apiSettingsForm"),
+    settingsButton: document.querySelector("#settingsButton"),
+    settingsDialog: document.querySelector("#settingsDialog"),
+    closeSettingsButton: document.querySelector("#closeSettingsButton"),
+    settingsTabs: [...document.querySelectorAll("[data-settings-tab]")],
+    settingsPanes: [...document.querySelectorAll("[data-settings-pane]")],
+    refreshApiButton: document.querySelector("#refreshApiButton"),
+    connectionMark: document.querySelector("#connectionMark"),
+    connectionName: document.querySelector("#connectionName"),
+    connectionMeta: document.querySelector("#connectionMeta"),
+    connectionBalance: document.querySelector("#connectionBalance"),
+    connectionState: document.querySelector("#connectionState"),
+    connectionStateText: document.querySelector("#connectionStateText"),
+    connectionNote: document.querySelector("#connectionNote"),
+    meaningModelSelect: document.querySelector("#meaningModelSelect"),
+    meaningLevelSelect: document.querySelector("#meaningLevelSelect"),
+    proofreadModelSelect: document.querySelector("#proofreadModelSelect"),
+    proofreadLevelSelect: document.querySelector("#proofreadLevelSelect"),
     apiPreset: document.querySelector("#apiPreset"),
     apiBaseUrl: document.querySelector("#apiBaseUrl"),
     apiBaseUrlGroup: document.querySelector("#apiBaseUrlGroup"),
     deepseekPlatformLink: document.querySelector("#deepseekPlatformLink"),
     apiModel: document.querySelector("#apiModel"),
+    apiModelOptions: document.querySelector("#apiModelOptions"),
     apiKey: document.querySelector("#apiKey"),
     apiSaveKey: document.querySelector("#apiSaveKey"),
+    apiTimeout: document.querySelector("#apiTimeout"),
+    apiBatchSize: document.querySelector("#apiBatchSize"),
+    apiAdvanced: document.querySelector("#apiAdvanced"),
     apiTestStatus: document.querySelector("#apiTestStatus"),
     testApiButton: document.querySelector("#testApiButton"),
-    closeApiDialogButton: document.querySelector("#closeApiDialogButton"),
+    saveApiButton: document.querySelector("#saveApiButton"),
+    themeControl: document.querySelector("#themeControl"),
+    systemThemeRows: document.querySelector("#systemThemeRows"),
+    systemLightControl: document.querySelector("#systemLightControl"),
+    systemDarkControl: document.querySelector("#systemDarkControl"),
+    typeScaleControl: document.querySelector("#typeScaleControl"),
+    densityControl: document.querySelector("#densityControl"),
+    motionToggle: document.querySelector("#motionToggle"),
+    settingsMaskControl: document.querySelector("#settingsMaskControl"),
+    displayChecks: [...document.querySelectorAll("[data-display-toggle]")],
+    resetDisplayButton: document.querySelector("#resetDisplayButton"),
     toast: document.querySelector("#toast"),
     toastMessage: document.querySelector("#toastMessage"),
     toastAction: document.querySelector("#toastAction")
@@ -1119,10 +1213,26 @@
   }
 
   function loadSettings() {
-    const defaults = { maskMode: "hide-zh", ocrLang: "eng", autoNext: false };
+    const defaults = { maskMode: "hide-zh", ocrLang: "eng", autoNext: false, ...DISPLAY_DEFAULTS };
     try {
       const stored = { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
       if (!OCR_LANGS[stored.ocrLang]) stored.ocrLang = defaults.ocrLang;
+      if (!THEMES.includes(stored.theme) && stored.theme !== "system") stored.theme = defaults.theme;
+      if (!["paper", "plain"].includes(stored.systemLight)) stored.systemLight = defaults.systemLight;
+      if (!["night", "black"].includes(stored.systemDark)) stored.systemDark = defaults.systemDark;
+      stored.typeScale = stored.typeScale === "large" ? "large" : "standard";
+      stored.density = stored.density === "compact" ? "compact" : "cozy";
+      stored.motion = stored.motion !== false;
+      [
+        "showPhonetic",
+        "showSource",
+        "showContext",
+        "showExample",
+        "showExampleZh",
+        "showTools"
+      ].forEach((key) => {
+        stored[key] = stored[key] !== false;
+      });
       return stored;
     } catch {
       return defaults;
@@ -1135,16 +1245,37 @@
     return ["alpha", "freq", "random"].includes(stored) ? stored : "alpha";
   }
 
+  function normalizeRole(role, fallbackLevel) {
+    const level = DETAIL_LEVELS[role?.level] ? role.level : fallbackLevel;
+    return {
+      model: typeof role?.model === "string" ? role.model.trim() : "",
+      level
+    };
+  }
+
   function loadApiConfig() {
     const defaults = {
       preset: "deepseek",
       baseUrl: API_PRESETS.deepseek.baseUrl,
       model: API_PRESETS.deepseek.model,
       apiKey: "",
-      saveKey: true
+      saveKey: true,
+      timeoutSec: 120,
+      batchSize: 8,
+      roles: {
+        meaning: { model: "", level: "standard" },
+        proofread: { model: "", level: "brief" }
+      }
     };
     try {
-      return { ...defaults, ...JSON.parse(localStorage.getItem(API_CONFIG_KEY) || "{}") };
+      const stored = { ...defaults, ...JSON.parse(localStorage.getItem(API_CONFIG_KEY) || "{}") };
+      stored.timeoutSec = Math.min(300, Math.max(15, Number(stored.timeoutSec) || 120));
+      stored.batchSize = Math.min(20, Math.max(1, Number(stored.batchSize) || 8));
+      stored.roles = {
+        meaning: normalizeRole(stored.roles?.meaning, "standard"),
+        proofread: normalizeRole(stored.roles?.proofread, "brief")
+      };
+      return stored;
     } catch {
       return defaults;
     }
@@ -1186,7 +1317,10 @@
       baseUrl: state.api.baseUrl,
       model: state.api.model,
       saveKey: Boolean(state.api.saveKey),
-      apiKey: state.api.saveKey ? state.api.apiKey : ""
+      apiKey: state.api.saveKey ? state.api.apiKey : "",
+      timeoutSec: state.api.timeoutSec,
+      batchSize: state.api.batchSize,
+      roles: state.api.roles
     };
     localStorage.setItem(API_CONFIG_KEY, JSON.stringify(persisted));
   }
@@ -1195,6 +1329,18 @@
     const hasConnection = Boolean(state.api.baseUrl?.trim() && state.api.model?.trim());
     if (!hasConnection) return false;
     return state.api.preset === "custom" || Boolean(state.api.apiKey?.trim());
+  }
+
+  // 某个任务实际使用的模型与细致度；模型留空时跟随默认模型。
+  function resolveTaskConfig(roleKey) {
+    const role = state.api.roles?.[roleKey] || {};
+    const levelKey = DETAIL_LEVELS[role.level] ? role.level : "standard";
+    return {
+      ...state.api,
+      model: String(role.model || "").trim() || state.api.model,
+      taskLevel: levelKey,
+      level: DETAIL_LEVELS[levelKey]
+    };
   }
 
   function updateApiUi() {
@@ -1207,6 +1353,87 @@
       "aria-label",
       configured ? "修改 AI 接口设置" : "配置 DeepSeek API"
     );
+  }
+
+  /* ---------------- 显示设置：主题 / 字号 / 卡片内容 ---------------- */
+
+  const themeMedia = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+  function resolvedThemeName() {
+    const pref = state.settings.theme;
+    if (pref !== "system") return THEMES.includes(pref) ? pref : "paper";
+    return themeMedia?.matches ? state.settings.systemDark : state.settings.systemLight;
+  }
+
+  function applyDisplayPreferences() {
+    const root = document.documentElement;
+    const resolved = resolvedThemeName();
+    root.dataset.theme = THEMES.includes(resolved) ? resolved : "paper";
+    root.dataset.themePref = state.settings.theme;
+    root.dataset.typeScale = state.settings.typeScale === "large" ? "large" : "standard";
+    root.dataset.density = state.settings.density === "compact" ? "compact" : "cozy";
+    root.dataset.motion = state.settings.motion === false ? "off" : "on";
+
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      const color = resolved === "black"
+        ? "#000000"
+        : resolved === "night"
+          ? "#17191c"
+          : resolved === "plain"
+            ? "#f1f4f6"
+            : "#f3eee4";
+      meta.setAttribute("content", color);
+    }
+  }
+
+  function markSegmented(container, activeValue, attribute) {
+    if (!container) return;
+    container.querySelectorAll(`[${attribute}]`).forEach((button) => {
+      const active = button.getAttribute(attribute) === activeValue;
+      button.classList.toggle("is-selected", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  function syncDisplayControls() {
+    const settings = state.settings;
+    markSegmented(elements.themeControl, settings.theme, "data-theme-choice");
+    markSegmented(elements.systemLightControl, settings.systemLight, "data-system-light");
+    markSegmented(elements.systemDarkControl, settings.systemDark, "data-system-dark");
+    markSegmented(elements.typeScaleControl, settings.typeScale, "data-type-scale");
+    markSegmented(elements.densityControl, settings.density, "data-density");
+    markSegmented(elements.settingsMaskControl, settings.maskMode, "data-mask-mode");
+
+    elements.systemThemeRows.hidden = settings.theme !== "system";
+    elements.motionToggle.classList.toggle("is-on", settings.motion !== false);
+    elements.motionToggle.setAttribute("aria-checked", settings.motion !== false ? "true" : "false");
+
+    elements.displayChecks.forEach((input) => {
+      input.checked = settings[input.dataset.displayToggle] !== false;
+    });
+  }
+
+  function setDisplaySetting(key, value, { rerender = false } = {}) {
+    state.settings[key] = value;
+    saveSettings();
+    applyDisplayPreferences();
+    syncDisplayControls();
+    if (rerender) renderStudy();
+  }
+
+  function resetDisplaySettings() {
+    Object.assign(state.settings, DISPLAY_DEFAULTS);
+    // 遮挡方式不属于纯显示项，但恢复默认时一起回到「遮中文」。
+    state.settings.maskMode = "hide-zh";
+    saveSettings();
+    applyDisplayPreferences();
+    syncDisplayControls();
+    applyMaskModeToButtons();
+    setMaskGroup("en", false);
+    setMaskGroup("zh", true);
+    renderStudy();
+    showToast("显示设置已恢复默认");
   }
 
   function makeId() {
@@ -1262,6 +1489,8 @@
     syncAutoNextUi();
     syncOcrLang();
     updateApiUi();
+    applyDisplayPreferences();
+    syncDisplayControls();
   }
 
   function updateCounts() {
@@ -1331,12 +1560,20 @@
   function renderWordCard(word) {
     const hiddenEnglish = state.settings.maskMode === "hide-en" || state.settings.maskMode === "hide-both";
     const hiddenChinese = state.settings.maskMode === "hide-zh" || state.settings.maskMode === "hide-both";
+    const show = {
+      phonetic: state.settings.showPhonetic !== false,
+      source: state.settings.showSource !== false,
+      context: state.settings.showContext !== false,
+      example: state.settings.showExample !== false,
+      exampleZh: state.settings.showExampleZh !== false,
+      tools: state.settings.showTools !== false
+    };
     const meaning = word.meaning || "释义待补充 · 点按编辑";
-    const phonetic = normalizePhonetic(word.phonetic);
+    const phonetic = show.phonetic ? normalizePhonetic(word.phonetic) : "";
     const context = word.context
       ? `<p class="context-text">${highlightTerm(word.context, word.term)}</p>`
       : `<p class="context-text">还没有保存原句。点右上角编辑，把遇见它的那句话补上。</p>`;
-    const example = word.example
+    const example = word.example && show.example
       ? `
         <div class="example-panel ${hiddenChinese ? "is-hidden" : ""}" data-mask-partner="zh">
           <span class="example-label">
@@ -1346,16 +1583,31 @@
             AI EXAMPLE
           </span>
           <p class="example-text">${highlightTerm(word.example, word.term)}</p>
-          ${word.exampleZh ? `<p class="example-translation">${escapeHtml(word.exampleZh)}</p>` : ""}
+          ${word.exampleZh && show.exampleZh ? `<p class="example-translation">${escapeHtml(word.exampleZh)}</p>` : ""}
         </div>
       `
       : "";
     const aiLoading = state.generatingWordIds.has(word.id);
+    const sourceChip = show.source
+      ? `<span class="source-chip">${escapeHtml(word.source || "未注明来源")}</span>`
+      : "";
+    const speakTool = show.tools
+      ? `
+              <span class="word-tools">
+                <span class="speak-button" role="button" tabindex="0" data-speak="${escapeHtml(word.term)}">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 10v4h3l4 3V7l-4 3H5Z"></path>
+                    <path d="M15 9.5a4 4 0 0 1 0 5M17.5 7a7 7 0 0 1 0 10"></path>
+                  </svg>
+                  朗读
+                </span>
+              </span>`
+      : "";
 
     return `
       <article class="word-card ${hiddenEnglish ? "is-en-hidden" : ""}" data-word-id="${escapeHtml(word.id)}">
         <div class="card-top">
-          <span class="source-chip">${escapeHtml(word.source || "未注明来源")}</span>
+          ${sourceChip}
           <div class="card-top-actions">
             <button class="icon-button ai-enrich-button ${aiLoading ? "is-loading" : ""}" data-action="ai-enrich" aria-label="用 AI 生成 ${escapeHtml(word.term)} 的释义和例句" title="AI 生成释义和例句" ${aiLoading ? "disabled" : ""}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1376,15 +1628,7 @@
           <button class="maskable english-block ${hiddenEnglish ? "is-hidden" : ""}" data-maskable="en" data-mask-group="en" aria-label="英文区域，点按显示或遮挡">
             <span class="mask-block-content">
               <span class="english-word">${escapeHtml(word.term)}${phonetic ? `<span class="word-phonetic">/${escapeHtml(phonetic)}/</span>` : ""}</span>
-              <span class="word-tools">
-                <span class="speak-button" role="button" tabindex="0" data-speak="${escapeHtml(word.term)}">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M5 10v4h3l4 3V7l-4 3H5Z"></path>
-                    <path d="M15 9.5a4 4 0 0 1 0 5M17.5 7a7 7 0 0 1 0 10"></path>
-                  </svg>
-                  朗读
-                </span>
-              </span>
+              ${speakTool}
             </span>
             <span class="mask-placeholder">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1409,12 +1653,13 @@
           </div>
         </div>
 
+        ${show.context ? `
         <div class="context-row">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M5 6h14M5 11h14M5 16h9"></path>
           </svg>
           ${context}
-        </div>
+        </div>` : ""}
         ${example}
 
         <div class="card-actions">
@@ -1603,8 +1848,12 @@
   }
 
   function applyMaskModeToButtons() {
-    elements.maskModeControl.querySelectorAll("button").forEach((button) => {
-      button.classList.toggle("is-selected", button.dataset.maskMode === state.settings.maskMode);
+    [elements.maskModeControl, elements.settingsMaskControl].forEach((control) => {
+      control.querySelectorAll("[data-mask-mode]").forEach((button) => {
+        const active = button.dataset.maskMode === state.settings.maskMode;
+        button.classList.toggle("is-selected", active);
+        button.setAttribute("aria-pressed", active ? "true" : "false");
+      });
     });
   }
 
@@ -2175,6 +2424,7 @@
   }
 
   async function requestProofreadIssues(config, candidates) {
+    const level = config.level || DETAIL_LEVELS.standard;
     const system = `你是英语词典校对员，正在处理从照片 OCR 或粘贴文本里提取出来的英文词条。
 任务：找出确定是识别错误或拼写错误的词条，给出最可能的正确写法。
 
@@ -2195,7 +2445,8 @@
 2. 真实存在的单词（生僻词、专业术语、人名地名）不要改，即使你不熟悉。
 3. 中文释义里的错别字可以修正（如「锻练」→「锻炼」），但不要改写释义内容。
 4. 没有错误的词条不要出现在结果里。
-5. 最多返回 ${REVIEW_MAX_ISSUES} 条，按可疑程度排序。`;
+5. 最多返回 ${REVIEW_MAX_ISSUES} 条，按可疑程度排序。
+6. 本次细致度为「${level.label}」：${level.proofread}`;
 
     const user = JSON.stringify({
       words: candidates.map((candidate) => ({
@@ -2204,10 +2455,13 @@
       }))
     });
 
-    const content = await requestChatCompletion(config, [
+    const content = await requestChatCompletion({
+      ...config,
+      temperature: level.temperature
+    }, [
       { role: "system", content: system },
       { role: "user", content: user }
-    ], 1200);
+    ], Math.max(700, Math.round(1200 * level.tokenScale)));
     const parsed = parseModelJson(content);
     return Array.isArray(parsed.issues) ? parsed.issues : [];
   }
@@ -2266,7 +2520,7 @@
 
     try {
       const snapshot = state.candidates;
-      const items = await requestProofreadIssues(state.api, snapshot.slice(0, 80));
+      const items = await requestProofreadIssues(resolveTaskConfig("proofread"), snapshot.slice(0, 80));
       // 校对期间又导入了一次，这一批结果作废
       if (state.candidates !== snapshot) return;
       const issues = collectReviewIssues(items, snapshot);
@@ -2484,9 +2738,10 @@
     const missing = targets.filter((candidate) => !candidate.meaning);
     if (missing.length && isApiConfigured()) {
       try {
-        for (let index = 0; index < missing.length; index += 6) {
-          const batch = missing.slice(index, index + 6);
-          const items = await generateVocabularyDetails(state.api, batch);
+        const batchSize = Math.min(8, Math.max(1, state.api.batchSize || 8));
+        for (let index = 0; index < missing.length; index += batchSize) {
+          const batch = missing.slice(index, index + batchSize);
+          const items = await generateVocabularyDetails(resolveTaskConfig("meaning"), batch);
           const byKey = new Map(
             items.map((item) => [String(item.term || "").trim().toLowerCase(), item])
           );
@@ -2545,15 +2800,69 @@
       : `${trimmed}/chat/completions`;
   }
 
-  function openApiDialog() {
-    elements.apiPreset.value = state.api.preset || "deepseek";
-    elements.apiBaseUrl.value = state.api.baseUrl || API_PRESETS.deepseek.baseUrl;
-    elements.apiModel.value = state.api.model || API_PRESETS.deepseek.model;
-    elements.apiKey.value = state.api.apiKey || "";
-    elements.apiSaveKey.checked = state.api.saveKey !== false;
+  function providerLabel(preset) {
+    return API_PROVIDER_LABELS[preset] || "自定义接口";
+  }
+
+  let lastSettingsTab = "display";
+
+  function setSettingsTab(tabName) {
+    lastSettingsTab = tabName;
+    elements.settingsTabs.forEach((button) => {
+      const active = button.dataset.settingsTab === tabName;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+      button.tabIndex = active ? 0 : -1;
+    });
+    elements.settingsPanes.forEach((pane) => {
+      const active = pane.dataset.settingsPane === tabName;
+      pane.hidden = !active;
+      pane.classList.toggle("is-active", active);
+    });
+  }
+
+  function fillRoleModelSelect(select, roleKey, presetName = state.api.preset, defaultModel = state.api.model) {
+    const role = state.api.roles?.[roleKey] || { model: "", level: "standard" };
+    const models = new Set();
+    [defaultModel, ...(API_MODEL_OPTIONS[presetName] || []), role.model]
+      .filter(Boolean)
+      .forEach((model) => models.add(model));
+    const followLabel = "跟随默认模型";
+    select.innerHTML = `<option value="" title="${escapeHtml(state.api.model || "")}">${escapeHtml(followLabel)}</option>`
+      + [...models].map((model) => `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`).join("");
+    select.value = models.has(role.model) ? role.model : "";
+  }
+
+  function syncApiFormFromState() {
+    const api = state.api;
+    elements.apiPreset.value = api.preset || "deepseek";
+    elements.apiBaseUrl.value = api.baseUrl || API_PRESETS.deepseek.baseUrl;
+    elements.apiModel.value = api.model || "";
+    elements.apiKey.value = api.apiKey || "";
+    elements.apiSaveKey.checked = api.saveKey !== false;
+    elements.apiTimeout.value = api.timeoutSec || 120;
+    elements.apiBatchSize.value = api.batchSize || 8;
+    fillRoleModelSelect(elements.meaningModelSelect, "meaning");
+    fillRoleModelSelect(elements.proofreadModelSelect, "proofread");
+    elements.meaningLevelSelect.value = api.roles.meaning.level;
+    elements.proofreadLevelSelect.value = api.roles.proofread.level;
     syncApiPresetFields();
     setApiTestStatus("");
-    elements.apiDialog.showModal();
+    renderConnectionCard();
+  }
+
+  function openSettingsDialog(tabName = "ai") {
+    syncApiFormFromState();
+    syncDisplayControls();
+    // 没配过的时候直接把「连接与密钥」展开，否则第一次进来会看不到密钥输入框。
+    elements.apiAdvanced.open = !isApiConfigured();
+    setSettingsTab(tabName);
+    if (!elements.settingsDialog.open) elements.settingsDialog.showModal();
+    if (tabName === "ai") refreshConnection({ silent: true });
+  }
+
+  function openApiDialog() {
+    openSettingsDialog("ai");
   }
 
   function applyApiPreset(presetName) {
@@ -2563,7 +2872,9 @@
       elements.apiModel.value = preset.model;
     }
     syncApiPresetFields();
-    setApiTestStatus("");
+    fillRoleModelSelect(elements.meaningModelSelect, "meaning", presetName, elements.apiModel.value.trim());
+    fillRoleModelSelect(elements.proofreadModelSelect, "proofread", presetName, elements.apiModel.value.trim());
+    setApiTestStatus("接口预设已切换，点「保存设置」后生效。");
   }
 
   function syncApiPresetFields() {
@@ -2581,7 +2892,19 @@
         : elements.apiBaseUrl.value.trim(),
       model: elements.apiModel.value.trim(),
       apiKey: elements.apiKey.value.trim(),
-      saveKey: elements.apiSaveKey.checked
+      saveKey: elements.apiSaveKey.checked,
+      timeoutSec: Math.min(300, Math.max(15, Number(elements.apiTimeout.value) || 120)),
+      batchSize: Math.min(20, Math.max(1, Number(elements.apiBatchSize.value) || 8)),
+      roles: {
+        meaning: {
+          model: elements.meaningModelSelect.value.trim(),
+          level: DETAIL_LEVELS[elements.meaningLevelSelect.value] ? elements.meaningLevelSelect.value : "standard"
+        },
+        proofread: {
+          model: elements.proofreadModelSelect.value.trim(),
+          level: DETAIL_LEVELS[elements.proofreadLevelSelect.value] ? elements.proofreadLevelSelect.value : "brief"
+        }
+      }
     };
   }
 
@@ -2602,8 +2925,128 @@
     elements.apiTestStatus.classList.toggle("is-error", type === "error");
   }
 
-  function saveApiSettings(event) {
-    event.preventDefault();
+  function formatMoney(currency, amount) {
+    const value = Number(amount);
+    if (!Number.isFinite(value)) return "—";
+    const symbol = currency === "USD" ? "$" : "¥";
+    return `${symbol}${value.toFixed(2)}`;
+  }
+
+  function renderConnectionCard() {
+    const configured = isApiConfigured();
+    const balance = state.apiBalance;
+    const provider = providerLabel(state.api.preset);
+    elements.connectionMark.textContent = state.api.preset === "deepseek" ? "D" : provider.slice(0, 1).toUpperCase();
+    elements.connectionName.textContent = provider;
+    elements.connectionMeta.textContent = configured
+      ? `${state.api.model || "未命名模型"}${state.api.preset === "custom" ? " · 自定义接口" : " · 密钥已保存"}`
+      : "尚未配置接口，生成释义和校对都需要它";
+
+    elements.connectionBalance.textContent = balance.status === "ok"
+      ? formatMoney(balance.currency, balance.amount)
+      : "—";
+
+    let stateName = "ready";
+    let stateText = "已配置";
+    if (!configured) {
+      stateName = "idle";
+      stateText = "未连接";
+    } else if (balance.status === "busy") {
+      stateName = "busy";
+      stateText = "查询中";
+    } else if (balance.status === "error") {
+      stateName = "error";
+      stateText = "连接失败";
+    } else if (balance.status === "unknown") {
+      stateName = "ready";
+      stateText = "已配置";
+    } else if (balance.status === "ok") {
+      stateName = "ok";
+      stateText = "已连接";
+    }
+    elements.connectionState.dataset.state = stateName;
+    elements.connectionStateText.textContent = stateText;
+
+    if (!configured) {
+      elements.connectionNote.textContent = "填入并保存 API 密钥后，这里会显示连接状态；DeepSeek 还会显示账户余额。";
+    } else if (state.api.preset !== "deepseek") {
+      elements.connectionNote.textContent = "当前接口不支持余额查询，只能显示连接状态。可以点右上角图标测试一次连接。";
+    } else if (balance.status === "busy") {
+      elements.connectionNote.textContent = "正在向 DeepSeek 查询账户余额…";
+    } else if (balance.status === "error" || balance.status === "unknown") {
+      elements.connectionNote.textContent = balance.message;
+    } else if (balance.status === "ok") {
+      const parts = [];
+      if (balance.granted) parts.push(`赠送额度 ${formatMoney(balance.currency, balance.granted)}`);
+      if (balance.toppedUp) parts.push(`充值余额 ${formatMoney(balance.currency, balance.toppedUp)}`);
+      elements.connectionNote.textContent = parts.length
+        ? `${parts.join(" · ")}。余额在打开设置时刷新。`
+        : "余额查询成功。余额在打开设置时刷新。";
+    } else {
+      elements.connectionNote.textContent = "点右上角的刷新按钮可以查询余额；余额不会自动轮询。";
+    }
+  }
+
+  async function refreshConnection({ silent = false } = {}) {
+    if (!isApiConfigured()) {
+      state.apiBalance = { ...state.apiBalance, status: "idle", message: "" };
+      renderConnectionCard();
+      if (!silent) showToast("先填写并保存接口配置");
+      return;
+    }
+    if (state.api.preset !== "deepseek") {
+      state.apiBalance = { ...state.apiBalance, status: "ready", message: "" };
+      renderConnectionCard();
+      if (!silent) {
+        setApiTestStatus("当前接口不支持余额查询，可以用「测试连接」确认密钥可用。");
+      }
+      return;
+    }
+
+    state.apiBalance = { ...state.apiBalance, status: "busy", message: "" };
+    renderConnectionCard();
+    elements.refreshApiButton.classList.add("is-spinning");
+    try {
+      const response = await fetch("https://api.deepseek.com/user/balance", {
+        headers: { Authorization: `Bearer ${state.api.apiKey}` }
+      });
+      if (!response.ok) {
+        throw new Error(response.status === 401
+          ? "密钥无效或已过期，请重新复制 API Key。"
+          : `余额查询失败（HTTP ${response.status}）`);
+      }
+      const data = await response.json();
+      const info = Array.isArray(data?.balance_infos) ? data.balance_infos[0] : null;
+      if (!info) throw new Error("接口没有返回余额信息");
+      state.apiBalance = {
+        status: "ok",
+        amount: info.total_balance,
+        currency: info.currency || "CNY",
+        granted: info.granted_balance,
+        toppedUp: info.topped_up_balance,
+        message: "",
+        testedAt: Date.now()
+      };
+    } catch (error) {
+      const raw = String(error?.message || "");
+      const crossOrigin = error?.name === "TypeError" || /failed to fetch|networkerror|load failed/i.test(raw);
+      state.apiBalance = {
+        ...state.apiBalance,
+        status: crossOrigin ? "unknown" : "error",
+        amount: "",
+        message: crossOrigin
+          ? "浏览器无法直接查询余额（接口可能未开放跨域）。生成和校对不受影响，可以点「测试连接」确认密钥是否可用。"
+          : formatApiError(error),
+        testedAt: Date.now()
+      };
+      if (!silent) setApiTestStatus(state.apiBalance.message, "error");
+    } finally {
+      elements.refreshApiButton.classList.remove("is-spinning");
+      renderConnectionCard();
+    }
+  }
+
+  function saveApiSettings() {
     const config = readApiForm();
     try {
       validateApiConfig(config);
@@ -2615,8 +3058,10 @@
     state.api = config;
     saveApiConfig();
     updateApiUi();
-    elements.apiDialog.close();
-    showToast(`${config.preset === "deepseek" ? "DeepSeek" : "AI"} 接口设置已保存`);
+    renderConnectionCard();
+    setApiTestStatus(`${providerLabel(config.preset)} 设置已保存。`, "success");
+    showToast(`${providerLabel(config.preset)} 设置已保存`);
+    if (config.preset === "deepseek") refreshConnection({ silent: true });
   }
 
   async function testApiConnection() {
@@ -2634,14 +3079,19 @@
 
     elements.testApiButton.disabled = true;
     elements.testApiButton.textContent = "测试中…";
-    setApiTestStatus("正在连接模型…");
+    setApiTestStatus(`正在用 ${config.model} 连接…`);
+    const started = performance.now();
     try {
-      const reply = await requestChatCompletion(config, [
+      const reply = await requestChatCompletion({ ...config, timeoutSec: Math.min(30, config.timeoutSec) }, [
         { role: "system", content: "You are a connection test. Reply with only: OK" },
         { role: "user", content: "ping" }
       ], 12);
       if (!reply) throw new Error("接口返回了空内容");
-      setApiTestStatus(`连接成功，${config.model} 已响应。`, "success");
+      const seconds = (performance.now() - started) / 1000;
+      setApiTestStatus(`连接成功 · ${config.model} · ${seconds < 1 ? Math.round(seconds * 1000) + "ms" : seconds.toFixed(1) + "s"}`, "success");
+      if (config.apiKey === state.api.apiKey && config.preset === state.api.preset) {
+        refreshConnection({ silent: true });
+      }
     } catch (error) {
       setApiTestStatus(formatApiError(error), "error");
     } finally {
@@ -2652,7 +3102,9 @@
 
   function formatApiError(error) {
     const message = String(error?.message || "未知错误");
-    if (error?.name === "AbortError") return "请求超时，请检查网络或缩短批量单词数量。";
+    if (error?.name === "AbortError") {
+      return "请求超时。可以在设置里把「请求超时」调大，或减少每批单词数。";
+    }
     if (/failed to fetch|networkerror|load failed/i.test(message)) {
       return "无法连接接口。请检查网络、API 地址，以及接口是否允许浏览器跨域调用。";
     }
@@ -2662,7 +3114,8 @@
   async function requestChatCompletion(config, messages, maxTokens = 2000) {
     const endpoint = getChatEndpoint(config.baseUrl);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 120000);
+    const timeoutMs = Math.min(300, Math.max(15, Number(config.timeoutSec) || 120)) * 1000;
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const headers = {
         "Content-Type": "application/json"
@@ -2675,7 +3128,7 @@
         body: JSON.stringify({
           model: config.model,
           messages,
-          temperature: 0.2,
+          temperature: typeof config.temperature === "number" ? config.temperature : 0.2,
           max_tokens: maxTokens,
           stream: false
         })
@@ -2724,6 +3177,7 @@
   }
 
   async function generateVocabularyDetails(config, words) {
+    const level = config.level || DETAIL_LEVELS.standard;
     const system = `你是一名面向中文母语英语学习者的专业词典编辑。
 请根据单词以及提供的阅读语境，判断最合适的词义，并生成学习卡片内容。
 
@@ -2732,8 +3186,8 @@
   {
     "term":"原单词",
     "phonetic":"IPA 音标，只写音标本身，不要斜杠或方括号",
-    "meaning":"简洁中文释义，含词性，保留最相关的1-2个义项",
-    "example":"自然、实用的英文例句，必须包含该词或其正确词形，不超过22个单词",
+    "meaning":"简洁中文释义，含词性",
+    "example":"自然、实用的英文例句，必须包含该词或其正确词形",
     "exampleZh":"英文例句的准确自然中文翻译"
   }
 ]}
@@ -2743,7 +3197,8 @@
 2. 优先结合 context 判断词义，不要凭空添加与语境冲突的含义。
 3. 释义面向中文学习者，简洁明确，不要写成长篇词典。
 4. 例句难度适中，不要重复 context 原句。
-5. phonetic 用通用 IPA，重音符号写在重读音节前，例如 rɪˈzɪliənt。`;
+5. phonetic 用通用 IPA，重音符号写在重读音节前，例如 rɪˈzɪliənt。
+6. 本次细致度为「${level.label}」：${level.meaning}`;
 
     const user = JSON.stringify({
       words: words.map((word) => ({
@@ -2751,10 +3206,13 @@
         context: word.context || ""
       }))
     });
-    const content = await requestChatCompletion(config, [
+    const content = await requestChatCompletion({
+      ...config,
+      temperature: level.temperature
+    }, [
       { role: "system", content: system },
       { role: "user", content: user }
-    ], Math.max(1200, words.length * 260));
+    ], Math.max(900, Math.round(words.length * 300 * level.tokenScale)));
     const parsed = parseModelJson(content);
     if (!Array.isArray(parsed.items)) throw new Error("模型返回的数据缺少 items 数组");
     return parsed.items;
@@ -2791,10 +3249,11 @@
     let completed = 0;
 
     try {
-      for (let index = 0; index < selected.length; index += 8) {
-        const batch = selected.slice(index, index + 8);
+      const batchSize = Math.min(20, Math.max(1, state.api.batchSize || 8));
+      for (let index = 0; index < selected.length; index += batchSize) {
+        const batch = selected.slice(index, index + batchSize);
         elements.candidateAiStatus.textContent = `正在生成 ${Math.min(index + batch.length, selected.length)} / ${selected.length}…`;
-        const items = await generateVocabularyDetails(state.api, batch);
+        const items = await generateVocabularyDetails(resolveTaskConfig("meaning"), batch);
         const byTerm = new Map(
           items.map((item) => [String(item.term || "").trim().toLowerCase(), item])
         );
@@ -2828,7 +3287,7 @@
     renderStudy();
     showToast(`正在为“${word.term}”生成释义和例句`);
     try {
-      const items = await generateVocabularyDetails(state.api, [word]);
+      const items = await generateVocabularyDetails(resolveTaskConfig("meaning"), [word]);
       const details = items.find(
         (item) => String(item.term || "").trim().toLowerCase() === word.term.toLowerCase()
       ) || items[0];
@@ -3599,14 +4058,85 @@
       if (event.target === elements.reviewDialog) closeReviewDialog();
     });
 
-    elements.apiSettingsButton.addEventListener("click", openApiDialog);
-    elements.closeApiDialogButton.addEventListener("click", () => elements.apiDialog.close());
+    elements.apiSettingsButton.addEventListener("click", () => openSettingsDialog("ai"));
+    elements.settingsButton.addEventListener("click", () => openSettingsDialog(lastSettingsTab));
+    elements.closeSettingsButton.addEventListener("click", () => elements.settingsDialog.close());
+    elements.settingsDialog.addEventListener("click", (event) => {
+      if (event.target === elements.settingsDialog) elements.settingsDialog.close();
+    });
+    elements.settingsTabs.forEach((button, index) => {
+      button.addEventListener("click", () => setSettingsTab(button.dataset.settingsTab));
+      button.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const step = event.key === "ArrowRight" ? 1 : -1;
+        const next = elements.settingsTabs[(index + step + elements.settingsTabs.length) % elements.settingsTabs.length];
+        setSettingsTab(next.dataset.settingsTab);
+        next.focus();
+      });
+    });
     elements.apiPreset.addEventListener("change", () => applyApiPreset(elements.apiPreset.value));
     elements.testApiButton.addEventListener("click", testApiConnection);
-    elements.apiSettingsForm.addEventListener("submit", saveApiSettings);
-    elements.apiDialog.addEventListener("click", (event) => {
-      if (event.target === elements.apiDialog) elements.apiDialog.close();
+    elements.saveApiButton.addEventListener("click", saveApiSettings);
+    elements.refreshApiButton.addEventListener("click", () => refreshConnection());
+    elements.meaningLevelSelect.addEventListener("change", () => {
+      state.api.roles.meaning.level = elements.meaningLevelSelect.value;
+      saveApiConfig();
     });
+    elements.proofreadLevelSelect.addEventListener("change", () => {
+      state.api.roles.proofread.level = elements.proofreadLevelSelect.value;
+      saveApiConfig();
+    });
+    elements.meaningModelSelect.addEventListener("change", () => {
+      state.api.roles.meaning.model = elements.meaningModelSelect.value;
+      saveApiConfig();
+    });
+    elements.proofreadModelSelect.addEventListener("change", () => {
+      state.api.roles.proofread.model = elements.proofreadModelSelect.value;
+      saveApiConfig();
+    });
+
+    elements.themeControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-theme-choice]");
+      if (button) setDisplaySetting("theme", button.dataset.themeChoice);
+    });
+    elements.systemLightControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-system-light]");
+      if (button) setDisplaySetting("systemLight", button.dataset.systemLight);
+    });
+    elements.systemDarkControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-system-dark]");
+      if (button) setDisplaySetting("systemDark", button.dataset.systemDark);
+    });
+    elements.typeScaleControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-type-scale]");
+      if (button) setDisplaySetting("typeScale", button.dataset.typeScale);
+    });
+    elements.densityControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-density]");
+      if (button) setDisplaySetting("density", button.dataset.density);
+    });
+    elements.motionToggle.addEventListener("click", () => {
+      setDisplaySetting("motion", state.settings.motion === false);
+    });
+    elements.displayChecks.forEach((input) => {
+      input.addEventListener("change", () => {
+        setDisplaySetting(input.dataset.displayToggle, input.checked, { rerender: true });
+      });
+    });
+    elements.settingsMaskControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-mask-mode]");
+      if (button) applyMaskMode(button.dataset.maskMode);
+    });
+    elements.resetDisplayButton.addEventListener("click", resetDisplaySettings);
+
+    if (themeMedia) {
+      const onSchemeChange = () => {
+        if (state.settings.theme === "system") applyDisplayPreferences();
+      };
+      if (themeMedia.addEventListener) themeMedia.addEventListener("change", onSchemeChange);
+      else if (themeMedia.addListener) themeMedia.addListener(onSchemeChange);
+    }
 
     document.querySelector("#takePhotoButton").addEventListener("click", () => elements.cameraInput.click());
     document.querySelector("#choosePhotoButton").addEventListener("click", () => elements.photoInput.click());
