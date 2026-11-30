@@ -3,9 +3,12 @@
 把阅读中遇到的生词变成可遮挡自测的词库，并带一个支持原文/译文对照的阅读器。
 原生 HTML/CSS/JavaScript，无构建步骤，可在电脑、iPad 和手机上使用。
 
-- 在线使用：https://shiganxi-haha.github.io/cizhe/
-- 阅读器：https://shiganxi-haha.github.io/cizhe/reader/
-- 当前版本：阅读器 v58 · [下载完整包（源码 + 部署快照 + Git 历史）](https://github.com/shiganxi-haha/cizhe/releases/latest)
+- 在线使用（正式版，需分享码进入）：https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ
+- 阅读器：https://cizhe.app.workbuddy.host/reader/
+- 使用教程：https://cizhe.app.workbuddy.host/guide.html
+- 当前版本：阅读器 v61 · 首页资源 v19 · [下载完整包（源码 + 部署快照 + Git 历史）](https://github.com/shiganxi-haha/cizhe/releases/latest)
+
+> GitHub Pages 上的 `shiganxi-haha.github.io/cizhe` 是旧副本，已停止更新，且该域名不在云同步白名单内（登录会失败），请勿再用它做入口。
 
 ## 怎么打开
 

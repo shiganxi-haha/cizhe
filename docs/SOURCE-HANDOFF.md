@@ -3,9 +3,9 @@
 ## 项目概况
 
 - 项目名称：遮词
-- 当前源码版本：v61（阅读器）· 首页资源 v18
+- 当前源码版本：v61（阅读器）· 首页资源 v19
 - 公开仓库：https://github.com/shiganxi-haha/cizhe
-- 部署地址：https://shiganxi-haha.github.io/cizhe/
+- 部署地址：https://cizhe.app.workbuddy.host/（分享码门控，GitHub Pages 仅为旧副本）
 - 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
 - 使用教程：`guide.html`（站内静态页，8 节；第 2 节专门讲「连接 AI」——供应商对照、拿 Key、四个字段、测试连接、费用、密钥存放位置、报错对照表）。入口：首页顶栏绿色「教程」按钮 + 页头可关闭的提示条 + 页脚，阅读器书库头部。教程本身无 JS 依赖，内容改动不用动 app.js
 - **账号同步专用地址**：https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ —— 云服务按精确 Origin 放行，只有这个域名能登录；GitHub Pages 上登录会被云端以 `origin is not allowed for this client` 拒绝，页面会显示搬迁引导（导出备份 + 跳转正式网址）
@@ -78,12 +78,13 @@ http://127.0.0.1:8080/reader/
 
 ## 部署
 
-- 推送到 `main` 分支即可，GitHub Pages 自动从仓库根目录发布，30-60 秒重建完成
-- 仓库根目录就是站点根目录，没有构建步骤，也没有 `dist/`
-- `.nojekyll` 必须保留，否则 Pages 会走 Jekyll，以下划线开头的文件会被忽略
-- 页面以子路径 `/cizhe/` 发布，所有资源引用必须是相对路径；写成 `/app.js` 会在子路径下 404
+- 正式站点通过 WorkBuddy 托管发布到 `cizhe.app.workbuddy.host`，目录即发布目录，没有构建步骤，也没有 `dist/`
+- 该域名受分享码门控：裸域名返回 403，必须先访问 `/?sharecode=...` 拿到 `__wb_rsc` Cookie（30 天）才看得到内容
+- 云同步的 Origin 白名单只放行这个域名；GitHub Pages 上的旧副本（v15/v16，且没有 `guide.html`）登录必定失败，不要再当入口
+- 仓库根目录就是站点根目录；所有资源引用必须是相对路径，写成 `/app.js` 在子路径或反向代理下都会 404
+- `.nojekyll` 只为 GitHub Pages 副本保留，不影响正式站点
 - 不要提交 PDF、API Key、浏览器 profile、测试依赖目录
-- 重建后核对版本是否生效：`curl -s https://shiganxi-haha.github.io/cizhe/sw.js | head -3`，看 `CACHE_NAME` 是否已递增
+- 发布后核对版本是否生效：`curl -s -b cookies.txt https://cizhe.app.workbuddy.host/sw.js | head -4`，看 `V` / `CACHE_NAME` 是否已递增
 
 ## 数据和隐私
 

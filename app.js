@@ -497,10 +497,14 @@
 
   function describeCloudError(error) {
     const raw = cloudErrorDetail(error);
-    if (/origin|forbidden|access_denied|permission|row-level|40[13]/i.test(raw)) {
+    // 只有真的被域名白名单拒绝时才引导换网址；401/403 也可能只是验证码错、会话过期或行级权限。
+    if (/origin|access_denied|not allowed for this client/i.test(raw)) {
       return "这个网址不能登录云同步，请改用正式网址。";
     }
     if (/network|failed to fetch|timeout|abort/i.test(raw)) return "网络不通，稍后再试。";
+    if (/otp|invalid.*(code|token)|verification|expired/i.test(raw)) {
+      return "验证码不正确或已过期，请重新获取。";
+    }
     return raw || "云同步暂时不可用，稍后再试。";
   }
 
@@ -587,6 +591,8 @@
     } else {
       if (syncEl.phone) syncEl.phone.disabled = false;
       if (syncEl.code) syncEl.code.disabled = false;
+      // 倒计时没走完时别把「获取验证码」解锁，否则重复点会再发一条短信。
+      if (syncEl.sendCode) syncEl.sendCode.disabled = Boolean(sync.codeTimer);
       if (syncEl.verify) syncEl.verify.disabled = false;
       if (syncEl.wechat) syncEl.wechat.disabled = false;
     }
@@ -601,9 +607,10 @@
     } catch (error) {
       const raw = cloudErrorDetail(error);
       const status = Number((error && error.status) || 0);
+      // 不能只看状态码：未登录时行级权限也会返回 403，那是正常现象，别误判成域名不支持。
       const originBlocked =
-        status === 403 ||
-        /origin|forbidden|access_denied|not allowed for this client/i.test(raw);
+        /origin|access_denied|not allowed for this client/i.test(raw) ||
+        (status === 403 && !raw);
       if (originBlocked) {
         sync.unsupported = true;
         sync.message = describeCloudError(error);
@@ -863,6 +870,7 @@
     const tick = () => {
       if (left <= 0) {
         window.clearInterval(sync.codeTimer);
+        sync.codeTimer = 0;
         syncEl.sendCode.textContent = "获取验证码";
         syncEl.sendCode.disabled = false;
         return;
