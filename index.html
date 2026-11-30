@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=17">
+  <link rel="stylesheet" href="./styles.css?v=18">
   <title>遮词 · 阅读生词卡</title>
 </head>
 <body>
@@ -42,6 +42,14 @@
       </nav>
 
       <div class="topbar-actions">
+        <a class="topbar-guide" href="./guide.html" aria-label="使用教程" title="使用教程（含配 AI 步骤）">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M9.6 9.2a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .9-1 1.6v.4"></path>
+            <path d="M12 17.2h.01"></path>
+          </svg>
+          <span>教程</span>
+        </a>
         <button class="topbar-account" id="accountButton" aria-label="账号与同步" title="账号与同步">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="8.4" r="3.6"></circle>
@@ -66,6 +74,16 @@
     </header>
 
     <main>
+      <div class="guide-tipbar" id="guideTipbar">
+        <span class="guide-tipbar-text">
+          <strong>第一次用？</strong>花三分钟看一遍教程——第 2 节教你把 AI 配好，之后的释义、识别校对和翻译才都能用。
+        </span>
+        <span class="guide-tipbar-actions">
+          <a class="guide-tipbar-link" href="./guide.html">看教程</a>
+          <button class="guide-tipbar-close" type="button" id="guideTipbarClose" aria-label="关闭提示">×</button>
+        </span>
+      </div>
+
       <section class="view is-active" id="studyView" data-view="study">
         <div class="study-intro">
           <div>
@@ -145,7 +163,6 @@
             <button class="primary-button" data-view-target="import">导入我的单词</button>
             <button class="text-button" data-view-target="books">从词书挑词</button>
             <button class="text-button" id="loadDemoButton">先放几张示例卡</button>
-            <a class="text-button" href="./guide.html" style="display: inline-flex; align-items: center; text-decoration: none;">看 3 分钟教程</a>
           </div>
         </div>
 
@@ -722,7 +739,7 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/workbuddy-cloud.js?v=17"></script>
-  <script src="./app.js?v=17"></script>
+  <script src="./vendor/workbuddy-cloud.js?v=18"></script>
+  <script src="./app.js?v=18"></script>
 </body>
 </html>

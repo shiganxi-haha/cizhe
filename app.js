@@ -4,6 +4,7 @@
   const WORDS_KEY = "cizhe.words.v1";
   const SETTINGS_KEY = "cizhe.settings.v1";
   const API_CONFIG_KEY = "cizhe.deepseek.v1";
+  const GUIDE_TIP_KEY = "cizhe.guide.tip.v1";
   const OCR_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
   const CROP_MAX_SIDE = 2400;
   const CROP_MIN_SIZE = 0.05;
@@ -3563,6 +3564,28 @@
       elements.toast.classList.remove("is-visible");
       if (callback) callback();
     });
+
+    // 首页顶部的教程提示条：看过或手动关掉后不再出现
+    const guideTipbar = document.querySelector("#guideTipbar");
+    if (guideTipbar) {
+      let dismissed = false;
+      try {
+        dismissed = localStorage.getItem(GUIDE_TIP_KEY) === "dismissed";
+      } catch (error) {
+        dismissed = false;
+      }
+      const dismissGuideTip = () => {
+        guideTipbar.hidden = true;
+        try {
+          localStorage.setItem(GUIDE_TIP_KEY, "dismissed");
+        } catch (error) {
+          // 隐私模式下写不进去也没关系，本次会话先藏起来
+        }
+      };
+      if (dismissed) guideTipbar.hidden = true;
+      document.querySelector("#guideTipbarClose")?.addEventListener("click", dismissGuideTip);
+      guideTipbar.querySelector(".guide-tipbar-link")?.addEventListener("click", dismissGuideTip);
+    }
   }
 
   function registerServiceWorker() {

@@ -7,7 +7,7 @@
   <meta name="description" content="遮词使用教程：导入生词、遮词自测、阅读原文与译文、批注问答、账号同步与备份迁移。">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=17">
+  <link rel="stylesheet" href="./styles.css?v=18">
   <title>使用教程 · 遮词</title>
   <style>
     html {
@@ -15,6 +15,7 @@
     }
 
     .guide-callout code,
+    .guide-section code,
     .guide-faq code,
     .guide-foot code {
       padding: 1px 6px;
@@ -131,6 +132,27 @@
       color: var(--muted);
       font-size: 14px;
       line-height: 1.85;
+    }
+
+    .guide-hero .hero-hint {
+      display: block;
+      max-width: 62ch;
+      margin-top: 18px;
+      padding: 11px 16px;
+      border-left: 3px solid var(--green);
+      border-radius: 4px 12px 12px 4px;
+      background: var(--green-soft);
+      color: var(--green-deep);
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.8;
+    }
+
+    .guide-hero .hero-hint a {
+      color: inherit;
+      font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 2px;
     }
 
     .guide-layout {
@@ -337,6 +359,77 @@
       color: var(--coral-deep);
     }
 
+    .guide-callout.is-focus {
+      margin-top: 18px;
+      border: 1px solid rgba(46, 95, 77, 0.34);
+      background: var(--green-soft);
+      color: var(--green-deep);
+      box-shadow: 0 10px 24px rgba(46, 95, 77, 0.07);
+    }
+
+    .guide-badge {
+      display: inline-flex;
+      align-items: center;
+      margin-left: 9px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--coral-soft);
+      color: var(--coral-deep);
+      font-family: var(--sans);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      vertical-align: middle;
+    }
+
+    .guide-section h3 {
+      margin: 26px 0 8px;
+      font-size: 14px;
+    }
+
+    .guide-section > h3:first-of-type {
+      margin-top: 20px;
+    }
+
+    .guide-cost {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .guide-cost div {
+      flex: 1 1 150px;
+      padding: 11px 13px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: rgba(255, 253, 248, 0.66);
+      font-size: 12px;
+      line-height: 1.7;
+      color: var(--muted);
+    }
+
+    .guide-cost strong {
+      display: block;
+      margin-bottom: 2px;
+      color: var(--ink);
+      font-size: 12.5px;
+    }
+
+    .guide-steps a,
+    .guide-section p a,
+    .guide-section td a {
+      color: var(--green-deep);
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    .guide-section code {
+      word-break: normal;
+      overflow-wrap: break-word;
+    }
+
     .guide-table {
       width: 100%;
       margin-top: 14px;
@@ -512,29 +605,7 @@
         padding-right: 16px;
       }
 
-      html {
-      scroll-behavior: smooth;
-    }
-
-    .guide-callout code,
-    .guide-faq code,
-    .guide-foot code {
-      padding: 1px 6px;
-      border-radius: 5px;
-      background: rgba(255, 253, 248, 0.75);
-      color: inherit;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.94em;
-      word-break: break-all;
-    }
-
-    .guide-callout a {
-      text-decoration: underline;
-      text-underline-offset: 2px;
-      font-weight: 600;
-    }
-
-    .guide-topbar {
+      .guide-topbar {
         min-height: 66px;
       }
 
@@ -606,18 +677,22 @@
         遮词做两件事：把你在阅读里遇到的生词变成可以遮挡自测的卡片，以及让你在一个页面里读完原文、译文和批注。
         不登录也能完整使用，数据只留在当前浏览器；登录后才会同步到账号。
       </p>
+      <p class="hero-hint">
+        第一次用，建议先看 <a href="#ai">第 2 节：连接 AI</a>。三分钟配好，后面的释义、识别校对和翻译才都能用。
+      </p>
     </section>
 
     <div class="guide-layout">
       <nav class="guide-toc" aria-label="教程目录">
         <p class="guide-toc-title">目录</p>
         <a href="#start">1 · 五分钟上手</a>
-        <a href="#import">2 · 把词存进来</a>
-        <a href="#study">3 · 遮词自测</a>
-        <a href="#reader">4 · 阅读器</a>
-        <a href="#account">5 · 账号与多设备</a>
-        <a href="#backup">6 · 备份与迁移</a>
-        <a href="#faq">7 · 常见问题</a>
+        <a href="#ai">2 · 连接 AI <span aria-hidden="true">★</span></a>
+        <a href="#import">3 · 把词存进来</a>
+        <a href="#study">4 · 遮词自测</a>
+        <a href="#reader">5 · 阅读器</a>
+        <a href="#account">6 · 账号与多设备</a>
+        <a href="#backup">7 · 备份与迁移</a>
+        <a href="#faq">8 · 常见问题</a>
       </nav>
 
       <div class="guide-content">
@@ -634,6 +709,137 @@
           </ol>
           <div class="guide-callout is-tip">
             <p><strong>数据在哪：</strong>词库在浏览器的 localStorage，阅读文档和 PDF 原件在 IndexedDB。清理浏览器数据会把它们一起清掉，重要内容请先导出备份（见第 6 节）。</p>
+          </div>
+        </section>
+
+        <section class="guide-section" id="ai">
+          <p class="eyebrow">CONNECT AI · START HERE</p>
+          <h2>连接 AI<span class="guide-badge">重点</span></h2>
+          <p class="lead">
+            遮词本身不内置模型，所有「聪明」的功能都来自你自己接的那个接口。配一次，之后一直有效；
+            不配也能完整地加词和遮词，只是没有释义补全、自动校对和翻译。
+          </p>
+
+          <h3>配了 AI，才能用这五件事</h3>
+          <table class="guide-table">
+            <thead>
+              <tr><th>功能</th><th>在哪儿 / 不配会怎样</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>识别校对</td><td>导入 → 拍照识别后，候选列表上方的 <span class="ui-name">识别校对</span>。不配就不会自动找错词，得自己一条条看。</td></tr>
+              <tr><td>释义 · 音标 · 例句</td><td>候选列表里的 <span class="ui-name">AI 生成释义与例句</span>，或卡片上的闪电图标。不配只有内置词表的简释义，生僻词可能空着。</td></tr>
+              <tr><td>点词查义</td><td>阅读器里点任意单词。不配只显示本地词典结果，查不到的词没有补充。</td></tr>
+              <tr><td>翻译全文 / AI 概览</td><td>阅读器顶部的 <span class="ui-name">翻译全文</span>、<span class="ui-name">AI 概览</span>。不配点了只会提示先配置。</td></tr>
+              <tr><td>问文档 / 问 AI</td><td>顶栏的 <span class="ui-name">问文档</span>，划词浮层的 <span class="ui-name">问 AI</span>。不配不可用。</td></tr>
+            </tbody>
+          </table>
+
+          <h3>支持哪些服务</h3>
+          <table class="guide-table">
+            <thead>
+              <tr><th>接口预设</th><th>地址、模型与适合谁</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>DeepSeek（推荐）</td><td><code>https://api.deepseek.com</code>，模型 <code>deepseek-chat</code>。中文释义准、价格低、国内网络能直连，第一次配就选它。</td></tr>
+              <tr><td>OpenAI</td><td><code>https://api.openai.com/v1</code>，模型 <code>gpt-4.1-mini</code>。已有 OpenAI 付费账号、网络能访问时用。</td></tr>
+              <tr><td>Moonshot</td><td><code>https://api.moonshot.cn/v1</code>，模型 <code>moonshot-v1-8k</code>。已有月之暗面账号时用。</td></tr>
+              <tr><td>自定义</td><td>地址和模型名都自己填。适合中转服务、自建代理，或任何兼容 <code>/chat/completions</code> 的接口。</td></tr>
+            </tbody>
+          </table>
+
+          <h3>第一步：去拿一个 API 密钥</h3>
+          <ol class="guide-steps">
+            <li>打开 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">DeepSeek 开放平台</a>，注册并登录。配置弹窗里也有同一个入口链接。</li>
+            <li>先在「充值」里充一点钱。DeepSeek 是<strong>预付费</strong>，账户余额为 0 时接口会直接报余额不足，不是密钥错了。</li>
+            <li>进入「API keys」，点「创建 API key」，名字随便填（比如 <code>cizhe</code>）。</li>
+            <li>复制 <code>sk-</code> 开头的那一整串。它<strong>只显示这一次</strong>，关掉窗口就再也看不到了，先粘到记事本里。</li>
+          </ol>
+          <div class="guide-callout is-warn">
+            <p><strong>不要用别人的密钥，也不要把自己的发到群里。</strong>密钥等于钱包，谁拿到都能花你的余额。丢了就在平台上删掉重建一个，旧的立刻失效。</p>
+          </div>
+
+          <h3>第二步：打开配置窗口</h3>
+          <ol class="guide-steps">
+            <li><strong>电脑：</strong>顶栏右上角有个 <span class="ui-name">✦ AI</span> 按钮，旁边一个很小的圆点，点它。</li>
+            <li><strong>手机：</strong>屏幕窄的时候这个按钮只剩星形图标，位置在「登录」和加号按钮之间，点一下就行。</li>
+            <li><strong>直接打开：</strong>在地址后面加 <code>?api=1</code>，例如 <a href="https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ&amp;api=1" target="_blank" rel="noopener">cizhe.app.workbuddy.host/?sharecode=…&amp;api=1</a>，进来就自动弹出。</li>
+            <li>另外，没配的时候点 <span class="ui-name">识别校对</span> 或 <span class="ui-name">AI 生成释义与例句</span>，也会自动弹出这个窗口。</li>
+          </ol>
+
+          <h3>第三步：填四个字段</h3>
+          <table class="guide-table">
+            <thead>
+              <tr><th>字段</th><th>怎么填</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>接口预设</td><td>保持 <span class="ui-name">DeepSeek（推荐）</span>。选它以后，地址和模型名会自动填好，下面那栏「API 地址」是<strong>隐藏</strong>的——这是正常的，不用找。</td></tr>
+              <tr><td>API 地址</td><td>只有选 OpenAI / Moonshot / 自定义才出现。可以填基础地址，也可以带 <code>/v1</code>，程序会自己补 <code>/chat/completions</code>。</td></tr>
+              <tr><td>模型名称</td><td>DeepSeek 保持 <code>deepseek-chat</code>。想换推理模型可以填 <code>deepseek-reasoner</code>，但更慢、更贵，日常释义没必要。</td></tr>
+              <tr><td>API 密钥</td><td>粘贴 <code>sk-</code> 开头那串，<strong>前后不要带空格</strong>。用中转或自建代理时这一栏可以留空。</td></tr>
+              <tr><td>在此设备保存密钥</td><td>自己的设备保持勾选。共用电脑或图书馆机器取消勾选，关掉页面就失效，但下次还得重填。</td></tr>
+            </tbody>
+          </table>
+
+          <h3>第四步：先测试，再保存</h3>
+          <ol class="guide-steps">
+            <li>点左下角 <span class="ui-name">测试连接</span>。它会真的发一句话给模型，按钮会变成「测试中…」。</li>
+            <li>成功会显示 <strong>「连接成功，deepseek-chat 已响应。」</strong>。看到这句再点 <span class="ui-name">保存设置</span>。</li>
+            <li>顶栏 <span class="ui-name">AI</span> 旁边的小圆点从灰色变成<strong>绿色</strong>，就配好了。</li>
+            <li>如果报错，先看下一节的对照表，别急着反复保存。</li>
+          </ol>
+          <div class="guide-callout is-tip">
+            <p><strong>顺序别颠倒：</strong>直接保存也能存进去，但错在哪要等到真正用 AI 的时候才发现。先测试，一次就把问题解决掉。测试只发一句 ping，花费可以忽略。</p>
+          </div>
+
+          <h3>那个小圆点是什么意思</h3>
+          <table class="guide-table">
+            <tbody>
+              <tr><td>灰点</td><td>没配置，或密钥没保存上（比如取消了「在此设备保存密钥」）。</td></tr>
+              <tr><td>绿点</td><td>已经配置好，AI 功能可用。点按钮可以随时改设置。</td></tr>
+            </tbody>
+          </table>
+
+          <h3>大概花多少钱</h3>
+          <div class="guide-cost">
+            <div>
+              <strong>补一个词的释义例句</strong>
+              几百 token 的量级，通常不到一分钱。加十个词也就几分钱。
+            </div>
+            <div>
+              <strong>翻译一篇长文</strong>
+              几千到上万 token，通常几毛钱。翻之前可以先看文档多长，别拿一整本书试。
+            </div>
+            <div>
+              <strong>自动校对</strong>
+              一次导入合并成一次请求，词越多越贵一点，仍比逐词生成便宜。
+            </div>
+          </div>
+          <p class="lead" style="margin-top: 10px; font-size: 12px;">
+            具体单价和余额以平台的价目与用量页为准，这里只给量级。担心超支就在平台上设一个额度上限。
+          </p>
+
+          <h3>密钥到底存在哪</h3>
+          <div class="guide-callout is-focus">
+            <p><strong>只在你这台设备的浏览器里。</strong>它存在浏览器本地存储（<code>localStorage</code>）的 <code>cizhe.deepseek.v1</code> 里，不上传到遮词的任何服务器，不跟着账号同步，也不在导出的备份里。</p>
+            <p style="margin-top: 6px;">网页是<strong>直接从浏览器请求你填的那个接口</strong>，中间没有我们的服务器转发。所以：换一台设备要重新填一次；清浏览器数据会把它一起清掉；共用设备上别勾「保存密钥」。</p>
+          </div>
+
+          <h3>报错了对着这张表看</h3>
+          <table class="guide-table">
+            <thead>
+              <tr><th>提示</th><th>原因与处理</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>DeepSeek 需要填写 API 密钥。</td><td>密钥栏是空的，或只填了空格。粘贴完整的 <code>sk-…</code>。</td></tr>
+              <tr><td>API 请求失败：Authentication Fails…</td><td>密钥错了、被删了，或复制时漏了尾部字符。回平台重建一个，整串重新粘贴。</td></tr>
+              <tr><td>API 请求失败：Insufficient Balance…</td><td>余额不足，不是密钥问题。去平台充值，再点一次测试。</td></tr>
+              <tr><td>无法连接接口。请检查网络、API 地址，以及接口是否允许浏览器跨域调用。</td><td>网络或代理有问题；或者自定义接口不允许网页直接调用（跨域被拦）。换网络重试，或改用 DeepSeek 预设。</td></tr>
+              <tr><td>请求超时，请检查网络或缩短批量单词数量。</td><td>网络慢，或一次生成的词太多。少选几个再试。</td></tr>
+              <tr><td>请填写模型名称 / API 地址格式不正确</td><td>选了自定义却没填全。模型名写 <code>deepseek-chat</code>，地址要 <code>https://</code> 开头。</td></tr>
+            </tbody>
+          </table>
+          <div class="guide-callout is-warn">
+            <p><strong>两个手机上的坑：</strong>① 粘贴后末尾常带一个空格，肉眼看不见，但会让密钥失效——粘贴完手动删一下结尾。② iOS 键盘可能把 <code>sk-</code> 的首字母自动改成大写 <code>Sk-</code>，要手动改回小写。</p>
           </div>
         </section>
 
@@ -669,7 +875,7 @@
             <li>确认无误后，再点 <span class="ui-name">AI 生成释义与例句</span> 补全中文释义和例句，最后 <span class="ui-name">加入词库</span>。</li>
           </ol>
           <div class="guide-callout is-warn">
-            <p><strong>校对需要先配 AI：</strong>点顶栏右上角的 <span class="ui-name">AI</span> 按钮填入 DeepSeek API Key，点 <span class="ui-name">测试连接</span> 通过后保存。不配也能用，只是没有自动校对、AI 释义和例句。</p>
+            <p><strong>校对需要先配 AI：</strong>点顶栏右上角的 <span class="ui-name">AI</span> 按钮填入 DeepSeek API Key，点 <span class="ui-name">测试连接</span> 通过后保存。完整步骤见 <a href="#ai">第 2 节「连接 AI」</a>。不配也能用，只是没有自动校对、AI 释义和例句。</p>
           </div>
         </section>
 
@@ -829,7 +1035,7 @@
             </details>
             <details>
               <summary>为什么 AI 功能点了没反应？</summary>
-              <p>先确认顶栏 <span class="ui-name">AI</span> 里的状态点是绿的。红点或灰点说明密钥没配好、额度用完，或者浏览器拦截了跨域请求——点「测试连接」会给出具体原因。</p>
+              <p>先看顶栏 <span class="ui-name">AI</span> 旁边的小圆点：灰色说明还没配好，点进去填密钥、按「测试连接」。如果圆点是绿的却仍然没结果，多半是额度用完或网络被拦，测试连接会给出具体原因。详见 <a href="#ai">第 2 节</a>。</p>
             </details>
             <details>
               <summary>能装到桌面或手机主屏吗？</summary>
