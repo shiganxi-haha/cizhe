@@ -1,0 +1,889 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3eee4">
+  <meta name="description" content="遮词使用教程：导入生词、遮词自测、阅读原文与译文、批注问答、账号同步与备份迁移。">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <link rel="stylesheet" href="./styles.css?v=17">
+  <title>使用教程 · 遮词</title>
+  <style>
+    html {
+      scroll-behavior: smooth;
+    }
+
+    .guide-callout code,
+    .guide-faq code,
+    .guide-foot code {
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: rgba(255, 253, 248, 0.75);
+      color: inherit;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.94em;
+      word-break: break-all;
+    }
+
+    .guide-callout a {
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      font-weight: 600;
+    }
+
+    .guide-topbar {
+      position: sticky;
+      z-index: 30;
+      top: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      width: min(1180px, calc(100% - 48px));
+      min-height: 76px;
+      margin: 0 auto;
+      border-bottom: 1px solid var(--line);
+      background: rgba(243, 238, 228, 0.86);
+      -webkit-backdrop-filter: blur(18px);
+      backdrop-filter: blur(18px);
+    }
+
+    .guide-topbar a.brand {
+      text-decoration: none;
+      color: inherit;
+    }
+
+    .guide-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .guide-link-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 38px;
+      padding: 0 14px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(255, 253, 248, 0.8);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: color 160ms ease, border-color 160ms ease;
+    }
+
+    .guide-link-button:hover {
+      border-color: rgba(46, 95, 77, 0.35);
+      color: var(--green);
+    }
+
+    .guide-link-button.is-primary {
+      border-color: transparent;
+      background: var(--green);
+      color: #fffdf8;
+    }
+
+    .guide-link-button.is-primary:hover {
+      background: var(--green-deep);
+      color: #fffdf8;
+    }
+
+    .guide-main {
+      width: min(1180px, calc(100% - 48px));
+      margin: 0 auto;
+      padding: 8px 0 96px;
+    }
+
+    .guide-hero {
+      padding: 44px 0 30px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .guide-hero .eyebrow {
+      margin: 0 0 12px;
+      color: var(--green);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+    }
+
+    .guide-hero h1 {
+      margin: 0;
+      font-family: var(--serif);
+      font-size: clamp(30px, 4vw, 46px);
+      font-weight: 500;
+      line-height: 1.2;
+      letter-spacing: -0.01em;
+    }
+
+    .guide-hero h1 em {
+      color: var(--coral-deep);
+      font-style: italic;
+    }
+
+    .guide-hero p {
+      max-width: 60ch;
+      margin: 14px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.85;
+    }
+
+    .guide-layout {
+      display: grid;
+      grid-template-columns: 216px minmax(0, 1fr);
+      gap: 48px;
+      align-items: start;
+      padding-top: 34px;
+    }
+
+    .guide-toc {
+      position: sticky;
+      top: 96px;
+      display: grid;
+      gap: 2px;
+      padding: 4px 0;
+    }
+
+    .guide-toc-title {
+      margin: 0 0 8px;
+      padding-left: 12px;
+      color: var(--faint);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+    }
+
+    .guide-toc a {
+      display: block;
+      padding: 8px 12px;
+      border-left: 2px solid transparent;
+      border-radius: 0 8px 8px 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.4;
+      text-decoration: none;
+      transition: color 150ms ease, background 150ms ease, border-color 150ms ease;
+    }
+
+    .guide-toc a:hover {
+      background: rgba(255, 253, 248, 0.7);
+      color: var(--ink);
+    }
+
+    .guide-toc a.is-current {
+      border-left-color: var(--coral);
+      background: rgba(255, 253, 248, 0.9);
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .guide-content {
+      display: grid;
+      gap: 30px;
+      min-width: 0;
+    }
+
+    .guide-section {
+      scroll-margin-top: 96px;
+      padding: 26px 28px 28px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow-small);
+    }
+
+    .guide-section > .eyebrow {
+      margin: 0 0 8px;
+      color: var(--coral-deep);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.2em;
+    }
+
+    .guide-section h2 {
+      margin: 0 0 6px;
+      font-family: var(--serif);
+      font-size: 24px;
+      font-weight: 500;
+      line-height: 1.3;
+    }
+
+    .guide-section > p.lead {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 13.5px;
+      line-height: 1.85;
+    }
+
+    .guide-steps {
+      display: grid;
+      gap: 14px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      counter-reset: step;
+    }
+
+    .guide-steps > li {
+      position: relative;
+      padding: 14px 16px 14px 46px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--surface-soft);
+      font-size: 13.5px;
+      line-height: 1.8;
+    }
+
+    .guide-steps > li::before {
+      counter-increment: step;
+      content: counter(step);
+      position: absolute;
+      top: 14px;
+      left: 15px;
+      display: grid;
+      place-items: center;
+      width: 21px;
+      height: 21px;
+      border-radius: 50%;
+      background: var(--green);
+      color: #fffdf8;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .guide-steps strong {
+      font-weight: 650;
+    }
+
+    .ui-name {
+      display: inline-block;
+      padding: 1px 7px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(228px, 1fr));
+      gap: 12px;
+      margin-top: 4px;
+    }
+
+    .guide-tile {
+      padding: 15px 16px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--surface-soft);
+    }
+
+    .guide-tile h3 {
+      margin: 0 0 6px;
+      font-size: 13.5px;
+      font-weight: 650;
+    }
+
+    .guide-tile p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12.5px;
+      line-height: 1.75;
+    }
+
+    .guide-tile.is-teal {
+      border-color: rgba(47, 107, 120, 0.22);
+      background: var(--teal-soft);
+    }
+
+    .guide-tile.is-teal h3 {
+      color: var(--teal-deep);
+    }
+
+    .guide-callout {
+      display: block;
+      margin: 16px 0 0;
+      padding: 13px 15px;
+      border-radius: 14px;
+      font-size: 12.5px;
+      line-height: 1.8;
+    }
+
+    .guide-callout p {
+      margin: 0;
+    }
+
+    .guide-callout strong {
+      font-weight: 650;
+    }
+
+    .guide-callout.is-tip {
+      border: 1px solid rgba(46, 95, 77, 0.2);
+      background: var(--green-soft);
+      color: var(--green-deep);
+    }
+
+    .guide-callout.is-warn {
+      border: 1px solid rgba(185, 99, 73, 0.26);
+      background: var(--coral-soft);
+      color: var(--coral-deep);
+    }
+
+    .guide-table {
+      width: 100%;
+      margin-top: 14px;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    .guide-table th,
+    .guide-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+      line-height: 1.7;
+    }
+
+    .guide-table th {
+      color: var(--faint);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .guide-table td:first-child {
+      width: 34%;
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .guide-table td:last-child {
+      color: var(--muted);
+    }
+
+    .kbd {
+      display: inline-block;
+      min-width: 20px;
+      padding: 1px 6px;
+      border: 1px solid var(--line-strong);
+      border-bottom-width: 2px;
+      border-radius: 5px;
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 11px;
+      font-family: var(--sans);
+      text-align: center;
+    }
+
+    .guide-faq {
+      display: grid;
+      gap: 10px;
+    }
+
+    .guide-faq details {
+      padding: 12px 16px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--surface-soft);
+    }
+
+    .guide-faq summary {
+      cursor: pointer;
+      font-size: 13.5px;
+      font-weight: 600;
+      line-height: 1.6;
+      list-style: none;
+    }
+
+    .guide-faq summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .guide-faq summary::before {
+      content: "＋";
+      display: inline-block;
+      width: 18px;
+      color: var(--coral-deep);
+      font-weight: 700;
+    }
+
+    .guide-faq details[open] summary::before {
+      content: "－";
+    }
+
+    .guide-faq p {
+      margin: 8px 0 0 18px;
+      color: var(--muted);
+      font-size: 12.5px;
+      line-height: 1.85;
+    }
+
+    .guide-end {
+      margin-top: 34px;
+      padding: 30px 28px;
+      border: 1px dashed var(--line-strong);
+      border-radius: var(--radius);
+      background: rgba(255, 253, 248, 0.6);
+      text-align: center;
+    }
+
+    .guide-end h2 {
+      margin: 0 0 8px;
+      font-family: var(--serif);
+      font-size: 22px;
+      font-weight: 500;
+    }
+
+    .guide-end p {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .guide-end .guide-actions {
+      justify-content: center;
+    }
+
+    .guide-foot {
+      margin-top: 26px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      color: var(--faint);
+      font-size: 11.5px;
+      line-height: 1.8;
+    }
+
+    @media (max-width: 980px) {
+      .guide-layout {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
+        padding-top: 22px;
+      }
+
+      .guide-toc {
+        position: static;
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        padding: 0 0 6px;
+        scrollbar-width: none;
+      }
+
+      .guide-toc::-webkit-scrollbar {
+        display: none;
+      }
+
+      .guide-toc-title {
+        display: none;
+      }
+
+      .guide-toc a {
+        flex: 0 0 auto;
+        padding: 7px 13px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: rgba(255, 253, 248, 0.8);
+        white-space: nowrap;
+        font-size: 12px;
+      }
+
+      .guide-toc a.is-current {
+        border-color: transparent;
+        background: var(--green);
+        color: #fffdf8;
+      }
+    }
+
+    @media (max-width: 680px) {
+      .guide-topbar,
+      .guide-main {
+        width: 100%;
+        padding-left: 16px;
+        padding-right: 16px;
+      }
+
+      html {
+      scroll-behavior: smooth;
+    }
+
+    .guide-callout code,
+    .guide-faq code,
+    .guide-foot code {
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: rgba(255, 253, 248, 0.75);
+      color: inherit;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.94em;
+      word-break: break-all;
+    }
+
+    .guide-callout a {
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      font-weight: 600;
+    }
+
+    .guide-topbar {
+        min-height: 66px;
+      }
+
+      .guide-hero {
+        padding: 30px 0 22px;
+      }
+
+      .guide-section {
+        padding: 20px 17px 22px;
+        border-radius: 18px;
+      }
+
+      .guide-section h2 {
+        font-size: 20px;
+      }
+
+      .guide-steps > li {
+        padding: 12px 13px 12px 42px;
+        font-size: 13px;
+      }
+
+      .guide-steps > li::before {
+        top: 12px;
+        left: 13px;
+      }
+
+      .guide-link-button {
+        min-height: 36px;
+        padding: 0 12px;
+        font-size: 11.5px;
+      }
+
+      .guide-table th,
+      .guide-table td {
+        padding: 8px 6px;
+      }
+
+      .guide-table td:first-child {
+        width: 42%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="paper-noise" aria-hidden="true"></div>
+
+  <header class="guide-topbar">
+    <a class="brand" href="./" aria-label="返回遮词">
+      <span class="brand-mark" aria-hidden="true">
+        <span></span>
+        <span></span>
+      </span>
+      <span class="brand-copy">
+        <strong>遮词</strong>
+        <small>使用教程</small>
+      </span>
+    </a>
+    <div class="guide-actions">
+      <a class="guide-link-button" href="./reader/">阅读器</a>
+      <a class="guide-link-button is-primary" href="./">打开遮词</a>
+    </div>
+  </header>
+
+  <div class="guide-main">
+    <section class="guide-hero">
+      <p class="eyebrow">HOW TO USE</p>
+      <h1>三分钟，<em>把遮词用起来。</em></h1>
+      <p>
+        遮词做两件事：把你在阅读里遇到的生词变成可以遮挡自测的卡片，以及让你在一个页面里读完原文、译文和批注。
+        不登录也能完整使用，数据只留在当前浏览器；登录后才会同步到账号。
+      </p>
+    </section>
+
+    <div class="guide-layout">
+      <nav class="guide-toc" aria-label="教程目录">
+        <p class="guide-toc-title">目录</p>
+        <a href="#start">1 · 五分钟上手</a>
+        <a href="#import">2 · 把词存进来</a>
+        <a href="#study">3 · 遮词自测</a>
+        <a href="#reader">4 · 阅读器</a>
+        <a href="#account">5 · 账号与多设备</a>
+        <a href="#backup">6 · 备份与迁移</a>
+        <a href="#faq">7 · 常见问题</a>
+      </nav>
+
+      <div class="guide-content">
+        <section class="guide-section" id="start">
+          <p class="eyebrow">QUICK START</p>
+          <h2>五分钟上手</h2>
+          <p class="lead">先走一遍最短的路径，剩下的功能用到了再看。</p>
+          <ol class="guide-steps">
+            <li>打开首页。如果词库是空的，点 <span class="ui-name">先放几张示例卡</span> 看看卡片长什么样，熟悉后可以全部移除。</li>
+            <li>点顶栏 <span class="ui-name">导入单词</span>，在「粘贴文本」里贴一段英文，点 <span class="ui-name">提取生词</span>。</li>
+            <li>在下方候选列表里取消勾选不想要的词，点 <span class="ui-name">加入词库</span>。只留现在真想记住的，复习才轻松。</li>
+            <li>回到 <span class="ui-name">生词卡</span>，点卡片上被遮住的那块，答案就出来了。确认会了，点 <span class="ui-name">已会，移走</span>。</li>
+            <li>想读长文章，点顶栏 <span class="ui-name">阅读</span>，导入 PDF / DOCX / TXT / Markdown 即可。</li>
+          </ol>
+          <div class="guide-callout is-tip">
+            <p><strong>数据在哪：</strong>词库在浏览器的 localStorage，阅读文档和 PDF 原件在 IndexedDB。清理浏览器数据会把它们一起清掉，重要内容请先导出备份（见第 6 节）。</p>
+          </div>
+        </section>
+
+        <section class="guide-section" id="import">
+          <p class="eyebrow">ADD WORDS</p>
+          <h2>把词存进来</h2>
+          <p class="lead">三条入口，按场景选一个就行。</p>
+          <div class="guide-grid">
+            <div class="guide-tile">
+              <h3>粘贴文本</h3>
+              <p>贴一段文章、一段话，甚至几个单词。遮词会挑出其中的生词，并尽量把包含它的原句一起存下来——有上下文的词更容易记住。</p>
+            </div>
+            <div class="guide-tile">
+              <h3>拍照识别</h3>
+              <p>拍书页或选一张图，先框选只含文字的区域，再识别。OCR 完全在你自己的浏览器里跑，图片不会上传到任何服务器。</p>
+            </div>
+            <div class="guide-tile">
+              <h3>手动添加</h3>
+              <p>只想加一个词？直接填英文、中文释义和原句。适合抄生词本、或者在别处看到想记的词。</p>
+            </div>
+            <div class="guide-tile is-teal">
+              <h3>从词书挑</h3>
+              <p>点顶栏 <span class="ui-name">词书</span>，选一本（如高考词汇），翻页后点 <span class="ui-name">选中本页</span>，再 <span class="ui-name">加入生词卡</span>。</p>
+            </div>
+          </div>
+
+          <h3 style="margin: 22px 0 8px; font-size: 14px;">识别结果先校对，再入库</h3>
+          <p class="lead" style="margin-bottom: 12px;">拍照识别偶尔会把 l 认成 I、把 rn 认成 m。候选列表上方有一条 <strong>识别校对</strong>，配好 AI 后会自动检查可疑的词和释义。</p>
+          <ol class="guide-steps">
+            <li>看到 <span class="ui-name">识别校对</span> 提示有可疑项时，点 <span class="ui-name">检查</span>。</li>
+            <li>弹窗里逐条确认：认错了就点 <span class="ui-name">采用建议</span>；建议也不对，直接在框里改成正确的词或释义。</li>
+            <li>懒得分条处理可以点 <span class="ui-name">全部采用建议</span>，最后 <span class="ui-name">保存更正</span>。改过英文的词会清空音标，可以重新生成。</li>
+            <li>确认无误后，再点 <span class="ui-name">AI 生成释义与例句</span> 补全中文释义和例句，最后 <span class="ui-name">加入词库</span>。</li>
+          </ol>
+          <div class="guide-callout is-warn">
+            <p><strong>校对需要先配 AI：</strong>点顶栏右上角的 <span class="ui-name">AI</span> 按钮填入 DeepSeek API Key，点 <span class="ui-name">测试连接</span> 通过后保存。不配也能用，只是没有自动校对、AI 释义和例句。</p>
+          </div>
+        </section>
+
+        <section class="guide-section" id="study">
+          <p class="eyebrow">STUDY</p>
+          <h2>遮词自测</h2>
+          <p class="lead">核心只有一句话：把认识的那半边遮起来，逼自己想一下。</p>
+          <table class="guide-table">
+            <thead>
+              <tr><th>你想练什么</th><th>怎么设</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>看英文想中文</td><td>遮挡方式选 <span class="ui-name">遮中文</span>（默认）</td></tr>
+              <tr><td>看中文回想英文</td><td>遮挡方式选 <span class="ui-name">遮英文</span></td></tr>
+              <tr><td>两边都想考</td><td>遮挡方式选 <span class="ui-name">全遮</span></td></tr>
+              <tr><td>只想通读一遍</td><td>遮挡方式选 <span class="ui-name">中英全显</span></td></tr>
+            </tbody>
+          </table>
+
+          <div class="guide-grid" style="margin-top: 16px;">
+            <div class="guide-tile">
+              <h3>点一下看答案</h3>
+              <p>被遮住的位置写着「点按显示英文 / 中文」，点一下就地翻开，不用切页。翻开的卡片会在当前浏览里保持展开。</p>
+            </div>
+            <div class="guide-tile">
+              <h3>一张一张过</h3>
+              <p>打开 <span class="ui-name">自动下一个</span> 后，页面只显示一张卡。标记「已会，移走」会自动换到下一张，也可以用 <span class="kbd">←</span> <span class="kbd">→</span> 切换。</p>
+            </div>
+            <div class="guide-tile">
+              <h3>补全一张卡</h3>
+              <p>右上角铅笔是编辑：改词、补释义、补原句。闪电图标会用 AI 生成释义和例句，喇叭图标朗读单词。</p>
+            </div>
+            <div class="guide-tile">
+              <h3>找词</h3>
+              <p>顶部搜索框支持按英文或中文过滤，卡片多的时候比翻页快。</p>
+            </div>
+          </div>
+
+          <h3 style="margin: 22px 0 8px; font-size: 14px;">三个按钮别搞混</h3>
+          <table class="guide-table">
+            <tbody>
+              <tr><td>已会，移走</td><td>词还在，进「已掌握」，可以随时在归档页翻回来或导出。</td></tr>
+              <tr><td>移除</td><td>直接从词库删掉，适合加错的词。删除会同步到账号（如果你登录了）。</td></tr>
+              <tr><td>编辑</td><td>只改内容，不动状态。改完释义记得保存。</td></tr>
+            </tbody>
+          </table>
+          <div class="guide-callout is-tip">
+            <p><strong>小技巧：</strong>一次别加太多。一天 10–20 个词、连续一周，比一次导入 300 个词然后放弃有效得多。</p>
+          </div>
+        </section>
+
+        <section class="guide-section" id="reader">
+          <p class="eyebrow">READER</p>
+          <h2>阅读器</h2>
+          <p class="lead">支持 PDF、DOCX、TXT、Markdown。文档、译文、批注、问答都存在本机，登录后会自动同步。</p>
+          <ol class="guide-steps">
+            <li>点顶栏 <span class="ui-name">阅读</span> → <span class="ui-name">导入新文档</span>，选文件或把文件拖进去；也可以粘贴文字后点 <span class="ui-name">开始阅读</span>。</li>
+            <li><strong>点单词</strong>：右侧弹出释义。配了 AI 可以直接生成中文释义、音标和例句，点 <span class="ui-name">加入遮词</span> 就进首页词库。</li>
+            <li><strong>选中一段话</strong>：浮出 <span class="ui-name">查这个词组</span>、<span class="ui-name">看译文</span>、<span class="ui-name">问 AI</span>、<span class="ui-name">高亮</span> 四个动作。长难句交给「问 AI」最省事。</li>
+            <li><strong>译文</strong>：点 <span class="ui-name">翻译全文</span> 逐段生成，可随时 <span class="ui-name">停止翻译</span>；视图在 <span class="ui-name">原文</span> / <span class="ui-name">上下对照</span> / <span class="ui-name">左右对照</span> / <span class="ui-name">仅译文</span> 间切换，<span class="ui-name">AI 概览</span> 生成全文摘要。</li>
+            <li><strong>批注</strong>：选中文字加批注，全部批注在左侧「我的批注」里，可以一键 <span class="ui-name">导出 Markdown</span>。</li>
+            <li><strong>问答</strong>：顶栏 <span class="ui-name">问文档</span>，针对这篇文档提问，回答会带上原文依据；记录会保存下来。</li>
+          </ol>
+          <div class="guide-callout is-warn">
+            <p><strong>扫描版 PDF 暂不支持：</strong>整页都是图片、没有文字层的 PDF 解析出来是空的，需要先用 OCR 工具转成带文本的 PDF 或 Word 再导入。</p>
+          </div>
+          <div class="guide-grid" style="margin-top: 16px;">
+            <div class="guide-tile">
+              <h3>左侧工具条</h3>
+              <p>全文搜索、最近阅读、文章目录、问文档、阅读设置、深浅主题。手机上这些收在同一个位置，点开即可。</p>
+            </div>
+            <div class="guide-tile">
+              <h3>阅读进度</h3>
+              <p>进度按文档保存。换设备登录后，能从上次停下的段落继续，进度只会往前不会倒退。</p>
+            </div>
+            <div class="guide-tile is-teal">
+              <h3>PDF 原件也一起同步</h3>
+              <p>登录后，PDF 原始文件会上传到你的账号空间。换设备不用重新找文件，直接打开同一份文档。</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="guide-section" id="account">
+          <p class="eyebrow">ACCOUNT · SYNC</p>
+          <h2>账号与多设备</h2>
+          <p class="lead">登录后，换手机或换电脑打开同一个地址，数据会自动回来。</p>
+
+          <div class="guide-callout is-warn">
+            <p><strong>一定要用正式地址登录：</strong><a href="https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ" style="color: inherit;">cizhe.app.workbuddy.host</a></p>
+            <p style="margin-top: 6px;">地址栏里如果显示的是 <code>shiganxi-haha.github.io</code>，那个地址无法登录——云同步按域名放行，只认上面这个正式地址。页面会显示当前域名，并给出「打开正式网址」按钮。</p>
+          </div>
+
+          <ol class="guide-steps" style="margin-top: 14px;">
+            <li>点右上角 <span class="ui-name">登录</span>，填手机号，点 <span class="ui-name">获取验证码</span>。</li>
+            <li>输入短信验证码，点 <span class="ui-name">登录 / 注册</span>。第一次登录自动创建账号，不需要单独注册。</li>
+            <li>也可以用 <span class="ui-name">使用微信登录</span> 扫码授权。</li>
+            <li>另一台设备打开同一个地址、登录同一个手机号，等右上角从「同步中」变回「已同步」即可。</li>
+          </ol>
+
+          <h3 style="margin: 22px 0 8px; font-size: 14px;">会同步什么</h3>
+          <table class="guide-table">
+            <thead>
+              <tr><th>内容</th><th>说明</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>词库与设置</td><td>单词、释义、音标、原句、例句、遮挡方式、自动下一个等偏好。</td></tr>
+              <tr><td>阅读文档</td><td>文档标题、格式、正文、阅读进度。</td></tr>
+              <tr><td>PDF 原件</td><td>上传到账号空间，换设备可直接打开。</td></tr>
+              <tr><td>译文 / 批注 / 问答 / 概览</td><td>逐条同步，删除也会同步（删了不会在另一台又冒出来）。</td></tr>
+              <tr><td>AI 密钥</td><td><strong>不同步。</strong>每台设备各自填一次，密钥只存在本机。</td></tr>
+            </tbody>
+          </table>
+
+          <div class="guide-callout is-tip">
+            <p><strong>冲突怎么处理：</strong>同一份内容两边都改过，取较新的那次；阅读进度取靠后的位置，不会因为另一台设备没读而倒退。手机上删掉的词，同步后电脑上也会消失。</p>
+          </div>
+        </section>
+
+        <section class="guide-section" id="backup">
+          <p class="eyebrow">BACKUP</p>
+          <h2>备份与迁移</h2>
+          <p class="lead">换浏览器、换电脑、清理缓存之前，先导出一份。</p>
+          <div class="guide-grid">
+            <div class="guide-tile">
+              <h3>只要词库</h3>
+              <p>首页 → <span class="ui-name">已掌握</span> → <span class="ui-name">导出备份</span>。得到一个 JSON，包含全部单词卡。<span class="ui-name">导入备份</span> 会替换当前词库。</p>
+            </div>
+            <div class="guide-tile">
+              <h3>整套搬迁</h3>
+              <p>阅读器 → <span class="ui-name">数据备份</span> → <span class="ui-name">导出完整备份</span>。这份还包含文档、PDF 原件、译文、批注、问答、概览和阅读记录，导入时可选择合并或替换。</p>
+            </div>
+          </div>
+          <div class="guide-callout is-tip">
+            <p><strong>换域名的老用户：</strong>旧地址里还有数据时，先在旧地址导出一份完整备份，再到正式地址导入，最后登录。顺序反了也没关系，导入后会一起推上去。</p>
+          </div>
+        </section>
+
+        <section class="guide-section" id="faq">
+          <p class="eyebrow">FAQ</p>
+          <h2>常见问题</h2>
+          <div class="guide-faq" style="margin-top: 14px;">
+            <details>
+              <summary>第一次打开转圈很久，或者报 502？</summary>
+              <p>正式地址闲置一段时间后，第一次访问需要把服务唤醒，偶尔会返回一次 502。刷新一下就好，不会丢数据。</p>
+            </details>
+            <details>
+              <summary>打开正式地址显示「链接已失效」或 403？</summary>
+              <p>这个域名需要一次带分享码的访问来种下通行 Cookie（有效期 30 天）。用完整链接 <code>https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ</code> 打开一次，之后直接输域名也能进。换浏览器或清了 Cookie 需要再来一次。</p>
+            </details>
+            <details>
+              <summary>登录按钮灰着，提示「当前网址不能登录云同步」？</summary>
+              <p>说明你当前打开的地址不是正式地址（通常是 GitHub Pages 的旧链接）。点提示里的「打开正式网址」，或者手动打开上面那个链接，再登录。旧地址里的数据可以导出备份搬过去。</p>
+            </details>
+            <details>
+              <summary>没网还能用吗？</summary>
+              <p>能。词库、文档、批注全部存在本机，离线照常打开和复习；联网后如果登录了账号，会自动补同步。</p>
+            </details>
+            <details>
+              <summary>为什么 AI 功能点了没反应？</summary>
+              <p>先确认顶栏 <span class="ui-name">AI</span> 里的状态点是绿的。红点或灰点说明密钥没配好、额度用完，或者浏览器拦截了跨域请求——点「测试连接」会给出具体原因。</p>
+            </details>
+            <details>
+              <summary>能装到桌面或手机主屏吗？</summary>
+              <p>可以，用浏览器菜单里的「安装」或「添加到主屏幕」。正式地址下图标和名称可能显示不全，但打开后的功能完全一样，不影响使用。</p>
+            </details>
+            <details>
+              <summary>数据会被别人看到吗？</summary>
+              <p>不登录时数据只在这台设备的浏览器里。登录后，云端按账号隔离，每个人只能读到自己的行；AI 密钥始终不上传。</p>
+            </details>
+          </div>
+        </section>
+
+        <div class="guide-end">
+          <h2>看完了，去加第一个词。</h2>
+          <p>不需要一次学完所有功能，先用起来，剩下的用到再看。</p>
+          <div class="guide-actions">
+            <a class="guide-link-button" href="./reader/">打开阅读器</a>
+            <a class="guide-link-button is-primary" href="./">开始使用遮词</a>
+          </div>
+        </div>
+
+        <p class="guide-foot">
+          遮词 · 纯前端工具，不登录时词库和文档只存在本机。源码与更新见
+          <a href="https://github.com/shiganxi-haha/cizhe" target="_blank" rel="noopener" style="color: inherit;">GitHub 仓库</a>。
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const links = [...document.querySelectorAll(".guide-toc a")];
+      const sections = links
+        .map((link) => document.querySelector(link.getAttribute("href")))
+        .filter(Boolean);
+      if (!sections.length || !("IntersectionObserver" in window)) return;
+
+      const setCurrent = (id) => {
+        links.forEach((link) => {
+          link.classList.toggle("is-current", link.getAttribute("href") === `#${id}`);
+        });
+      };
+
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const visible = entries
+            .filter((entry) => entry.isIntersecting)
+            .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+          if (visible.length) setCurrent(visible[0].target.id);
+        },
+        { rootMargin: "-88px 0px -62% 0px", threshold: 0 }
+      );
+      sections.forEach((section) => observer.observe(section));
+    })();
+  </script>
+</body>
+</html>

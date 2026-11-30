@@ -1,6 +1,6 @@
 // 改版本时只需同步 reader/index.html 里的三处 ?v=（styles / app / sync）和下面的 READER_VERSION。
 // CACHE_NAME 和预缓存 URL 都由 READER_VERSION 推出，不要再单独改。
-const READER_VERSION = "60";
+const READER_VERSION = "61";
 const CACHE_NAME = `cizhe-reader-v${READER_VERSION}`;
 const APP_SHELL = [
   "./",
