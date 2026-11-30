@@ -3,11 +3,11 @@
 ## 项目概况
 
 - 项目名称：遮词
-- 当前源码版本：v61（阅读器）· 首页资源 v17
+- 当前源码版本：v61（阅读器）· 首页资源 v18
 - 公开仓库：https://github.com/shiganxi-haha/cizhe
 - 部署地址：https://shiganxi-haha.github.io/cizhe/
 - 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
-- 使用教程：`guide.html`（站内静态页，首页页脚 / 空状态 / 阅读器头部都有入口；不含 JS 依赖，内容改动不需要动 app.js）
+- 使用教程：`guide.html`（站内静态页，8 节；第 2 节专门讲「连接 AI」——供应商对照、拿 Key、四个字段、测试连接、费用、密钥存放位置、报错对照表）。入口：首页顶栏绿色「教程」按钮 + 页头可关闭的提示条 + 页脚，阅读器书库头部。教程本身无 JS 依赖，内容改动不用动 app.js
 - **账号同步专用地址**：https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ —— 云服务按精确 Origin 放行，只有这个域名能登录；GitHub Pages 上登录会被云端以 `origin is not allowed for this client` 拒绝，页面会显示搬迁引导（导出备份 + 跳转正式网址）
 - 技术栈：原生 HTML、CSS、JavaScript、IndexedDB、Service Worker
 - 构建步骤：没有打包步骤，源码就是可直接部署的静态网站
