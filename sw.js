@@ -1,7 +1,7 @@
 // 改动 index.html 的 ?v= 时，同步修改下面的 V 和 CACHE_NAME。
 // guide.html 没有 ?v=，靠导航时的网络优先策略拿新版，不必再递增 CACHE_NAME。
-const V = "29";
-const CACHE_NAME = "cizhe-shell-v31";
+const V = "30";
+const CACHE_NAME = "cizhe-shell-v32";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -11,6 +11,7 @@ const APP_SHELL = [
   `./vendor/supabase.js?v=${V}`,
   `./vendor/cloud-adapter.js?v=${V}`,
   `./cloud.config.js?v=${V}`,
+  "./data/wordbooks/exam-frequency.txt",
   "./guide.html",
   "./manifest.webmanifest",
   "./icon.svg",

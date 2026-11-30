@@ -248,6 +248,8 @@
   ];
 
   const BOOK_PAGE_SIZE = 60;
+  const BOOK_SORT_KEY = "cizhe.books.sort.v1";
+  const BOOK_FREQ_FILE = "./data/wordbooks/exam-frequency.txt";
 
   const state = {
     words: loadWords(),
@@ -267,7 +269,11 @@
       query: "",
       filter: "all",
       pageSize: BOOK_PAGE_SIZE,
-      selected: new Set()
+      selected: new Set(),
+      sort: loadBookSort(),
+      seed: Math.floor(Math.random() * 1e9),
+      frequency: new Map(),
+      freqStatus: "idle"
     },
     photoUrl: "",
     crop: null,
@@ -359,6 +365,8 @@
     bookPanelSummary: document.querySelector("#bookPanelSummary"),
     bookSearchInput: document.querySelector("#bookSearchInput"),
     bookFilterControl: document.querySelector("#bookFilterControl"),
+    bookSortControl: document.querySelector("#bookSortControl"),
+    bookSortNote: document.querySelector("#bookSortNote"),
     bookSelectPageButton: document.querySelector("#bookSelectPageButton"),
     bookAddButton: document.querySelector("#bookAddButton"),
     bookWordList: document.querySelector("#bookWordList"),
@@ -1121,6 +1129,12 @@
     }
   }
 
+  // 词书排序：alpha（字母）/ freq（真题词频）/ random（乱序）
+  function loadBookSort() {
+    const stored = localStorage.getItem(BOOK_SORT_KEY);
+    return ["alpha", "freq", "random"].includes(stored) ? stored : "alpha";
+  }
+
   function loadApiConfig() {
     const defaults = {
       preset: "deepseek",
@@ -1657,6 +1671,118 @@
     return rows;
   }
 
+  // ---------- 词书排序 ----------
+
+  function parseFrequencyText(text) {
+    const map = new Map();
+    for (const line of String(text || "").split("\n")) {
+      if (!line || line.startsWith("#")) continue;
+      const [rawTerm, rawCount] = line.split("\t");
+      const term = normalizeBookTerm(rawTerm);
+      const count = Number(rawCount);
+      if (!term || !Number.isFinite(count) || count <= 0) continue;
+      map.set(term, count);
+    }
+    return map;
+  }
+
+  // 词频表只在真正选到「真题词频」时才拉，约 60KB；SW 会缓存，之后离线也能用。
+  function ensureBookFrequency() {
+    const status = state.books.freqStatus;
+    if (status === "loading" || status === "ready") return;
+    state.books.freqStatus = "loading";
+    fetch(BOOK_FREQ_FILE)
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.text();
+      })
+      .then((text) => {
+        const map = parseFrequencyText(text);
+        if (!map.size) throw new Error("词频表为空");
+        state.books.frequency = map;
+        state.books.freqStatus = "ready";
+      })
+      .catch(() => {
+        state.books.freqStatus = "error";
+      })
+      .then(() => {
+        if (state.books.activeId) renderBookList();
+      });
+  }
+
+  // 乱序要能跨「加载更多」保持同一套顺序，所以用种子 + 词条算稳定哈希，而不是每次随机。
+  function hashTerm(value) {
+    let hash = 2166136261;
+    for (let i = 0; i < value.length; i += 1) {
+      hash ^= value.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+  }
+
+  function sortBookRows(rows) {
+    const mode = state.books.sort;
+    if (mode === "freq") {
+      const frequency = state.books.frequency;
+      return rows.slice().sort((a, b) => {
+        const diff = (frequency.get(b.key) || 0) - (frequency.get(a.key) || 0);
+        return diff || a.key.localeCompare(b.key, "en");
+      });
+    }
+    if (mode === "random") {
+      const seed = state.books.seed;
+      return rows.slice().sort((a, b) => {
+        const diff = hashTerm(`${seed}|${a.key}`) - hashTerm(`${seed}|${b.key}`);
+        return diff || a.key.localeCompare(b.key, "en");
+      });
+    }
+    return rows.slice().sort((a, b) => a.key.localeCompare(b.key, "en"));
+  }
+
+  function syncBookSortButtons() {
+    elements.bookSortControl.querySelectorAll("[data-book-sort]").forEach((button) => {
+      button.classList.toggle("is-selected", button.dataset.bookSort === state.books.sort);
+    });
+  }
+
+  function updateBookSortNote(view) {
+    const note = elements.bookSortNote;
+    if (!view) {
+      note.hidden = true;
+      return;
+    }
+    let text = "";
+    if (state.books.sort === "freq") {
+      if (state.books.freqStatus === "loading") {
+        text = "正在加载真题词频…";
+      } else if (state.books.freqStatus === "error") {
+        text = "词频表没能加载，暂时按字母顺序显示。";
+      } else {
+        const covered = view.rows.filter((row) => state.books.frequency.get(row.key) > 0).length;
+        const percent = Math.round((covered / Math.max(view.rows.length, 1)) * 100);
+        text = percent < 30
+          ? `按约 200 套四六级 / 考研真题里的出现次数从多到少排序，本词书只有 ${percent}% 的词有记录，参考价值有限。`
+          : `按约 200 套四六级 / 考研真题里的出现次数从多到少排序，本词书 ${percent}% 的词有记录。`;
+      }
+    } else if (state.books.sort === "random") {
+      text = "随机排列，再点一次「乱序」重新洗。";
+    }
+    note.textContent = text;
+    note.hidden = !text;
+  }
+
+  function setBookSort(mode) {
+    if (!["alpha", "freq", "random"].includes(mode)) return;
+    // 点「乱序」本身就换一批；点其他排序不改种子，切回来还是同一套顺序。
+    if (mode === "random") state.books.seed = Math.floor(Math.random() * 1e9);
+    state.books.sort = mode;
+    localStorage.setItem(BOOK_SORT_KEY, mode);
+    state.books.pageSize = BOOK_PAGE_SIZE;
+    syncBookSortButtons();
+    if (mode === "freq") ensureBookFrequency();
+    renderBookList();
+  }
+
   function renderBookShelf() {
     const total = WORD_BOOKS.reduce((sum, book) => sum + countBookWordsInLibrary(book), 0);
     elements.bookTotalCount.textContent = total;
@@ -1699,6 +1825,8 @@
     elements.bookShelf.hidden = true;
     elements.bookPanel.hidden = false;
     syncBookFilterButtons();
+    syncBookSortButtons();
+    if (state.books.sort === "freq") ensureBookFrequency();
     renderBookList();
     if (!state.books.cache.has(book.id) && !state.books.loadingIds.has(book.id)) {
       await loadBook(book);
@@ -1752,7 +1880,7 @@
       if (query && !`${row.term} ${row.meaning}`.toLowerCase().includes(query)) return false;
       return true;
     });
-    const visible = filtered.slice(0, state.books.pageSize);
+    const visible = sortBookRows(filtered).slice(0, state.books.pageSize);
     return { book, rows, library, filtered, visible };
   }
 
@@ -1764,6 +1892,7 @@
     const error = state.books.errors.get(book.id) || "";
     const failed = Boolean(error);
 
+    updateBookSortNote(view);
     elements.bookLoading.hidden = !loading;
     elements.bookError.hidden = !failed;
     if (failed) {
@@ -1799,6 +1928,7 @@
 
   function renderBookRow(row, added) {
     const selected = state.books.selected.has(row.key);
+    const freq = state.books.sort === "freq" ? state.books.frequency.get(row.key) || 0 : 0;
     return `
       <label class="book-word ${added ? "is-added" : ""} ${selected ? "is-selected" : ""}">
         <input type="checkbox" data-book-word="${escapeHtml(row.key)}" ${selected ? "checked" : ""} ${added ? "disabled" : ""} aria-label="${escapeHtml(row.term)}">
@@ -1806,6 +1936,7 @@
           <strong class="book-term">${escapeHtml(row.term)}</strong>
           <span class="book-meaning">${escapeHtml(row.meaning || "释义待补充")}</span>
         </span>
+        ${freq ? `<span class="book-word-freq" title="在约 200 套真题语料中出现 ${freq} 次">${freq.toLocaleString("zh-CN")} 次</span>` : ""}
         ${added ? '<span class="book-word-state">已在词库</span>' : ""}
       </label>
     `;
@@ -3290,6 +3421,10 @@
     elements.bookFilterControl.addEventListener("click", (event) => {
       const button = event.target.closest("[data-book-filter]");
       if (button) setBookFilter(button.dataset.bookFilter);
+    });
+    elements.bookSortControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-book-sort]");
+      if (button) setBookSort(button.dataset.bookSort);
     });
     elements.bookSelectPageButton.addEventListener("click", toggleBookPageSelection);
     elements.bookAddButton.addEventListener("click", addBookSelection);

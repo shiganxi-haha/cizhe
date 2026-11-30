@@ -33,6 +33,16 @@ ability<TAB>n. 能力，能耐；才能<TAB>əˈbiliti
 | `kaoyan.txt` | 考研词汇 | 5,044 |
 | `medical.txt` | 医学词汇 | 980 |
 
+## 真题词频（`exam-frequency.txt`）
+
+词书面板的「真题词频」排序读这张表：`词条<TAB>出现次数`，一行一个词，只收录出现过的词（5,869 个）。
+
+- 来源：[exam-data/NETEMVocabulary](https://github.com/exam-data/NETEMVocabulary) 与 [exam-data/CETVocabulary](https://github.com/exam-data/CETVocabulary)，按约 200 套四六级 / 考研 / 专四专八试卷文本做词形还原后统计。两份数据系同一套语料，重叠词计数完全一致，合并时取较大值。
+- 只保留「单词 + 次数」两项事实性数据，不带释义、音标与例句；数据本身按 **CC BY-NC-SA 4.0** 共享，与站点代码的 MIT 许可分开。
+- 前端只在用户切到「真题词频」时才拉这张表（约 60KB），`sw.js` 已预缓存。
+- 覆盖率：考研 93%、四级 86%、高考 82%、六级 70%、医学 11%。没记录的词排在后面，词书面板会按当前词书算出覆盖率并提示。
+- 重新生成：`node docs/build-exam-frequency.mjs <netem_full_list.json> <cet_full_list.json>`（两份原始 JSON 需自行从上述仓库下载）。
+
 补给词表加音标时，按上面的规则重新生成第三列；改完记得递增首页 `sw.js` 的 `V` 与 `CACHE_NAME`。
 
 改词表后，记得在 `app.js` 的 `WORD_BOOKS` 里同步该书的 `count`，并递增首页 `sw.js` 的 `V` 与 `CACHE_NAME`，否则老用户看到的还是旧缓存。

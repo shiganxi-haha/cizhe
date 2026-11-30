@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=29">
+  <link rel="stylesheet" href="./styles.css?v=30">
   <title>遮词 · 阅读生词卡</title>
 </head>
 <body>
@@ -221,6 +221,15 @@
             </div>
           </div>
 
+          <div class="book-sort-row">
+            <div class="segmented book-sort" id="bookSortControl" role="group" aria-label="单词排列顺序">
+              <button class="is-selected" data-book-sort="alpha" type="button">字母顺序</button>
+              <button data-book-sort="freq" type="button">真题词频</button>
+              <button data-book-sort="random" type="button">乱序</button>
+            </div>
+            <p class="book-sort-note" id="bookSortNote" hidden></p>
+          </div>
+
           <div class="book-word-list" id="bookWordList"></div>
 
           <div class="book-loading" id="bookLoading" hidden>
@@ -241,6 +250,7 @@
 
         <p class="book-source-note">
           词书词表整理自公开词库，仅供学习使用。释义以考试常见义项为主，遇到不合适的释义可以直接在卡片上修改。
+          真题词频来自公开的约 200 套四六级 / 考研真题语料统计（CC BY-NC-SA 4.0）。
         </p>
       </section>
 
@@ -753,10 +763,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=29"></script>
-  <script src="./cloud.config.js?v=29"></script>
-  <script src="./vendor/cloud-adapter.js?v=29"></script>
-  <script src="./app.js?v=29"></script>
-  <script src="./vendor/onboard.js?v=29"></script>
+  <script src="./vendor/supabase.js?v=30"></script>
+  <script src="./cloud.config.js?v=30"></script>
+  <script src="./vendor/cloud-adapter.js?v=30"></script>
+  <script src="./app.js?v=30"></script>
+  <script src="./vendor/onboard.js?v=30"></script>
 </body>
 </html>

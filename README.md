@@ -6,13 +6,15 @@
 - 在线使用：https://shiganxi-haha.github.io/cizhe/
 - 阅读器：https://shiganxi-haha.github.io/cizhe/reader/
 - 使用教程：https://shiganxi-haha.github.io/cizhe/guide.html
-- 当前版本：阅读器 v66 · 首页资源 v29 · [下载完整包（源码 + 部署快照 + Git 历史）](https://github.com/shiganxi-haha/cizhe/releases/latest)
+- 当前版本：阅读器 v66 · 首页资源 v30 · [下载完整包（源码 + 部署快照 + Git 历史）](https://github.com/shiganxi-haha/cizhe/releases/latest)
 
 旧地址 `cizhe.app.workbuddy.host` 已停用：现在打开只显示一张"已搬家"提示页并自动跳转到这里（提示页源码是仓库根目录的 `migrate.html`，它被单独发布到旧应用，属于一次性产物）。
 
 首次打开（本机没有词、也没有引导记录）会自动进入聚光灯新手引导：放 4 张示例卡 → 换遮挡方式 → 配 AI → 登录。除"配 AI"外每步可跳过，配 AI 必须真的保存成功才继续；想重看用 `/?onboard=1`，想关掉用 `/?onboard=0`。
 
 阅读器另有一套五步引导（读示例短文 → 点词查释义 → 配 AI → 生成释义 → 加入遮词），只在没读过任何文档时自动出现，重看用 `/reader/?onboard=1`。步骤配置在 `reader/onboard-steps.js`，引擎仍是 `vendor/onboard.js`：页面在加载引擎前设置 `window.CIZHE_ONBOARD` 就能换成另一套步骤，首页行为不受影响。
+
+内置词书支持三种排列顺序：字母顺序（默认）、真题词频（按约 200 套四六级 / 考研真题里的出现次数从多到少）、乱序（点一次换一批）。选择记在 `cizhe.books.sort.v1`，词频表是 `data/wordbooks/exam-frequency.txt`，来源与许可见 [data/wordbooks/README.md](data/wordbooks/README.md)。
 
 后端用 Supabase（Postgres + Auth + Storage），前端只放可公开的 anon key。自建一份的步骤见 [docs/supabase-schema.sql](docs/supabase-schema.sql)。
 
@@ -133,5 +135,7 @@ npx serve .
 ## 许可证
 
 [MIT](LICENSE)。可以自由使用、修改、分发和商用，保留版权声明即可。
+
+例外是 `data/wordbooks/exam-frequency.txt`（真题词频表）：它由 [exam-data/NETEMVocabulary](https://github.com/exam-data/NETEMVocabulary) 与 [exam-data/CETVocabulary](https://github.com/exam-data/CETVocabulary) 的数据整理而来，按 **CC BY-NC-SA 4.0** 共享——可非商业使用、需署名、衍生数据需同许可发布。词书词表本身的来源见 [data/wordbooks/README.md](data/wordbooks/README.md)。
 
 这是个以本地运行为主的工具：不登录时不经过任何服务器，文档和 API 密钥都只存在使用者自己的浏览器里。只有在你主动登录同步之后，词库、文档、译文、批注、问答与阅读设置才会上传到该账号名下，且只有本人能读取。软件按"原样"提供，不附带任何担保——读论文、做笔记这类用途请自行备份。
