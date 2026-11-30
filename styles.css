@@ -1849,6 +1849,162 @@ main {
   letter-spacing: 0.17em;
 }
 
+/* 本机自动备份：词库的另一层保险，放在备份提示卡下面而不是藏进设置里。 */
+.auto-backup {
+  margin-top: 14px;
+  padding: 22px 25px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+.auto-backup-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.auto-backup-head strong {
+  font-size: 13px;
+}
+
+.auto-backup-head p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.auto-backup-head .small-text-button {
+  flex: 0 0 auto;
+}
+
+.auto-backup-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.auto-backup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+.auto-backup-row strong {
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.auto-backup-row span {
+  margin-left: 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.auto-backup-empty {
+  margin: 0;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* 导入备份前先说清楚会发生什么，避免一次点击覆盖整个词库。 */
+.edit-dialog.backup-dialog {
+  width: min(460px, calc(100% - 32px));
+  padding: 26px 26px 22px;
+}
+
+.backup-lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.backup-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 18px 0 14px;
+}
+
+.backup-counts > div {
+  padding: 15px 8px 13px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-soft);
+  text-align: center;
+}
+
+.backup-counts strong {
+  display: block;
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.backup-counts span {
+  display: block;
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.backup-hint {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.backup-dialog .dialog-actions {
+  margin-top: 20px;
+}
+
+/* 320px 上三个按钮和三个数字块会互相挤压，这里单独收窄一档。 */
+@media (max-width: 380px) {
+  .backup-dialog .dialog-heading h2 {
+    font-size: 22px;
+  }
+
+  .backup-counts {
+    gap: 6px;
+  }
+
+  .backup-counts > div {
+    padding: 12px 4px 10px;
+  }
+
+  .backup-counts strong {
+    font-size: 22px;
+  }
+
+  .backup-counts span {
+    margin-top: 5px;
+    font-size: 10px;
+  }
+
+  .backup-dialog .dialog-actions {
+    gap: 6px;
+  }
+
+  .backup-dialog .dialog-actions button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 8px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+
 .mobile-nav {
   display: none;
 }
@@ -2347,6 +2503,52 @@ main {
     flex-wrap: wrap;
     gap: 8px;
   }
+}
+
+/* 存储写满是一条会丢数据的状态：常驻在顶部，不跟着 toast 一起消失。 */
+.storage-banner {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 50%;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: min(560px, calc(100% - 20px));
+  padding: 13px 16px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(227, 140, 110, 0.5);
+  border-radius: 14px;
+  background: var(--coral-soft);
+  box-shadow: var(--shadow);
+  color: var(--coral-deep);
+}
+
+.storage-banner div {
+  display: grid;
+  gap: 3px;
+}
+
+.storage-banner strong {
+  font-size: 12.5px;
+}
+
+.storage-banner span {
+  font-size: 11.5px;
+  opacity: 0.85;
+}
+
+.storage-banner button {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(185, 99, 73, 0.35);
+  border-radius: 9px;
+  background: rgba(255, 253, 248, 0.72);
+  color: var(--coral-deep);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
 }
 
 .toast {

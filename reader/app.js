@@ -2708,13 +2708,29 @@
     state.translationRunning = true;
     state.translationAbort = new AbortController();
     syncTranslationControls();
+    // 一次请求能翻多少段是配置项，进度里要把「还要发几次请求、大概多久」说清楚，
+    // 否则长篇文档看起来像卡住了。
+    const batchSize = Math.min(20, Math.max(1, Number(state.api.batchSize) || 8));
+    const totalBatches = Math.ceil(missing.length / batchSize);
+    const perBatchSec = 9;
+    if (totalBatches >= 8) {
+      showToast(
+        `共 ${missing.length} 段，约 ${totalBatches} 次请求，预计 ${Math.max(1, Math.round((totalBatches * perBatchSec) / 60))} 分钟`,
+        "",
+        null,
+        6000
+      );
+    }
     let completed = 0;
     let failedBatches = 0;
     try {
-      for (let index = 0; index < missing.length; index += 8) {
+      for (let index = 0; index < missing.length; index += batchSize) {
         if (state.translationAbort.signal.aborted) throw new DOMException("Aborted", "AbortError");
-        const batch = missing.slice(index, index + 8);
-        elements.translationStatus.textContent = `正在翻译 ${Math.min(index + batch.length, missing.length)} / ${missing.length}…`;
+        const batch = missing.slice(index, index + batchSize);
+        const batchNo = Math.floor(index / batchSize) + 1;
+        const leftMinutes = ((totalBatches - batchNo + 1) * perBatchSec) / 60;
+        const leftLabel = leftMinutes < 1 ? "不到 1 分钟" : `约 ${Math.ceil(leftMinutes)} 分钟`;
+        elements.translationStatus.textContent = `正在翻译 ${Math.min(index + batch.length, missing.length)} / ${missing.length} · 第 ${batchNo}/${totalBatches} 批 · 还剩${leftLabel}`;
         const results = await translateBlockBatch(batch, state.translationAbort.signal);
         for (const item of results) {
           if (!item.text) {
@@ -3047,22 +3063,41 @@
   async function streamChatCompletion(messages, maxTokens, signal, onDelta) {
     const protocol = apiProvider(state.api.preset).protocol;
     const request = buildApiRequest(state.api, messages, maxTokens, true);
-    const response = await fetch(request.endpoint, {
-      method: "POST",
-      headers: request.headers,
-      signal,
-      body: JSON.stringify(request.body)
-    });
-    if (!response.ok) {
-      const raw = await response.text();
-      let data = {};
+    const retryable = (status) => status === 408 || status === 425 || status === 429 || status >= 500;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    // 流式请求只在还没有吐出任何字之前重试：一旦开始输出，重来会打乱已经显示的内容。
+    let response = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      let networkError = null;
       try {
-        data = JSON.parse(raw);
-      } catch {
-        data = {};
+        response = await fetch(request.endpoint, {
+          method: "POST",
+          headers: request.headers,
+          signal,
+          body: JSON.stringify(request.body)
+        });
+      } catch (error) {
+        networkError = error;
       }
-      throw new Error(`API 请求失败：${apiErrorMessage(data, raw, response.status)}`);
+      if (!networkError && response.ok) break;
+      if (!networkError) {
+        if (!retryable(response.status) || attempt === 2) {
+          const raw = await response.text();
+          let data = {};
+          try {
+            data = JSON.parse(raw);
+          } catch {
+            data = {};
+          }
+          throw new Error(`API 请求失败：${apiErrorMessage(data, raw, response.status)}`);
+        }
+        await response.text().catch(() => "");
+      }
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      if (attempt === 2) throw networkError || new Error("无法连接 AI 接口");
+      await wait(900 * 2 ** attempt + Math.random() * 300);
     }
+    if (!response || !response.ok) throw new Error("无法连接 AI 接口");
     if (!response.body) {
       const fallback = await response.json();
       const content = protocol === "anthropic"
@@ -4087,7 +4122,7 @@
     externalSignal?.addEventListener("abort", abortFromExternal, { once: true });
     try {
       let request = buildApiRequest(config, messages, maxTokens, false);
-      const send = async () => {
+      const sendOnce = async () => {
         const response = await fetch(request.endpoint, {
           method: "POST",
           headers: request.headers,
@@ -4102,6 +4137,38 @@
           data = {};
         }
         return { response, raw, data };
+      };
+
+      const sleep = (ms) => new Promise((resolve, reject) => {
+        if (controller.signal.aborted) {
+          reject(new DOMException("Aborted", "AbortError"));
+          return;
+        }
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(new DOMException("Aborted", "AbortError"));
+        };
+        const timer = setTimeout(() => {
+          controller.signal.removeEventListener("abort", onAbort);
+          resolve();
+        }, ms);
+        controller.signal.addEventListener("abort", onAbort, { once: true });
+      });
+
+      // 翻译是批量的，一次 429 就让整篇停下太亏；退避重试三次再放弃这一批。
+      const retryable = (status) => status === 408 || status === 425 || status === 429 || status >= 500;
+      const backoff = (attempt) => 900 * 2 ** attempt + Math.random() * 300;
+      const send = async () => {
+        for (let attempt = 0; ; attempt += 1) {
+          try {
+            const out = await sendOnce();
+            if (out.response.ok || attempt >= 2 || !retryable(out.response.status)) return out;
+            await sleep(backoff(attempt));
+          } catch (error) {
+            if (error?.name === "AbortError" || attempt >= 2) throw error;
+            await sleep(backoff(attempt));
+          }
+        }
       };
 
       let result = await send();
@@ -6300,6 +6367,19 @@
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
 
+  // 阅读器和生词卡同源：在 iOS 上申请持久化存储，Safari 才不会把「七天没访问」
+  // 的站点数据整片清空（译文、批注、文档都在这份存储里）。
+  function ensurePersistentStorage() {
+    try {
+      if (!navigator.storage?.persist) return;
+      navigator.storage.persisted?.().then((already) => {
+        if (!already) navigator.storage.persist().catch(() => {});
+      }).catch(() => {});
+    } catch {
+      /* 不支持就算了 */
+    }
+  }
+
   applyReaderSettings();
   const apiDeepLink = new URLSearchParams(location.search).get("api") === "1";
   elements.outlineList.innerHTML = `<p class="outline-empty">导入文档后，这里会显示标题目录。</p>`;
@@ -6312,4 +6392,5 @@
     window.setTimeout(openApiDialog, 160);
   }
   registerServiceWorker();
+  ensurePersistentStorage();
 })();

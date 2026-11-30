@@ -545,6 +545,17 @@
     exportButton: document.querySelector("#exportButton"),
     importBackupButton: document.querySelector("#importBackupButton"),
     backupInput: document.querySelector("#backupInput"),
+    autoBackupList: document.querySelector("#autoBackupList"),
+    backupDialog: document.querySelector("#backupDialog"),
+    backupLead: document.querySelector("#backupLead"),
+    backupAddCount: document.querySelector("#backupAddCount"),
+    backupUpdateCount: document.querySelector("#backupUpdateCount"),
+    backupStayCount: document.querySelector("#backupStayCount"),
+    backupMergeButton: document.querySelector("#backupMerge"),
+    backupReplaceButton: document.querySelector("#backupReplace"),
+    backupCancelButton: document.querySelector("#backupCancel"),
+    backupCloseButton: document.querySelector("#backupCloseButton"),
+    autoBackupNow: document.querySelector("#autoBackupNow"),
     editDialog: document.querySelector("#editDialog"),
     editForm: document.querySelector("#editForm"),
     editWordId: document.querySelector("#editWordId"),
@@ -1412,13 +1423,67 @@
     };
   }
 
+  // localStorage 写满时 setItem 会直接抛错，界面却看不出来：用户以为存上了，
+  // 刷新之后词就没了。所有写入统一走这里，写失败要明确说出来。
+  function isQuotaError(error) {
+    if (!error) return false;
+    return error.name === "QuotaExceededError"
+      || error.name === "NS_ERROR_DOM_QUOTA_REACHED"
+      || error.code === 22
+      || error.code === 1014;
+  }
+
+  let storageWarned = false;
+
+  // 写失败不能只靠 toast：紧接着的成功提示会把它盖掉，用户看到的还是「已保存」。
+  // 这里挂一条常驻横幅，直到刷新页面为止。
+  function showStorageBanner() {
+    if (document.querySelector("#storageFullBanner")) return;
+    const bar = document.createElement("div");
+    bar.className = "storage-banner";
+    bar.id = "storageFullBanner";
+    bar.setAttribute("role", "alert");
+    bar.innerHTML = '<div><strong>本机存储已满，刚才的改动没有保存</strong><span>先导出备份，再清理旧数据。</span></div><button type="button">导出备份</button>';
+    bar.querySelector("button").addEventListener("click", exportBackup);
+    document.body.appendChild(bar);
+    // 顶栏是吸顶的，横幅要落在它下面，别把导航盖住。
+    const barHeight = document.querySelector(".topbar")?.getBoundingClientRect().height || 0;
+    bar.style.top = `calc(${Math.round(barHeight) + 8}px + env(safe-area-inset-top))`;
+  }
+
+  function writeLocal(key, value, label = "改动") {
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch (error) {
+      if (isQuotaError(error)) {
+        showStorageBanner();
+        if (!storageWarned) {
+          storageWarned = true;
+          // 让调用方的「已保存」提示先出现，再把这条覆盖上去。
+          window.setTimeout(() => {
+            showToast(
+              `浏览器存储已满，${label}没有保存。先导出备份，再清理旧数据。`,
+              "导出备份",
+              exportBackup,
+              9000
+            );
+          }, 60);
+        }
+      } else {
+        showToast(`当前浏览器不允许保存${label}，可能正处在无痕模式`);
+      }
+      return false;
+    }
+  }
+
   function saveWords() {
-    localStorage.setItem(WORDS_KEY, JSON.stringify(state.words));
+    if (writeLocal(WORDS_KEY, JSON.stringify(state.words), "词库")) scheduleAutoBackup();
     markLocalChange();
   }
 
   function saveSettings() {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+    writeLocal(SETTINGS_KEY, JSON.stringify(state.settings), "设置");
     markLocalChange();
   }
 
@@ -1433,7 +1498,7 @@
       batchSize: state.api.batchSize,
       roles: state.api.roles
     };
-    localStorage.setItem(API_CONFIG_KEY, JSON.stringify(persisted));
+    writeLocal(API_CONFIG_KEY, JSON.stringify(persisted), "接口配置");
   }
 
   function isApiConfigured() {
@@ -1858,7 +1923,10 @@
       });
 
       if (viewName === "study") renderStudy();
-      if (viewName === "archive") renderArchive();
+      if (viewName === "archive") {
+        renderArchive();
+        renderAutoBackups().catch(() => {});
+      }
       if (viewName === "books") {
         renderBookShelf();
         if (getActiveBook() && !elements.bookPanel.hidden) renderBookList();
@@ -3422,7 +3490,7 @@
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       let request = buildApiRequest(config, messages, maxTokens, false);
-      const send = async () => {
+      const sendOnce = async () => {
         const response = await fetch(request.endpoint, {
           method: "POST",
           headers: request.headers,
@@ -3437,6 +3505,38 @@
           data = {};
         }
         return { response, raw, data };
+      };
+
+      const sleep = (ms) => new Promise((resolve, reject) => {
+        if (controller.signal.aborted) {
+          reject(new DOMException("Aborted", "AbortError"));
+          return;
+        }
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(new DOMException("Aborted", "AbortError"));
+        };
+        const timer = setTimeout(() => {
+          controller.signal.removeEventListener("abort", onAbort);
+          resolve();
+        }, ms);
+        controller.signal.addEventListener("abort", onAbort, { once: true });
+      });
+
+      // 429 和 5xx 是常态，不是配置错误：退避重试三次再报错。
+      const retryable = (status) => status === 408 || status === 425 || status === 429 || status >= 500;
+      const backoff = (attempt) => 900 * 2 ** attempt + Math.random() * 300;
+      const send = async () => {
+        for (let attempt = 0; ; attempt += 1) {
+          try {
+            const out = await sendOnce();
+            if (out.response.ok || attempt >= 2 || !retryable(out.response.status)) return out;
+            await sleep(backoff(attempt));
+          } catch (error) {
+            if (error?.name === "AbortError" || attempt >= 2) throw error;
+            await sleep(backoff(attempt));
+          }
+        }
       };
 
       let result = await send();
@@ -4096,6 +4196,229 @@
     return true;
   }
 
+  // iOS Safari 会清掉「七天没再访问」的站点存储，词库、译文和批注会一起消失。
+  // 申请持久化能让浏览器尽量保留；被拒绝也不影响使用，只是没这层保险。
+  async function ensurePersistentStorage() {
+    try {
+      if (navigator.storage?.persisted && (await navigator.storage.persisted())) return true;
+      if (navigator.storage?.persist) return await navigator.storage.persist();
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
+  async function reportStorageUsage() {
+    try {
+      if (!navigator.storage?.estimate) return;
+      const { usage = 0, quota = 0 } = await navigator.storage.estimate();
+      if (quota > 0 && usage / quota > 0.85) {
+        showToast("本机存储快满了，建议现在导出一份备份", "导出备份", exportBackup, 9000);
+      }
+    } catch {
+      /* 拿不到用量就算了 */
+    }
+  }
+
+  // ---- 自动备份 -------------------------------------------------------------
+  // 词库放在 localStorage 里，一次误清理就全没了。这里每周在本机留一份快照，
+  // 存在 IndexedDB 而不是 localStorage，避免备份本身把剩下的空间吃掉。
+  const BACKUP_DB_NAME = "cizhe.backups";
+  const BACKUP_STORE = "snapshots";
+  const BACKUP_INTERVAL = 7 * 24 * 60 * 60 * 1000;
+  const BACKUP_KEEP = 3;
+  let backupDbPromise = null;
+  let autoBackupTimer = 0;
+  let pendingBackup = null;
+
+  function openBackupDb() {
+    if (backupDbPromise) return backupDbPromise;
+    backupDbPromise = new Promise((resolve, reject) => {
+      if (!("indexedDB" in window)) {
+        reject(new Error("当前浏览器不支持本机备份"));
+        return;
+      }
+      const request = indexedDB.open(BACKUP_DB_NAME, 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(BACKUP_STORE)) {
+          db.createObjectStore(BACKUP_STORE, { keyPath: "id" });
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => {
+        backupDbPromise = null;
+        reject(request.error);
+      };
+    });
+    return backupDbPromise;
+  }
+
+  async function readAutoBackups() {
+    const db = await openBackupDb();
+    return new Promise((resolve) => {
+      const tx = db.transaction(BACKUP_STORE, "readonly");
+      const request = tx.objectStore(BACKUP_STORE).getAll();
+      request.onsuccess = () => {
+        const list = Array.isArray(request.result) ? request.result : [];
+        resolve(list.sort((a, b) => Number(b.createdAt) - Number(a.createdAt)));
+      };
+      request.onerror = () => resolve([]);
+    });
+  }
+
+  async function writeAutoBackup() {
+    if (!state.words.length) return null;
+    const db = await openBackupDb();
+    const payload = { app: "遮词", version: 1, exportedAt: new Date().toISOString(), words: state.words };
+    const serialized = JSON.stringify(payload.words);
+    const signature = `${state.words.length}:${serialized.length}:${smallHash(serialized)}`;
+    const previous = (await readAutoBackups())[0];
+    if (previous && previous.signature === signature) return { ...previous, skipped: true };
+    const record = {
+      id: `auto-${Date.now()}`,
+      createdAt: Date.now(),
+      count: state.words.length,
+      signature,
+      payload
+    };
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(BACKUP_STORE, "readwrite");
+      tx.objectStore(BACKUP_STORE).put(record);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    const extra = (await readAutoBackups()).slice(BACKUP_KEEP);
+    if (extra.length) {
+      await new Promise((resolve) => {
+        const tx = db.transaction(BACKUP_STORE, "readwrite");
+        const store = tx.objectStore(BACKUP_STORE);
+        extra.forEach((item) => store.delete(item.id));
+        tx.oncomplete = resolve;
+        tx.onerror = resolve;
+      });
+    }
+    renderAutoBackups();
+    return record;
+  }
+
+  // 存一次词库就排一次队，但真正落盘是防抖之后：连续编辑不会写出一堆相同快照。
+  function scheduleAutoBackup() {
+    window.clearTimeout(autoBackupTimer);
+    autoBackupTimer = window.setTimeout(() => {
+      runAutoBackupIfDue().catch(() => {});
+    }, 4000);
+  }
+
+  async function runAutoBackupIfDue() {
+    if (!state.words.length) return;
+    try {
+      const list = await readAutoBackups();
+      const last = Number(list[0]?.createdAt) || 0;
+      if (Date.now() - last < BACKUP_INTERVAL) return;
+      await writeAutoBackup();
+    } catch {
+      // 备份失败不该影响正常使用
+    }
+  }
+
+  // 只用来判断「词库有没有变」的轻量哈希，不参与任何数据校验。
+  function smallHash(text) {
+    let hash = 5381;
+    for (let index = 0; index < text.length; index += 1) {
+      hash = ((hash << 5) + hash + text.charCodeAt(index)) | 0;
+    }
+    return (hash >>> 0).toString(36);
+  }
+
+  function formatBackupTime(stamp) {
+    const time = Number(stamp) || 0;
+    if (!time) return "未知时间";
+    const diff = Date.now() - time;
+    if (diff >= 0 && diff < 60 * 1000) return "刚刚";
+    if (diff >= 0 && diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)} 分钟前`;
+    if (diff >= 0 && diff < 24 * 60 * 60 * 1000) return `${Math.floor(diff / 3600000)} 小时前`;
+    const date = new Date(time);
+    if (!Number.isFinite(date.getTime())) return "未知时间";
+    const pad = (value) => String(value).padStart(2, "0");
+    return `${date.getMonth() + 1} 月 ${date.getDate()} 日 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  async function renderAutoBackups() {
+    if (!elements.autoBackupList) return;
+    let list = [];
+    try {
+      list = await readAutoBackups();
+    } catch {
+      list = [];
+    }
+    if (!list.length) {
+      elements.autoBackupList.innerHTML = '<p class="auto-backup-empty">还没有自动备份。词库有改动时，每 7 天会在这台设备上留一份。</p>';
+      return;
+    }
+    elements.autoBackupList.innerHTML = list
+      .map((item) => `
+        <div class="auto-backup-row">
+          <div>
+            <strong>${formatBackupTime(item.createdAt)}</strong>
+            <span>${Number(item.count) || 0} 个词</span>
+          </div>
+          <button class="small-text-button" type="button" data-backup-restore="${escapeHtml(item.id)}">恢复</button>
+        </div>
+      `)
+      .join("");
+  }
+
+  // 导入与恢复都先问一句「合并还是替换」，不再一言不合覆盖整个词库。
+  function openBackupDialog(words, meta = {}) {
+    pendingBackup = { words, meta };
+    const existing = new Map(
+      state.words.map((word) => [String(word.term || "").trim().toLowerCase(), word])
+    );
+    let added = 0;
+    let updated = 0;
+    words.forEach((word) => {
+      const key = String(word.term || "").trim().toLowerCase();
+      const current = existing.get(key);
+      if (!current) {
+        added += 1;
+        return;
+      }
+      if (wordStamp(word) > wordStamp(current)) updated += 1;
+      existing.delete(key);
+    });
+    elements.backupAddCount.textContent = String(added);
+    elements.backupUpdateCount.textContent = String(updated);
+    elements.backupStayCount.textContent = String(existing.size);
+    elements.backupLead.textContent = meta.from === "auto"
+      ? `这份自动备份来自 ${formatBackupTime(meta.createdAt)}，共 ${words.length} 个词。`
+      : `这份备份共 ${words.length} 个词，当前词库有 ${state.words.length} 个。`;
+    if (!elements.backupDialog.open) elements.backupDialog.showModal();
+  }
+
+  function closeBackupDialog() {
+    pendingBackup = null;
+    elements.backupDialog.close();
+  }
+
+  function applyBackup(mode) {
+    if (!pendingBackup) return;
+    const incoming = pendingBackup.words;
+    const before = state.words.length;
+    state.words = mode === "replace"
+      ? incoming
+      : mergeWordLists(state.words, incoming);
+    saveWords();
+    renderAll();
+    renderAutoBackups();
+    const after = state.words.length;
+    const label = mode === "replace"
+      ? `已替换为 ${after} 个单词`
+      : `已合并：${before} → ${after} 个单词`;
+    closeBackupDialog();
+    showToast(label, "", null, 5000);
+  }
+
   function exportBackup() {
     const payload = {
       app: "遮词",
@@ -4123,11 +4446,9 @@
       const parsed = JSON.parse(text);
       const incoming = Array.isArray(parsed) ? parsed : parsed.words;
       if (!Array.isArray(incoming)) throw new Error("备份文件格式不正确");
-      if (state.words.length && !window.confirm("导入备份会替换当前词库，是否继续？")) return;
-      state.words = incoming.filter(isValidWord).map(normalizeWord);
-      saveWords();
-      renderAll();
-      showToast(`已恢复 ${state.words.length} 个单词`);
+      const words = incoming.filter(isValidWord).map(normalizeWord);
+      if (!words.length) throw new Error("这份备份里没有可导入的单词");
+      openBackupDialog(words, { from: "file", exportedAt: parsed.exportedAt });
     } catch (error) {
       showToast(error.message || "无法读取备份文件");
     } finally {
@@ -4587,6 +4908,49 @@
     elements.importBackupButton.addEventListener("click", () => elements.backupInput.click());
     elements.backupInput.addEventListener("change", () => importBackup(elements.backupInput.files[0]));
 
+    elements.backupMergeButton.addEventListener("click", () => applyBackup("merge"));
+    elements.backupReplaceButton.addEventListener("click", () => applyBackup("replace"));
+    elements.backupCancelButton.addEventListener("click", closeBackupDialog);
+    elements.backupCloseButton.addEventListener("click", closeBackupDialog);
+    elements.backupDialog.addEventListener("cancel", () => {
+      pendingBackup = null;
+    });
+    elements.backupDialog.addEventListener("click", (event) => {
+      if (event.target === elements.backupDialog) closeBackupDialog();
+    });
+
+    elements.autoBackupNow?.addEventListener("click", async () => {
+      try {
+        const record = await writeAutoBackup();
+        if (!record) {
+          showToast("词库还是空的，先添加几个单词");
+          return;
+        }
+        showToast(record.skipped ? "和上一份备份一致，没有重复保存" : "已在这台设备留存一份备份");
+      } catch {
+        showToast("本机备份失败，浏览器可能不允许存储");
+      }
+    });
+
+    elements.autoBackupList?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-backup-restore]");
+      if (!button) return;
+      const id = button.dataset.backupRestore;
+      readAutoBackups()
+        .then((list) => {
+          const item = list.find((entry) => entry.id === id);
+          if (!item || !item.payload || !Array.isArray(item.payload.words)) {
+            showToast("这份备份已经读不到了");
+            return;
+          }
+          openBackupDialog(
+            item.payload.words.map(normalizeWord),
+            { from: "auto", createdAt: item.createdAt }
+          );
+        })
+        .catch(() => showToast("读取本机备份失败"));
+    });
+
     elements.toastAction.addEventListener("click", () => {
       const callback = toastCallback;
       toastCallback = null;
@@ -4647,5 +5011,8 @@
     window.setTimeout(openApiDialog, 100);
   }
   registerServiceWorker();
+  ensurePersistentStorage().then(() => reportStorageUsage());
+  runAutoBackupIfDue().catch(() => {});
+  renderAutoBackups().catch(() => {});
   initAccount();
 })();
