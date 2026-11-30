@@ -1128,6 +1128,24 @@ body.is-resizing-panels {
   font-size: 10px;
 }
 
+/* 没有现成材料时的示例入口：跟着拖拽区走，不抢主按钮的位置 */
+.sample-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  margin: 10px 0 0;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.sample-hint .text-button {
+  min-height: 28px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
 .paste-divider::before,
 .paste-divider::after {
   flex: 1;

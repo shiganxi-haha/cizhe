@@ -1,15 +1,20 @@
 // 遮词 · 新手引导（聚光灯逐步版）
 //
-// 触发：未写过 cizhe.onboard.v1 标记，且本机词库为空。
+// 一个引擎，两套步骤：页面在加载本文件之前设置 window.CIZHE_ONBOARD 即可接管
+// （见 reader/onboard-steps.js）。没设就用下面的首页步骤。
+//   可选字段：flagKey 完成标记键、gate() 已用过就跳过引导、steps 步骤数组、
+//            revisit 完成卡里的「重看」指引文案。
+// 触发：未写过完成标记，且 gate() 返回 false。
 // 强制：?onboard=1 重看，?onboard=0 关闭；预览参数（preview/seed/demo）下一律不启动。
-// 规则：除「配 AI」外每一步都能跳过；「配 AI」必须真的配置成功才继续。
+// 规则：除标记 allowSkip: false 的步骤外都能跳过；这类步骤必须真的完成才继续。
 // 防误触：跳过要二次确认（「继续看」占住原位）、确认后 450ms 内不可点、连点只推进一步、
-//        退出引导要连点两下且在 3 秒内有效。完成状态靠现有 DOM 判定
-//        （#apiStatusDot 的 is-configured、#accountSignedIn 的 hidden），不侵入主逻辑。
+//        退出引导要连点两下且在 3 秒内有效。完成状态靠现有 DOM 判定，不侵入主逻辑。
 (() => {
   "use strict";
 
-  const FLAG_KEY = "cizhe.onboard.v1";
+  const CONF = (typeof window !== "undefined" && window.CIZHE_ONBOARD) || {};
+  const FLAG_KEY = CONF.flagKey || "cizhe.onboard.v1";
+  const REVISIT = CONF.revisit || "教程页底部有「重看新手引导」";
   const WORDS_KEY = "cizhe.words.v1";
   const STYLE_ID = "cz-tour-style";
 
@@ -33,9 +38,22 @@
     return Boolean(el && !el.hidden);
   }
 
+  // 老用户不打扰：首页看词库是否为空，阅读器看有没有读过文档（由 CONF.gate 给）
+  function startBlocked() {
+    let hit = wordCount() > 0;
+    if (typeof CONF.gate === "function") {
+      try {
+        hit = Boolean(CONF.gate());
+      } catch {
+        hit = false;
+      }
+    }
+    return hit;
+  }
+
   if (!forced) {
     if (localStorage.getItem(FLAG_KEY)) return;
-    if (wordCount() > 0) {
+    if (startBlocked()) {
       localStorage.setItem(FLAG_KEY, "done");
       return;
     }
@@ -43,7 +61,8 @@
 
   // 四步固定，不再按「是否已做过」把步骤裁掉——裁掉的后果是重看时只剩一步，
   // 点一下就走到结尾，看起来像「被跳过整个教程」。做过的步骤改成「已完成 + 下一步」。
-  const STEPS = [
+  function homeSteps() {
+    return [
     {
       id: "demo",
       target: "#loadDemoButton",
@@ -93,7 +112,10 @@
       doneBody: "当前是登录状态，同步开着，点「完成」收尾。",
       doneAction: "完成"
     }
-  ];
+    ];
+  }
+
+  const STEPS = Array.isArray(CONF.steps) && CONF.steps.length ? CONF.steps : homeSteps();
 
   const CSS = `
   .cz-tour { position: fixed; inset: 0; z-index: 999990; pointer-events: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
@@ -229,8 +251,8 @@
       if (skippedNames.length) bits.push(`跳过了「${skippedNames.join("」「")}」这一步`);
       if (missingSteps.length) bits.push(`「${missingSteps.join("」「")}」的入口没找到`);
       const tail = bits.length
-        ? `<p>${bits.join("，")}。想补上，教程页底部有「重看新手引导」。</p>`
-        : '<p>想再看一遍，教程页底部有「重看新手引导」。</p>';
+        ? `<p>${bits.join("，")}。想补上，${REVISIT}。</p>`
+        : `<p>想再看一遍，${REVISIT}。</p>`;
       ui.bubble.innerHTML = '<div class="cz-tour-kicker"><span>新手引导</span><b>完成</b></div>'
         + '<h3>可以开始用了</h3>'
         + tail
@@ -462,6 +484,8 @@
       const target = targetOf(current);
       if (isVisible(target)) break;
       if (tries < WAIT_TRIES) {
+        // 目标还没出现时给一句反馈，否则气泡会「僵」在原地，看着像没反应
+        if (tries >= 3 && ui.hint) ui.hint.textContent = "正在找这一步的入口…";
         window.setTimeout(() => {
           if (mine !== stepToken) return;
           showStep(tries + 1, mine);

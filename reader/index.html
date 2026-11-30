@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=65">
+  <link rel="stylesheet" href="./styles.css?v=66">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -103,6 +103,7 @@
         <div class="library-hero-actions">
           <a class="secondary-button" href="../guide.html" style="text-decoration: none;">使用教程</a>
           <button class="secondary-button" id="openDataManagementButton">数据备份</button>
+          <button class="secondary-button" id="readerSampleButton">读一篇示例</button>
           <button class="primary-button" id="libraryImportButton">导入新文档</button>
         </div>
       </div>
@@ -208,6 +209,7 @@
               <p>支持 TXT、Markdown、PDF、DOCX。也可以把文件拖到这里。</p>
               <button class="primary-button" id="chooseFileButton">选择文件</button>
             </div>
+            <p class="sample-hint">没有现成材料？<button class="text-button" type="button" id="readerSampleInline">先读一篇示例短文 →</button></p>
             <div class="import-progress" id="importProgress" hidden>
               <div class="import-progress-heading">
                 <strong id="importProgressTitle">正在解析文档</strong>
@@ -218,7 +220,6 @@
             </div>
 
             <div class="paste-divider"><span>或者直接粘贴</span></div>
-
             <label class="field-label" for="documentTitleInput">文档标题 <span>可选</span></label>
             <input class="text-field" id="documentTitleInput" type="text" placeholder="例如：The Economist · 今日文章">
             <label class="field-label" for="pasteInput">英文文本</label>
@@ -808,10 +809,12 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../vendor/supabase.js?v=65"></script>
-  <script src="../cloud.config.js?v=65"></script>
-  <script src="../vendor/cloud-adapter.js?v=65"></script>
-  <script src="./app.js?v=65"></script>
-  <script src="./sync.js?v=65"></script>
+  <script src="../vendor/supabase.js?v=66"></script>
+  <script src="../cloud.config.js?v=66"></script>
+  <script src="../vendor/cloud-adapter.js?v=66"></script>
+  <script src="./app.js?v=66"></script>
+  <script src="./sync.js?v=66"></script>
+  <script src="./onboard-steps.js?v=66"></script>
+  <script src="../vendor/onboard.js?v=66"></script>
 </body>
 </html>
