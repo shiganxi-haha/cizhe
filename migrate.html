@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<!--
+  旧域名迁移提示页（一次性用途，不属于新版站点）。
+  发布方式：把本文件临时复制成 index.html，用 sites 发布到旧应用
+  （cizhe.app.workbuddy.host，appId wbapp_tPA64Oi6tlVjs44BAAhFJT，绑定目录就是本仓库），
+  发布后立刻用 git 还原 index.html —— 旧沙箱已保存副本，本地还原不影响线上。
+  新版站点不会链接到这里；本页带 noindex。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>遮词已搬家 · 请前往新地址</title>
+<style>
+  :root {
+    --paper: #f3eee4;
+    --surface: #fffdf8;
+    --ink: #25231f;
+    --muted: #746f65;
+    --faint: #a49d91;
+    --line: rgba(55, 50, 42, 0.13);
+    --green: #2e5f4d;
+    --green-deep: #224738;
+    --green-soft: #dce8df;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --serif: "Iowan Old Style", "Baskerville", "Times New Roman", Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 20px;
+    color: var(--ink);
+    font-family: var(--sans);
+    background:
+      radial-gradient(circle at 9% 0%, rgba(227, 140, 110, 0.11), transparent 30rem),
+      radial-gradient(circle at 94% 12%, rgba(46, 95, 77, 0.1), transparent 34rem),
+      var(--paper);
+    -webkit-text-size-adjust: 100%;
+  }
+  .card {
+    width: 100%;
+    max-width: 560px;
+    padding: 44px 40px 36px;
+    border: 1px solid var(--line);
+    border-radius: 26px;
+    background: var(--surface);
+    box-shadow: 0 18px 50px rgba(55, 47, 36, 0.08);
+  }
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-bottom: 28px;
+    color: var(--faint);
+    font-size: 12px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+  }
+  .brand strong { color: var(--green); font-size: 15px; letter-spacing: 0.04em; }
+  h1 {
+    margin: 0 0 14px;
+    font-family: var(--serif);
+    font-size: clamp(30px, 6vw, 40px);
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+  }
+  p { margin: 0 0 12px; color: var(--muted); font-size: 15px; line-height: 1.75; }
+  .target {
+    display: block;
+    margin: 22px 0 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--green-soft);
+    color: var(--green-deep);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13.5px;
+    line-height: 1.5;
+    word-break: break-all;
+    text-decoration: none;
+  }
+  .target:hover { border-color: var(--green); }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 22px; }
+  .go {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 13px 22px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--green);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  .go:hover { background: var(--green-deep); }
+  .stay {
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 12px 18px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .stay:hover { border-color: var(--muted); color: var(--ink); }
+  .timer { margin-top: 18px; color: var(--faint); font-size: 13px; }
+  .timer b { color: var(--green-deep); font-weight: 600; }
+  .foot {
+    margin-top: 28px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    color: var(--faint);
+    font-size: 12.5px;
+    line-height: 1.8;
+  }
+  .foot a { color: var(--green); text-decoration: none; }
+  .foot a:hover { text-decoration: underline; }
+  @media (max-width: 480px) {
+    .card { padding: 32px 22px 26px; border-radius: 20px; }
+    .actions { gap: 10px; }
+    .go, .stay { width: 100%; justify-content: center; }
+  }
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="brand"><strong>遮词</strong> 阅读生词卡</div>
+
+  <h1>遮词搬家了。</h1>
+  <p>这个旧地址不再更新，所有词库、阅读进度和批注都在新地址上，用同一个邮箱登录即可继续。</p>
+
+  <a class="target" href="https://shiganxi-haha.github.io/cizhe/">https://shiganxi-haha.github.io/cizhe/</a>
+
+  <div class="actions">
+    <a class="go" href="https://shiganxi-haha.github.io/cizhe/">现在就去新站 →</a>
+    <button class="stay" id="stay" type="button">先不跳转</button>
+  </div>
+
+  <p class="timer" id="timer"><b>5</b> 秒后自动前往新站。</p>
+
+  <div class="foot">
+    阅读器在 <a href="https://shiganxi-haha.github.io/cizhe/reader/">新站 /reader/</a>，教程在
+    <a href="https://shiganxi-haha.github.io/cizhe/guide.html">/guide.html</a>。旧地址的数据已停止同步，请不要在这里继续录入。
+  </div>
+</main>
+
+<script>
+(function () {
+  var TARGET = "https://shiganxi-haha.github.io/cizhe/";
+  var remain = 5;
+  var timerEl = document.getElementById("timer");
+  var stayBtn = document.getElementById("stay");
+  var stopped = false;
+
+  var id = setInterval(function () {
+    if (stopped) return;
+    remain -= 1;
+    if (remain <= 0) {
+      clearInterval(id);
+      location.replace(TARGET);
+      return;
+    }
+    timerEl.innerHTML = "<b>" + remain + "</b> 秒后自动前往新站。";
+  }, 1000);
+
+  stayBtn.addEventListener("click", function () {
+    stopped = true;
+    clearInterval(id);
+    stayBtn.disabled = true;
+    stayBtn.textContent = "已取消跳转";
+    timerEl.textContent = "可以点上面的链接自己过去。";
+  });
+})();
+</script>
+</body>
+</html>
