@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=20">
+  <link rel="stylesheet" href="./styles.css?v=21">
   <title>遮词 · 阅读生词卡</title>
 </head>
 <body>
@@ -691,8 +691,8 @@
           登录后，换手机或换电脑打开同一个网址，词库和设置会自动回到这里。不登录也能继续用，数据只留在当前设备。
         </p>
 
-        <label class="field-label" for="accountPhone">手机号</label>
-        <input class="text-field" id="accountPhone" type="tel" inputmode="numeric" maxlength="11" autocomplete="tel" placeholder="11 位手机号">
+        <label class="field-label" for="accountEmail">邮箱</label>
+        <input class="text-field" id="accountEmail" type="email" inputmode="email" autocomplete="email" spellcheck="false" placeholder="you@example.com">
 
         <label class="field-label" for="accountPassword">密码</label>
         <input class="text-field" id="accountPassword" type="password" minlength="6" autocomplete="current-password" placeholder="至少 6 位">
@@ -702,7 +702,7 @@
         <button class="primary-button account-submit" type="button" id="accountVerify">登录</button>
         <button class="small-text-button account-switch" type="button" id="accountSwitchMode">还没有账号？注册一个</button>
 
-        <p class="account-note">手机号只作为账号，不会显示给其他人。密码忘了目前只能由站长在后台重置，建议存在密码管理器里。</p>
+        <p class="account-note">邮箱只作为账号，不会显示给其他人。密码忘了目前只能由站长在后台重置，建议存在密码管理器里。</p>
       </div>
     </div>
 
@@ -722,9 +722,9 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=20"></script>
-  <script src="./cloud.config.js?v=20"></script>
-  <script src="./vendor/cloud-adapter.js?v=20"></script>
-  <script src="./app.js?v=20"></script>
+  <script src="./vendor/supabase.js?v=21"></script>
+  <script src="./cloud.config.js?v=21"></script>
+  <script src="./vendor/cloud-adapter.js?v=21"></script>
+  <script src="./app.js?v=21"></script>
 </body>
 </html>

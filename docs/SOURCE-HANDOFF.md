@@ -6,7 +6,7 @@
 - 当前源码版本：v62（阅读器）· 首页资源 v20
 - 公开仓库：https://github.com/shiganxi-haha/cizhe
 - 部署地址：https://shiganxi-haha.github.io/cizhe/（GitHub Pages）
-- 后端：Supabase（Postgres + Auth 手机号密码 + Storage），配置见 `cloud.config.js`
+- 后端：Supabase（Postgres + Auth 邮箱密码 + Storage），配置见 `cloud.config.js`
 - 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
 - 使用教程：`guide.html`（站内静态页，8 节；第 2 节专门讲「连接 AI」——供应商对照、拿 Key、四个字段、测试连接、费用、密钥存放位置、报错对照表）。入口：首页顶栏绿色「教程」按钮 + 页头可关闭的提示条 + 页脚，阅读器书库头部。教程本身无 JS 依赖，内容改动不用动 app.js
 - **账号同步专用地址**：https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ —— 云服务按精确 Origin 放行，只有这个域名能登录；GitHub Pages 上登录会被云端以 `origin is not allowed for this client` 拒绝，页面会显示搬迁引导（导出备份 + 跳转正式网址）
@@ -324,7 +324,7 @@ ability<TAB>n. 能力，能耐；才能<TAB>əˈbiliti
 - 客户端：`vendor/supabase.js`（官方 UMD 构建，随仓库分发，不走 CDN——CDN 挂掉会阻塞整页脚本）
 - 适配层：`vendor/cloud-adapter.js` —— 把 Supabase 包装成站点原本用的那套接口（`auth` / `database` / `storage`），换后端只替换这一个文件
 - 配置：`cloud.config.js` 里的 `window.CIZHE_CLOUD_CONFIG`（项目 URL + anon key + 桶名），都是可公开的前端凭据
-- 登录方式：手机号 + 密码（`signUp` / `signInWithPassword`）。Supabase 的 `phone` 必须是 E.164（`+86…`），适配层负责补前缀；注册依赖后台关闭 "Enable phone confirmations"
+- 登录方式：邮箱 + 密码（`signUp` / `signInWithPassword`）。**注册依赖后台关闭 "Confirm email"**，否则 signUp 只返回 user、不返回 session。原先规划的「手机号 + 密码」在 Supabase 上走不通——`phone` 标识必须先启用 Phone provider，而该页面强制要求填 Twilio 凭据（`phone_provider_disabled`，实测 400）；适配层保留了 `phone` 分支与 `toE164()`，将来接入短信通道可直接复用
 - 未登录一律不发请求；打开弹窗时先做一次**只读探测**。Supabase 对未登录请求返回的是空结果而不是 403，探测失败只提示一次，不锁表单
 - 不在前端保存任何长期密钥；DeepSeek API 密钥始终只留本机 `localStorage`
 

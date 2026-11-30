@@ -41,14 +41,26 @@
     return `${PHONE_PREFIX}${digits}`;
   }
 
+  // 登录标识统一走邮箱；phone 分支保留给未来接入短信通道时用。
+  function credentials({ email, phone, password }) {
+    const payload = { password };
+    const mail = String(email || "").trim().toLowerCase();
+    if (mail) {
+      payload.email = mail;
+    } else if (phone) {
+      payload.phone = toE164(phone);
+    }
+    return payload;
+  }
+
   function createAuth(client) {
     return {
-      async signUp({ phone, password }) {
-        return wrap(client.auth.signUp({ phone: toE164(phone), password }));
+      async signUp(params) {
+        return wrap(client.auth.signUp(credentials(params)));
       },
 
-      async signInWithPassword({ phone, password }) {
-        return wrap(client.auth.signInWithPassword({ phone: toE164(phone), password }));
+      async signInWithPassword(params) {
+        return wrap(client.auth.signInWithPassword(credentials(params)));
       },
 
       // 站点期望 data 直接是 session 对象（带 user），这里把 Supabase 的
@@ -103,14 +115,18 @@
 
   function createCloud(options = {}) {
     const config = window.CIZHE_CLOUD_CONFIG || {};
-    const url = String(options.url || config.url || "").trim();
+    // 容错：接受带 /rest/v1/ 后缀或结尾斜杠的写法，统一成站点根地址。
+    const url = String(options.url || config.url || "")
+      .trim()
+      .replace(/\/+$/, "")
+      .replace(/\/rest\/v1$/, "");
     const anonKey = String(options.anonKey || config.anonKey || "").trim();
     const bucket = options.bucket || config.bucket || DEFAULT_BUCKET;
 
     if (!window.supabase || typeof window.supabase.createClient !== "function") {
       throw new Error("Supabase 客户端没有加载成功");
     }
-    if (!/^https:\/\/.+\.supabase\.co$/.test(url) || !anonKey || anonKey.startsWith("YOUR-")) {
+    if (!/^https:\/\/.+\.supabase\.co$/.test(url) || !anonKey || /^YOUR-/.test(anonKey)) {
       throw new Error("后端还没配置好：请在 cloud.config.js 里填 Supabase 项目地址和 anon key");
     }
 

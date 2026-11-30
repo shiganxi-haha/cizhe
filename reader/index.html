@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=62">
+  <link rel="stylesheet" href="./styles.css?v=63">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -521,8 +521,8 @@
           登录后，文档、原文、译文、批注、问答和阅读设置都会跟着账号走。换一台设备登录同一账号，进度还在原处。
         </p>
 
-        <label class="field-label" for="readerAccountPhone">手机号</label>
-        <input class="text-field" id="readerAccountPhone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="11 位手机号">
+        <label class="field-label" for="readerAccountEmail">邮箱</label>
+        <input class="text-field" id="readerAccountEmail" type="email" inputmode="email" autocomplete="email" spellcheck="false" placeholder="you@example.com">
 
         <label class="field-label" for="readerAccountPassword">密码</label>
         <input class="text-field" id="readerAccountPassword" type="password" minlength="6" autocomplete="current-password" placeholder="至少 6 位">
@@ -777,10 +777,10 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../vendor/supabase.js?v=62"></script>
-  <script src="../cloud.config.js?v=62"></script>
-  <script src="../vendor/cloud-adapter.js?v=62"></script>
-  <script src="./app.js?v=62"></script>
-  <script src="./sync.js?v=62"></script>
+  <script src="../vendor/supabase.js?v=63"></script>
+  <script src="../cloud.config.js?v=63"></script>
+  <script src="../vendor/cloud-adapter.js?v=63"></script>
+  <script src="./app.js?v=63"></script>
+  <script src="./sync.js?v=63"></script>
 </body>
 </html>

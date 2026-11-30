@@ -3,9 +3,9 @@
 -- 在 Supabase 控制台的 SQL Editor 里整段执行一次即可。重复执行是安全的
 -- （建表用 if not exists，策略先 drop 再建）。
 --
--- 执行完之后还要做两件事，否则手机号注册不会直接返回登录态：
---   1. Authentication → Providers → Phone：关掉 "Enable phone confirmations"
---   2. Authentication → Providers → Email：可以整个关掉（本站不用邮箱登录）
+-- 执行完之后还要做一件事，否则邮箱注册不会直接返回登录态：
+--   Authentication → Sign In / Providers → Email：关掉 "Confirm email"
+--   （不关的话注册后 user 有、session 没有，前端拿不到登录态）
 --
 -- 权限模型：所有表都开行级权限，只允许 owner_id = auth.uid() 的行被读写。
 -- anon key 是公开的，真正的边界在这里。

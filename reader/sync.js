@@ -67,7 +67,7 @@
     signedOut: document.querySelector("#readerSignedOutView"),
     loginForm: document.querySelector("#readerLoginForm"),
     signedIn: document.querySelector("#readerSignedInView"),
-    phone: document.querySelector("#readerAccountPhone"),
+    email: document.querySelector("#readerAccountEmail"),
     password: document.querySelector("#readerAccountPassword"),
     verify: document.querySelector("#readerAccountVerify"),
     switchMode: document.querySelector("#readerAccountSwitchMode"),
@@ -131,14 +131,17 @@
     const raw = errorDetail(error);
     const code = String((error && (error.code || error.status)) || "").toLowerCase();
     if (/invalid.*(login|credential|password)|invalid_grant|invalid_credentials/i.test(raw) || code === "invalid_credentials") {
-      return "手机号或密码不对，再试一次";
+      return "邮箱或密码不对，再试一次";
     }
     if (/already.*(registered|exists)|user_already_exists|phone_exists/i.test(raw) || code === "user_already_exists") {
-      return "这个手机号已经注册过了，直接登录就行";
+      return "这个邮箱已经注册过了，直接登录就行";
     }
     if (/password.*(short|length|weak)|weak_password/i.test(raw)) return "密码太短，至少 6 位";
     if (/rate limit|too many|over_.*rate/i.test(raw)) return "试得太频繁了，等一分钟再试";
-    if (/phone.*(invalid|format)|invalid.*phone|validation_failed/i.test(raw)) return "手机号格式不对，用 11 位大陆号码";
+    if (/email.*not.*confirmed|not.*confirmed/i.test(raw) || code === "email_not_confirmed") {
+      return "这个邮箱还没验证：到 Supabase 后台关掉「Confirm email」，或先点邮件里的确认链接";
+    }
+    if (/email_address_invalid|invalid.*email|validation_failed/i.test(raw)) return "邮箱格式不对，换一个真实邮箱";
     if (/network|failed to fetch|timeout|abort|unavailable/i.test(raw)) return "网络不通，稍后自动重试";
     if (/payload|too large|413|quota|exceed/i.test(raw)) return "这篇文档太大，云端拒绝了这次上传";
     return raw || "同步失败，稍后自动重试";
@@ -192,6 +195,7 @@
   }
 
   function maskAccount(user) {
+    if (user && user.email) return String(user.email);
     const phone = String((user && user.phone) || "").replace(/[^\d+]/g, "").replace(/^\+?86/, "");
     if (/^\d{11}$/.test(phone)) return `手机尾号 ${phone.slice(-4)}`;
     if (user && user.email) return String(user.email);
@@ -1002,10 +1006,10 @@
       setError(state.message || "登录组件没加载成功，检查网络后刷新页面");
       return;
     }
-    const phone = String((els.phone && els.phone.value) || "").replace(/\D/g, "");
+    const email = String((els.email && els.email.value) || "").trim();
     const password = String((els.password && els.password.value) || "");
-    if (!/^1\d{10}$/.test(phone)) {
-      setError("请输入正确的 11 位手机号");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      setError("请输入正确的邮箱地址");
       return;
     }
     if (password.length < 6) {
@@ -1017,8 +1021,8 @@
     renderUi();
     const mode = state.mode;
     const result = mode === "signup"
-      ? await cloud.auth.signUp({ phone, password })
-      : await cloud.auth.signInWithPassword({ phone, password });
+      ? await cloud.auth.signUp({ email, password })
+      : await cloud.auth.signInWithPassword({ email, password });
     state.busy = false;
     renderUi();
     if (result && result.error) {
@@ -1027,7 +1031,7 @@
     }
     const user = (result && result.data && result.data.user) || null;
     if (!user) {
-      setError(mode === "signup" ? "注册成功，但还需要在后台确认这个手机号" : "登录没有完成，请重试");
+      setError(mode === "signup" ? "注册成功，但需要先点邮件里的确认链接（或让站长关掉 Confirm email）" : "登录没有完成，请重试");
       return;
     }
     if (els.password) els.password.value = "";

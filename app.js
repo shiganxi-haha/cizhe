@@ -437,7 +437,7 @@
     signedOut: document.querySelector("#accountSignedOut"),
     loginForm: document.querySelector("#accountLoginForm"),
     signedIn: document.querySelector("#accountSignedIn"),
-    phone: document.querySelector("#accountPhone"),
+    email: document.querySelector("#accountEmail"),
     password: document.querySelector("#accountPassword"),
     verify: document.querySelector("#accountVerify"),
     switchMode: document.querySelector("#accountSwitchMode"),
@@ -485,14 +485,20 @@
     const raw = cloudErrorDetail(error);
     const code = String((error && (error.code || error.status)) || "").toLowerCase();
     if (/invalid.*(login|credential|password)|invalid_grant|invalid_credentials/i.test(raw) || code === "invalid_credentials") {
-      return "手机号或密码不对，再试一次。";
+      return "邮箱或密码不对，再试一次。";
     }
-    if (/already.*(registered|exists)|user_already_exists|phone_exists/i.test(raw) || code === "user_already_exists") {
-      return "这个手机号已经注册过了，直接登录就行。";
+    if (/email.*not.*confirmed|not.*confirmed/i.test(raw) || code === "email_not_confirmed") {
+      return "这个邮箱还没验证。请到 Supabase 后台把「Confirm email」关掉，或先点邮件里的确认链接。";
+    }
+    if (/already.*(registered|exists)|user_already_exists|email_exists/i.test(raw) || code === "user_already_exists") {
+      return "这个邮箱已经注册过了，直接登录就行。";
     }
     if (/password.*(short|length|weak)|weak_password/i.test(raw)) return "密码太短，至少 6 位。";
     if (/rate limit|too many|over_.*rate/i.test(raw)) return "试得太频繁了，等一分钟再试。";
-    if (/phone.*(invalid|format)|invalid.*phone|validation_failed/i.test(raw)) return "手机号格式不对，用 11 位大陆号码。";
+    if (/email_address_invalid|invalid.*email|validation_failed/i.test(raw)) return "邮箱格式不对，换一个真实邮箱。";
+    if (/signups? not allowed|signup.*disabled/i.test(raw) || code === "signup_disabled") {
+      return "后端关掉了注册。请在 Supabase 后台确认 Email provider 是开启的。";
+    }
     if (/network|failed to fetch|timeout|abort/i.test(raw)) return "网络不通，稍后再试。";
     return raw || "云同步暂时不可用，稍后再试。";
   }
@@ -511,9 +517,9 @@
   }
 
   function maskAccountLabel(user) {
+    if (user && user.email) return String(user.email);
     const phone = String((user && user.phone) || "").replace(/[^\d+]/g, "").replace(/^\+?86/, "");
     if (/^\d{11}$/.test(phone)) return `手机尾号 ${phone.slice(-4)}`;
-    if (user && user.email) return String(user.email);
     if (user && user.name) return String(user.name);
     return "已登录";
   }
@@ -830,10 +836,10 @@
       setAccountError(sync.message || "登录组件没加载成功，检查网络后刷新页面");
       return;
     }
-    const phone = String((syncEl.phone && syncEl.phone.value) || "").replace(/\D/g, "");
+    const email = String((syncEl.email && syncEl.email.value) || "").trim();
     const password = String((syncEl.password && syncEl.password.value) || "");
-    if (!/^1\d{10}$/.test(phone)) {
-      setAccountError("请输入正确的 11 位手机号");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      setAccountError("请输入正确的邮箱地址");
       return;
     }
     if (password.length < 6) {
@@ -845,8 +851,8 @@
     renderAccount();
     const mode = sync.mode;
     const result = mode === "signup"
-      ? await cloud.auth.signUp({ phone: `+86${phone}`, password })
-      : await cloud.auth.signInWithPassword({ phone: `+86${phone}`, password });
+      ? await cloud.auth.signUp({ email, password })
+      : await cloud.auth.signInWithPassword({ email, password });
     sync.busy = false;
     renderAccount();
     if (result && result.error) {
@@ -855,7 +861,7 @@
     }
     const user = (result && result.data && result.data.user) || null;
     if (!user) {
-      setAccountError(mode === "signup" ? "注册成功，但还需要在后台确认这个手机号。" : "登录没有完成，请重试");
+      setAccountError(mode === "signup" ? "注册成功，但需要先点邮件里的确认链接（或让站长关掉 Confirm email）。" : "登录没有完成，请重试");
       return;
     }
     if (syncEl.password) syncEl.password.value = "";
@@ -910,7 +916,7 @@
     syncEl.switchMode?.addEventListener("click", guard(toggleAuthMode));
     syncEl.syncNow?.addEventListener("click", () => syncNow());
     syncEl.signOut?.addEventListener("click", guard(signOutAccount));
-    syncEl.phone?.addEventListener("input", () => setAccountError(""));
+    syncEl.email?.addEventListener("input", () => setAccountError(""));
     syncEl.password?.addEventListener("input", () => setAccountError(""));
     syncEl.password?.addEventListener("keydown", (event) => {
       if (event.key === "Enter") submitCredentials();
