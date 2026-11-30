@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=22">
+  <link rel="stylesheet" href="./styles.css?v=23">
   <title>遮词 · 阅读生词卡</title>
 </head>
 <body>
@@ -701,8 +701,39 @@
 
         <button class="primary-button account-submit" type="button" id="accountVerify">登录</button>
         <button class="small-text-button account-switch" type="button" id="accountSwitchMode">还没有账号？注册一个</button>
+        <button class="small-text-button account-switch" type="button" id="accountForgot">忘记密码？</button>
 
-        <p class="account-note">邮箱只作为账号，不会显示给其他人。密码忘了目前只能由站长在后台重置，建议存在密码管理器里。</p>
+        <p class="account-note">邮箱只作为账号，不会显示给其他人。建议把密码存进密码管理器。</p>
+      </div>
+
+      <div id="accountForgotPanel" hidden>
+        <p class="account-intro">
+          填注册时用的邮箱，我们会发一封带重置链接的邮件。链接 1 小时内有效，只能点一次。
+        </p>
+
+        <label class="field-label" for="accountForgotEmail">邮箱</label>
+        <input class="text-field" id="accountForgotEmail" type="email" inputmode="email" autocomplete="email" spellcheck="false" placeholder="you@example.com">
+
+        <p class="account-error" id="accountForgotError" role="status"></p>
+
+        <button class="primary-button account-submit" type="button" id="accountForgotSubmit">发送重置邮件</button>
+        <button class="small-text-button account-switch" type="button" id="accountForgotBack">返回登录</button>
+      </div>
+
+      <div id="accountNewPasswordPanel" hidden>
+        <p class="account-intro">
+          设置一个新密码。保存后会直接用这个账号登录，词库随即开始同步。
+        </p>
+
+        <label class="field-label" for="accountNewPassword">新密码</label>
+        <input class="text-field" id="accountNewPassword" type="password" minlength="6" autocomplete="new-password" placeholder="至少 6 位">
+
+        <label class="field-label" for="accountNewPassword2">再输一次</label>
+        <input class="text-field" id="accountNewPassword2" type="password" minlength="6" autocomplete="new-password" placeholder="确认新密码">
+
+        <p class="account-error" id="accountNewPasswordError" role="status"></p>
+
+        <button class="primary-button account-submit" type="button" id="accountNewPasswordSubmit">保存新密码</button>
       </div>
     </div>
 
@@ -722,9 +753,9 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=22"></script>
-  <script src="./cloud.config.js?v=22"></script>
-  <script src="./vendor/cloud-adapter.js?v=22"></script>
-  <script src="./app.js?v=22"></script>
+  <script src="./vendor/supabase.js?v=23"></script>
+  <script src="./cloud.config.js?v=23"></script>
+  <script src="./vendor/cloud-adapter.js?v=23"></script>
+  <script src="./app.js?v=23"></script>
 </body>
 </html>

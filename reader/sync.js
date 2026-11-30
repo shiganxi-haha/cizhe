@@ -47,6 +47,7 @@
     timer: 0,
     retryTimer: 0,
     mode: "signin",
+    view: "login",
     retryDelay: 4000,
     remoteDocs: new Map(),
     dirty: {
@@ -77,8 +78,21 @@
     syncNow: document.querySelector("#readerAccountSyncNow"),
     signOut: document.querySelector("#readerAccountSignOut"),
     close: document.querySelector("#closeReaderAccount"),
-    dialogNote: document.querySelector("#readerAccountNote")
+    dialogNote: document.querySelector("#readerAccountNote"),
+    forgot: document.querySelector("#readerAccountForgot"),
+    forgotPanel: document.querySelector("#readerForgotPanel"),
+    forgotEmail: document.querySelector("#readerForgotEmail"),
+    forgotError: document.querySelector("#readerForgotError"),
+    forgotSubmit: document.querySelector("#readerForgotSubmit"),
+    forgotBack: document.querySelector("#readerForgotBack"),
+    newPasswordPanel: document.querySelector("#readerNewPasswordPanel"),
+    newPassword: document.querySelector("#readerNewPassword"),
+    newPassword2: document.querySelector("#readerNewPassword2"),
+    newPasswordError: document.querySelector("#readerNewPasswordError"),
+    newPasswordSubmit: document.querySelector("#readerNewPasswordSubmit")
   };
+
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
   /* ---------------- 元数据 ---------------- */
 
@@ -931,9 +945,120 @@
     if (els.error) els.error.textContent = message || "";
   }
 
+  function setForgotError(message) {
+    if (els.forgotError) els.forgotError.textContent = message || "";
+  }
+
+  function setNewPasswordError(message) {
+    if (els.newPasswordError) els.newPasswordError.textContent = message || "";
+  }
+
+  function showView(view) {
+    state.view = view;
+    setError("");
+    setForgotError("");
+    setNewPasswordError("");
+    if (view === "forgot" && els.forgotSubmit) els.forgotSubmit.textContent = "发送重置邮件";
+    renderUi();
+    const target =
+      view === "forgot" ? els.forgotEmail : view === "newpass" ? els.newPassword : els.email;
+    if (target) setTimeout(() => target.focus(), 40);
+  }
+
+  async function requestPasswordReset() {
+    const cloud = ensureCloud();
+    if (!cloud) {
+      setForgotError(state.message || "登录组件没加载成功，检查网络后刷新页面");
+      return;
+    }
+    const email = String((els.forgotEmail && els.forgotEmail.value) || "").trim();
+    if (!EMAIL_RE.test(email)) {
+      setForgotError("请输入正确的邮箱地址");
+      return;
+    }
+    setForgotError("");
+    state.busy = true;
+    renderUi();
+    const result = await cloud.auth.resetPasswordForEmail(email, `${location.origin}${location.pathname}`);
+    state.busy = false;
+    renderUi();
+    if (result && result.error) {
+      setForgotError(describeError(result.error));
+      return;
+    }
+    if (els.forgotSubmit) els.forgotSubmit.textContent = "已发送 · 再发一次";
+    if (bridge && typeof bridge.toast === "function") {
+      bridge.toast("重置邮件已发出，去收件箱（和垃圾箱）看看");
+    }
+  }
+
+  async function submitNewPassword() {
+    const cloud = ensureCloud();
+    if (!cloud) {
+      setNewPasswordError(state.message || "登录组件没加载成功，检查网络后刷新页面");
+      return;
+    }
+    const password = String((els.newPassword && els.newPassword.value) || "");
+    const repeat = String((els.newPassword2 && els.newPassword2.value) || "");
+    if (password.length < 6) {
+      setNewPasswordError("密码至少 6 位");
+      return;
+    }
+    if (password !== repeat) {
+      setNewPasswordError("两次输入的密码不一致");
+      return;
+    }
+    setNewPasswordError("");
+    state.busy = true;
+    renderUi();
+    const result = await cloud.auth.updatePassword(password);
+    state.busy = false;
+    if (result && result.error) {
+      renderUi();
+      setNewPasswordError(describeError(result.error));
+      return;
+    }
+    if (els.newPassword) els.newPassword.value = "";
+    if (els.newPassword2) els.newPassword2.value = "";
+    const user = (result && result.data && result.data.user) || null;
+    state.view = "login";
+    if (user) state.user = { ...(state.user || {}), ...user };
+    renderUi();
+    closeDialog();
+    if (bridge && typeof bridge.toast === "function") {
+      bridge.toast("密码已更新，正在同步");
+    }
+    if (state.user) await enterSignedIn(user || state.user);
+  }
+
+  async function detectRecoveryLink() {
+    const hash = location.hash || "";
+    if (!/type=recovery/.test(hash)) return false;
+    history.replaceState(null, "", `${location.pathname}${location.search}`);
+    const cloud = ensureCloud();
+    if (!cloud) return false;
+    state.view = "newpass";
+    const result = await cloud.auth.adoptRecovery(hash);
+    if (result && result.error) {
+      state.view = "forgot";
+      openDialog();
+      setForgotError("重置链接已失效或已被用过，请重新申请一封。");
+      return false;
+    }
+    const data = (result && result.data) || {};
+    const session = data.session || data;
+    const user = (session && session.user) || data.user || null;
+    if (user) state.user = { ...(state.user || {}), ...user };
+    openDialog();
+    return true;
+  }
+
   function renderUi() {
     if (!els.button) return;
+    // recovery 会话已建立，但界面要停在"设置新密码"，不能直接显示已登录面板。
+    const settingPassword = state.view === "newpass";
     const signedIn = Boolean(state.user);
+    const showSignedIn = signedIn && !settingPassword;
     els.button.classList.toggle("is-signed-in", signedIn);
     els.button.classList.toggle("is-syncing", state.status === "syncing");
     if (els.buttonLabel) {
@@ -942,8 +1067,8 @@
         : "登录";
     }
     if (els.dialog) {
-      if (els.signedOut) els.signedOut.hidden = signedIn;
-      if (els.signedIn) els.signedIn.hidden = !signedIn;
+      if (els.signedOut) els.signedOut.hidden = showSignedIn;
+      if (els.signedIn) els.signedIn.hidden = !showSignedIn;
       if (signedIn) {
         if (els.identity) els.identity.textContent = `已登录 · ${maskAccount(state.user)}`;
         if (els.meta) {
@@ -953,7 +1078,11 @@
           els.meta.textContent = parts.join(" · ");
         }
       }
-      if (els.loginForm) els.loginForm.hidden = signedIn;
+      if (els.loginForm) els.loginForm.hidden = showSignedIn || state.view !== "login";
+      if (els.forgotPanel) els.forgotPanel.hidden = showSignedIn || state.view !== "forgot";
+      if (els.newPasswordPanel) els.newPasswordPanel.hidden = !settingPassword;
+      if (els.forgotSubmit) els.forgotSubmit.disabled = state.busy;
+      if (els.newPasswordSubmit) els.newPasswordSubmit.disabled = state.busy;
       if (els.verify) {
         els.verify.disabled = state.busy;
         if (!state.busy) els.verify.textContent = state.mode === "signup" ? "注册并登录" : "登录";
@@ -990,6 +1119,7 @@
 
   function openDialog() {
     if (!els.dialog) return;
+    if (state.view !== "newpass") state.view = "login";
     setError("");
     renderUi();
     if (!els.dialog.open) els.dialog.showModal();
@@ -1079,6 +1209,17 @@
     els.close?.addEventListener("click", closeDialog);
     els.verify?.addEventListener("click", submitCredentials);
     els.switchMode?.addEventListener("click", toggleAuthMode);
+    els.forgot?.addEventListener("click", () => showView("forgot"));
+    els.forgotBack?.addEventListener("click", () => showView("login"));
+    els.forgotSubmit?.addEventListener("click", requestPasswordReset);
+    els.newPasswordSubmit?.addEventListener("click", submitNewPassword);
+    els.forgotEmail?.addEventListener("input", () => setForgotError(""));
+    els.forgotEmail?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") requestPasswordReset();
+    });
+    els.newPassword2?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") submitNewPassword();
+    });
     els.syncNow?.addEventListener("click", () => syncNow());
     els.signOut?.addEventListener("click", signOut);
     els.password?.addEventListener("keydown", (event) => {
@@ -1092,6 +1233,10 @@
     const cloud = ensureCloud();
     if (!cloud) return;
     try {
+      if (await detectRecoveryLink()) {
+        state.started = true;
+        return;
+      }
       const { data: session } = await cloud.auth.getSession();
       if (!session || !session.user) {
         if (readMeta().userId) setStatus("signed-out");

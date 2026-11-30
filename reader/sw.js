@@ -1,6 +1,6 @@
 // 改版本时只需同步 reader/index.html 里的三处 ?v=（styles / app / sync）和下面的 READER_VERSION。
 // CACHE_NAME 和预缓存 URL 都由 READER_VERSION 推出，不要再单独改。
-const READER_VERSION = "63";
+const READER_VERSION = "64";
 const CACHE_NAME = `cizhe-reader-v${READER_VERSION}`;
 const APP_SHELL = [
   "./",
@@ -8,9 +8,9 @@ const APP_SHELL = [
   `./styles.css?v=${READER_VERSION}`,
   `./app.js?v=${READER_VERSION}`,
   `./sync.js?v=${READER_VERSION}`,
-  "../vendor/supabase.js?v=63",
-  "../vendor/cloud-adapter.js?v=63",
-  "../cloud.config.js?v=63",
+  "../vendor/supabase.js?v=64",
+  "../vendor/cloud-adapter.js?v=64",
+  "../cloud.config.js?v=64",
   "./manifest.webmanifest",
   "../icon.svg",
   "../icon-180.png",

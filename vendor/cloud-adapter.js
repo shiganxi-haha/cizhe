@@ -63,6 +63,31 @@
         return wrap(client.auth.signInWithPassword(credentials(params)));
       },
 
+      // 发一封重置邮件。redirectTo 必须落在 Supabase 后台的 Redirect URLs 白名单里，
+      // 否则链接会被改写到 Site URL（默认是 localhost:3000）。
+      async resetPasswordForEmail(email, redirectTo) {
+        const mail = String(email || "").trim().toLowerCase();
+        return wrap(client.auth.resetPasswordForEmail(mail, redirectTo ? { redirectTo } : undefined));
+      },
+
+      // 从重置链接的 hash 里取回会话。Supabase 的 recovery 链接形如
+      // #access_token=…&refresh_token=…&type=recovery，需要手动换 session
+      // （createClient 里刻意关掉了 detectSessionInUrl）。
+      async adoptRecovery(hash) {
+        const params = new URLSearchParams(String(hash || "").replace(/^#/, ""));
+        const accessToken = params.get("access_token");
+        const refreshToken = params.get("refresh_token");
+        if (!accessToken || !refreshToken) {
+          return { data: null, error: { message: "重置链接不完整，请重新申请一封" } };
+        }
+        return wrap(client.auth.setSession({ access_token: accessToken, refresh_token: refreshToken }));
+      },
+
+      // 改密码。调用前必须已经处于登录态（recovery 会话或用旧密码登录）。
+      async updatePassword(password) {
+        return wrap(client.auth.updateUser({ password }));
+      },
+
       // 站点期望 data 直接是 session 对象（带 user），这里把 Supabase 的
       // { data: { session } } 拍平。
       async getSession() {

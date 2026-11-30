@@ -427,6 +427,7 @@
     unsupported: false,
     timer: 0,
     mode: "signin",
+    view: "login",
     message: ""
   };
 
@@ -446,8 +447,21 @@
     meta: document.querySelector("#accountSyncMeta"),
     syncNow: document.querySelector("#accountSyncNow"),
     signOut: document.querySelector("#accountSignOut"),
-    close: document.querySelector("#closeAccountDialog")
+    close: document.querySelector("#closeAccountDialog"),
+    forgot: document.querySelector("#accountForgot"),
+    forgotPanel: document.querySelector("#accountForgotPanel"),
+    forgotEmail: document.querySelector("#accountForgotEmail"),
+    forgotError: document.querySelector("#accountForgotError"),
+    forgotSubmit: document.querySelector("#accountForgotSubmit"),
+    forgotBack: document.querySelector("#accountForgotBack"),
+    newPasswordPanel: document.querySelector("#accountNewPasswordPanel"),
+    newPassword: document.querySelector("#accountNewPassword"),
+    newPassword2: document.querySelector("#accountNewPassword2"),
+    newPasswordError: document.querySelector("#accountNewPasswordError"),
+    newPasswordSubmit: document.querySelector("#accountNewPasswordSubmit")
   };
+
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
   function readSyncMeta() {
     try {
@@ -542,9 +556,12 @@
 
   function renderAccount() {
     if (!syncEl.button) return;
+    // 走重置链接时已经建好了 recovery 会话，但界面上要停在"设置新密码"而不是已登录面板。
+    const settingPassword = sync.view === "newpass";
     const signedIn = Boolean(sync.user);
-    if (syncEl.signedOut) syncEl.signedOut.hidden = signedIn;
-    if (syncEl.signedIn) syncEl.signedIn.hidden = !signedIn;
+    const showSignedIn = signedIn && !settingPassword;
+    if (syncEl.signedOut) syncEl.signedOut.hidden = showSignedIn;
+    if (syncEl.signedIn) syncEl.signedIn.hidden = !showSignedIn;
     syncEl.button.classList.toggle("is-signed-in", signedIn);
     syncEl.button.classList.toggle("is-syncing", sync.status === "syncing");
     if (syncEl.buttonLabel) {
@@ -565,7 +582,11 @@
       }
     }
     if (syncEl.syncNow) syncEl.syncNow.disabled = sync.busy;
-    if (syncEl.loginForm) syncEl.loginForm.hidden = signedIn;
+    if (syncEl.loginForm) syncEl.loginForm.hidden = showSignedIn || sync.view !== "login";
+    if (syncEl.forgotPanel) syncEl.forgotPanel.hidden = showSignedIn || sync.view !== "forgot";
+    if (syncEl.newPasswordPanel) syncEl.newPasswordPanel.hidden = !settingPassword;
+    if (syncEl.forgotSubmit) syncEl.forgotSubmit.disabled = sync.busy;
+    if (syncEl.newPasswordSubmit) syncEl.newPasswordSubmit.disabled = sync.busy;
     if (syncEl.verify) {
       syncEl.verify.disabled = sync.busy;
       if (!sync.busy) syncEl.verify.textContent = sync.mode === "signup" ? "注册并登录" : "登录";
@@ -600,6 +621,118 @@
 
   function setAccountError(message) {
     if (syncEl.error) syncEl.error.textContent = message || "";
+  }
+
+  function setAccountForgotError(message) {
+    if (syncEl.forgotError) syncEl.forgotError.textContent = message || "";
+  }
+
+  function setAccountNewPasswordError(message) {
+    if (syncEl.newPasswordError) syncEl.newPasswordError.textContent = message || "";
+  }
+
+  function showAccountView(view) {
+    sync.view = view;
+    setAccountError("");
+    setAccountForgotError("");
+    setAccountNewPasswordError("");
+    if (view === "forgot" && syncEl.forgotSubmit) syncEl.forgotSubmit.textContent = "发送重置邮件";
+    renderAccount();
+    const target =
+      view === "forgot" ? syncEl.forgotEmail : view === "newpass" ? syncEl.newPassword : syncEl.email;
+    if (target) setTimeout(() => target.focus(), 40);
+  }
+
+  // 请求一封重置邮件。redirectTo 必须是 Supabase 后台 Redirect URLs 白名单里的地址，
+  // 否则点击邮件会被改写到 Site URL。
+  async function requestPasswordReset() {
+    const cloud = ensureCloud();
+    if (!cloud) {
+      setAccountForgotError(sync.message || "登录组件没加载成功，检查网络后刷新页面");
+      return;
+    }
+    const email = String((syncEl.forgotEmail && syncEl.forgotEmail.value) || "").trim();
+    if (!EMAIL_RE.test(email)) {
+      setAccountForgotError("请输入正确的邮箱地址");
+      return;
+    }
+    setAccountForgotError("");
+    sync.busy = true;
+    renderAccount();
+    const result = await cloud.auth.resetPasswordForEmail(email, `${location.origin}${location.pathname}`);
+    sync.busy = false;
+    renderAccount();
+    if (result && result.error) {
+      setAccountForgotError(describeCloudError(result.error));
+      return;
+    }
+    if (syncEl.forgotEmail) syncEl.forgotEmail.value = email;
+    if (syncEl.forgotSubmit) syncEl.forgotSubmit.textContent = "已发送 · 再发一次";
+    showToast("重置邮件已发出，去收件箱（和垃圾箱）看看");
+  }
+
+  async function submitNewPassword() {
+    const cloud = ensureCloud();
+    if (!cloud) {
+      setAccountNewPasswordError(sync.message || "登录组件没加载成功，检查网络后刷新页面");
+      return;
+    }
+    const password = String((syncEl.newPassword && syncEl.newPassword.value) || "");
+    const repeat = String((syncEl.newPassword2 && syncEl.newPassword2.value) || "");
+    if (password.length < 6) {
+      setAccountNewPasswordError("密码至少 6 位");
+      return;
+    }
+    if (password !== repeat) {
+      setAccountNewPasswordError("两次输入的密码不一致");
+      return;
+    }
+    setAccountNewPasswordError("");
+    sync.busy = true;
+    renderAccount();
+    const result = await cloud.auth.updatePassword(password);
+    sync.busy = false;
+    if (result && result.error) {
+      renderAccount();
+      setAccountNewPasswordError(describeCloudError(result.error));
+      return;
+    }
+    if (syncEl.newPassword) syncEl.newPassword.value = "";
+    if (syncEl.newPassword2) syncEl.newPassword2.value = "";
+    const user = (result && result.data && result.data.user) || null;
+    sync.view = "login";
+    if (user) sync.user = { ...(sync.user || {}), ...user };
+    renderAccount();
+    closeAccountDialog();
+    showToast("密码已更新，正在同步");
+    if (sync.user) await enterSignedIn(user || sync.user);
+  }
+
+  // 邮件里的链接形如 #access_token=…&type=recovery。消费掉之后立刻清 hash，
+  // 免得刷新页面时重复走一遍。
+  async function detectRecoveryLink() {
+    const hash = location.hash || "";
+    if (!/type=recovery/.test(hash)) return false;
+    history.replaceState(null, "", `${location.pathname}${location.search}`);
+    const cloud = ensureCloud();
+    if (!cloud) {
+      showToast("重置链接处理失败，请重新申请一封");
+      return false;
+    }
+    sync.view = "newpass";
+    const result = await cloud.auth.adoptRecovery(hash);
+    if (result && result.error) {
+      sync.view = "forgot";
+      openAccountDialog();
+      setAccountForgotError("重置链接已失效或已被用过，请重新申请一封。");
+      return false;
+    }
+    const data = (result && result.data) || {};
+    const session = data.session || data;
+    const user = (session && session.user) || data.user || null;
+    if (user) sync.user = { ...(sync.user || {}), ...user };
+    openAccountDialog();
+    return true;
   }
 
   function buildSnapshot() {
@@ -904,6 +1037,7 @@
   }
 
   function openAccountDialog() {
+    if (sync.view !== "newpass") sync.view = "login";
     renderAccount();
     setAccountError("");
     if (syncEl.dialog && !syncEl.dialog.open) syncEl.dialog.showModal();
@@ -924,6 +1058,17 @@
     syncEl.close?.addEventListener("click", closeAccountDialog);
     syncEl.verify?.addEventListener("click", guard(submitCredentials));
     syncEl.switchMode?.addEventListener("click", guard(toggleAuthMode));
+    syncEl.forgot?.addEventListener("click", () => showAccountView("forgot"));
+    syncEl.forgotBack?.addEventListener("click", () => showAccountView("login"));
+    syncEl.forgotSubmit?.addEventListener("click", guard(requestPasswordReset));
+    syncEl.newPasswordSubmit?.addEventListener("click", guard(submitNewPassword));
+    syncEl.forgotEmail?.addEventListener("input", () => setAccountForgotError(""));
+    syncEl.forgotEmail?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") requestPasswordReset();
+    });
+    syncEl.newPassword2?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") submitNewPassword();
+    });
     syncEl.syncNow?.addEventListener("click", () => syncNow());
     syncEl.signOut?.addEventListener("click", guard(signOutAccount));
     syncEl.email?.addEventListener("input", () => setAccountError(""));
@@ -943,6 +1088,8 @@
     const cloud = ensureCloud();
     if (!cloud) return;
     try {
+      // 从重置邮件点回来时，链接里带 recovery token，先走设置新密码的流程。
+      if (await detectRecoveryLink()) return;
       const { data: session } = await cloud.auth.getSession();
       if (!session || !session.user) {
         setSyncStatus("signed-out");

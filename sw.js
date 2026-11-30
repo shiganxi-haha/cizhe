@@ -1,7 +1,7 @@
 // 改动 index.html 的 ?v= 时，同步修改下面的 V 和 CACHE_NAME。
 // guide.html 没有 ?v=，改教程内容时必须递增 CACHE_NAME，否则老用户看到的是旧教程。
-const V = "22";
-const CACHE_NAME = "cizhe-shell-v24";
+const V = "23";
+const CACHE_NAME = "cizhe-shell-v25";
 const APP_SHELL = [
   "./",
   "./index.html",

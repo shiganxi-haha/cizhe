@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=63">
+  <link rel="stylesheet" href="./styles.css?v=64">
   <title>遮词阅读器</title>
 </head>
 <body>
@@ -530,10 +530,41 @@
         <p class="account-error" id="readerAccountError" role="status"></p>
         <button class="primary-button account-submit" id="readerAccountVerify" type="button">登录</button>
         <button class="small-text-button account-switch" type="button" id="readerAccountSwitchMode">还没有账号？注册一个</button>
+        <button class="small-text-button account-switch" type="button" id="readerAccountForgot">忘记密码？</button>
 
         <p class="account-note" id="readerAccountNote">
           不登录也能完整使用，数据只留在本机。登录后才会把词库、文档和阅读记录同步到账号。
         </p>
+      </div>
+
+      <div id="readerForgotPanel" hidden>
+        <p class="dialog-intro">
+          填注册时用的邮箱，我们会发一封带重置链接的邮件。链接 1 小时内有效，只能点一次。
+        </p>
+
+        <label class="field-label" for="readerForgotEmail">邮箱</label>
+        <input class="text-field" id="readerForgotEmail" type="email" inputmode="email" autocomplete="email" spellcheck="false" placeholder="you@example.com">
+
+        <p class="account-error" id="readerForgotError" role="status"></p>
+
+        <button class="primary-button account-submit" id="readerForgotSubmit" type="button">发送重置邮件</button>
+        <button class="small-text-button account-switch" type="button" id="readerForgotBack">返回登录</button>
+      </div>
+
+      <div id="readerNewPasswordPanel" hidden>
+        <p class="dialog-intro">
+          设置一个新密码。保存后会直接用这个账号登录，文档和阅读记录随即开始同步。
+        </p>
+
+        <label class="field-label" for="readerNewPassword">新密码</label>
+        <input class="text-field" id="readerNewPassword" type="password" minlength="6" autocomplete="new-password" placeholder="至少 6 位">
+
+        <label class="field-label" for="readerNewPassword2">再输一次</label>
+        <input class="text-field" id="readerNewPassword2" type="password" minlength="6" autocomplete="new-password" placeholder="确认新密码">
+
+        <p class="account-error" id="readerNewPasswordError" role="status"></p>
+
+        <button class="primary-button account-submit" id="readerNewPasswordSubmit" type="button">保存新密码</button>
       </div>
     </div>
 
@@ -777,10 +808,10 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../vendor/supabase.js?v=63"></script>
-  <script src="../cloud.config.js?v=63"></script>
-  <script src="../vendor/cloud-adapter.js?v=63"></script>
-  <script src="./app.js?v=63"></script>
-  <script src="./sync.js?v=63"></script>
+  <script src="../vendor/supabase.js?v=64"></script>
+  <script src="../cloud.config.js?v=64"></script>
+  <script src="../vendor/cloud-adapter.js?v=64"></script>
+  <script src="./app.js?v=64"></script>
+  <script src="./sync.js?v=64"></script>
 </body>
 </html>
