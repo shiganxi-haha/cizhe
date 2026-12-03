@@ -177,7 +177,12 @@
     surgery: false,
     surgeryBusy: false,
     surgeryTarget: null,
-    surgeryPreviousMode: null
+    surgeryPreviousMode: null,
+    regionDraft: null,
+    regionBusy: false,
+    regionPageRender: 0,
+    regionDrawing: null,
+    regionSelectedId: null
   };
 
   let pdfjsPromise = null;
@@ -220,6 +225,23 @@
     surgeryDoneButton: document.querySelector("#surgeryDoneButton"),
     surgeryMenu: document.querySelector("#surgeryMenu"),
     surgeryMenuNote: document.querySelector("#surgeryMenuNote"),
+    regionButton: document.querySelector("#regionButton"),
+    regionEditor: document.querySelector("#regionEditor"),
+    regionStage: document.querySelector("#regionStage"),
+    regionCanvasWrap: document.querySelector("#regionCanvasWrap"),
+    regionCanvas: document.querySelector("#regionCanvas"),
+    regionOverlay: document.querySelector("#regionOverlay"),
+    regionHint: document.querySelector("#regionHint"),
+    regionPageLabel: document.querySelector("#regionPageLabel"),
+    regionPrevButton: document.querySelector("#regionPrevButton"),
+    regionNextButton: document.querySelector("#regionNextButton"),
+    regionSelection: document.querySelector("#regionSelection"),
+    regionSelectionLabel: document.querySelector("#regionSelectionLabel"),
+    regionCount: document.querySelector("#regionCount"),
+    regionClearButton: document.querySelector("#regionClearButton"),
+    regionResetButton: document.querySelector("#regionResetButton"),
+    regionCancelButton: document.querySelector("#regionCancelButton"),
+    regionApplyButton: document.querySelector("#regionApplyButton"),
     stopTranslationButton: document.querySelector("#stopTranslationButton"),
     translationStatus: document.querySelector("#translationStatus"),
     summaryButton: document.querySelector("#summaryButton"),
@@ -3155,31 +3177,38 @@
     }
   }
 
-  async function reparsePdfDocument() {
+  // regions：不传 → 沿用这份文档已有的框；传 null → 回到自动排版。
+  async function reparsePdfDocument(regionsArg) {
     if (!state.document || state.document.format !== "pdf") {
       showToast("当前文档不是 PDF");
-      return;
+      return false;
     }
     if (state.translationRunning) {
       showToast("请先停止或等待当前翻译完成");
-      return;
+      return false;
     }
+    const regions = regionsArg === undefined
+      ? cloneRegionMap(state.document.pdfRegions)
+      : cloneRegionMap(regionsArg);
+    const usingRegions = countRegions(regions) > 0;
     const fileRecord = await getDocumentFile(state.document.id);
     if (!fileRecord?.blob) {
       showToast("没有找到原始 PDF 文件，请重新导入这份文档", 5000);
-      return;
+      return false;
     }
     const button = elements.reparsePdfButton;
     const previousDocument = state.document;
     const previousProgress = state.document.progress || 0;
     button.disabled = true;
     button.textContent = "正在解析 PDF…";
-    elements.translationStatus.textContent = "正在重新解析 PDF 版面…";
+    elements.translationStatus.textContent = usingRegions
+      ? "正在按框选重排…"
+      : "正在重新解析 PDF 版面…";
     try {
       const parsed = await parsePdfFile(fileRecord.blob, (progress, title, detail) => {
         button.textContent = `解析 ${Math.round(progress * 100)}%`;
         elements.translationStatus.textContent = detail || title;
-      });
+      }, usingRegions ? { regions } : {});
       const record = {
         ...previousDocument,
         text: parsed.text,
@@ -3187,6 +3216,11 @@
         progress: previousProgress,
         updatedAt: Date.now()
       };
+      if (usingRegions) {
+        record.pdfRegions = regions;
+      } else {
+        delete record.pdfRegions;
+      }
       // 重新解析已经换了正文，「还原上次重切」这份备份就对不上了
       delete record.textBackup;
       const migrated = await migrateTranslationsAfterReparse(
@@ -3196,16 +3230,23 @@
       await saveDocument(record);
       notifySync("doc-content", { docId: record.id });
       await showDocument(record);
+      const pages = usingRegions
+        ? Object.keys(regions).filter((page) => regionListFor(regions, page).length).length
+        : 0;
       showToast(
-        migrated
-          ? `PDF 已重新解析，并保留 ${migrated} 段已有译文`
-          : "PDF 版面、图片和段落坐标已重新解析"
+        usingRegions
+          ? `已按 ${pages} 页的框选重排${migrated ? `，保留 ${migrated} 段译文` : ""}`
+          : migrated
+            ? `PDF 已重新解析，并保留 ${migrated} 段已有译文`
+            : "PDF 版面、图片和段落坐标已重新解析"
       );
+      return true;
     } catch (error) {
       showToast(error?.message || "PDF 重新解析失败", 5000);
       elements.translationStatus.textContent = "PDF 解析失败";
       button.disabled = false;
       button.textContent = "重新解析 PDF";
+      return false;
     }
   }
 
@@ -3972,6 +4013,7 @@
     state.surgeryPreviousMode = null;
     elements.documentView.classList.remove("is-surgery");
     closeSurgeryMenu();
+    if (state.regionDraft) closeRegionEditor();
     clearLinkedSentence();
     state.qaMessages = [];
     state.qaSelection = null;
@@ -3993,6 +4035,13 @@
     elements.reparsePdfButton.hidden = record.format !== "pdf";
     elements.reparsePdfButton.disabled = false;
     elements.reparsePdfButton.textContent = "重新解析 PDF";
+    elements.regionButton.hidden = record.format !== "pdf";
+    elements.regionButton.classList.remove("is-selected");
+    if (record.format === "pdf" && countRegions(record.pdfRegions || {})) {
+      elements.regionButton.textContent = "框选排版 · 已用";
+    } else {
+      elements.regionButton.textContent = "框选排版";
+    }
     // DOCX 的原文用的是另一套 HTML，切分后两边会对不上，所以只给 PDF/TXT/MD 开
     elements.surgeryButton.hidden = record.format === "docx";
     elements.surgeryButton.classList.remove("is-selected");
@@ -4072,6 +4121,9 @@
     elements.reparsePdfButton.hidden = true;
     elements.reparsePdfButton.disabled = false;
     elements.reparsePdfButton.textContent = "重新解析 PDF";
+    elements.regionButton.hidden = true;
+    elements.regionButton.classList.remove("is-selected");
+    if (state.regionDraft) closeRegionEditor();
     elements.documentView.hidden = true;
     elements.welcomeView.hidden = false;
     elements.outlineList.innerHTML = `<p class="outline-empty">导入文档后，这里会显示标题目录。</p>`;
@@ -5173,6 +5225,27 @@
       (math.length >= 3 && math.length / Math.max(1, line.text.length) > 0.035);
   }
 
+  // 按「字数」加权的行高中位数：谁的字多谁说了算。表格单元格、参考文献这些行数不少
+  // 但每行只有几个字，用「每行等权」的中位数会把正文基准拉到 7pt，于是 9pt 的正文
+  // 越过 1.28 倍线，整页正文都被判成标题（目录里几百条）。
+  function weightMedianHeight(lines) {
+    const buckets = new Map();
+    for (const line of lines) {
+      const key = Math.round(line.height * 10) / 10;
+      const weight = Math.max(1, String(line.text || "").length);
+      buckets.set(key, (buckets.get(key) || 0) + weight);
+    }
+    if (!buckets.size) return 0;
+    const entries = [...buckets.entries()].sort((a, b) => a[0] - b[0]);
+    const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
+    let acc = 0;
+    for (const [height, weight] of entries) {
+      acc += weight;
+      if (acc >= total / 2) return height;
+    }
+    return entries[entries.length - 1][0];
+  }
+
   // 把带坐标的行拼成版式块：折行标题接成一个，段落按行距断段。
   function pdfLinesToLayout(lines, page) {
     if (!lines.length) return [];
@@ -5199,6 +5272,16 @@
     lines = merged;
 
     const bodyHeight = median(lines.map((line) => line.height)) || 10;
+    // 判标题另用字数加权基准：断段仍用中位数，免得把大字段落黏成一整块。
+    const bodyBase = weightMedianHeight(lines) || bodyHeight;
+    // 标题是稀疏的：一页正文里同一字号最多也就几十行，而且占的是「大多数」；
+    // 标题字号那一档永远只出现在少数几行。用这一点挡住「整页正文被判成标题」。
+    const sizeCounts = new Map();
+    for (const line of lines) {
+      const key = Math.round(line.height * 10) / 10;
+      sizeCounts.set(key, (sizeCounts.get(key) || 0) + 1);
+    }
+    const crowdedLimit = Math.max(6, lines.length * 0.22);
     const paragraphThreshold = Math.max(bodyHeight * 1.55, 6);
     // 版心宽度：判断上一行标题是不是「排满了才折行」。排满的行接下一行是同一标题，
     // 只占一小截的行说明标题已经结束，后面那行是新章节。
@@ -5240,7 +5323,8 @@
       headingRun = null;
     };
 
-    for (const line of lines) {
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+      const line = lines[lineIndex];
       const headingTail = headingRun;
       headingRun = null;
       if (previousLine && previousLine.column !== line.column) flush();
@@ -5251,7 +5335,11 @@
         continue;
       }
       const gap = previousLine ? previousLine.y - line.y : 0;
-      const isHeading = line.height > bodyHeight * 1.28 && line.text.length < 110;
+      // 这一档字号在页面上行数太多，说明它是正文字号，不是标题字号。
+      const crowded = (sizeCounts.get(Math.round(line.height * 10) / 10) || 0) > crowdedLimit;
+      const isHeading = line.height > bodyBase * 1.28 &&
+        line.text.length < 110 &&
+        !crowded;
       const isList = /^[•·▪◦\-–]\s+/.test(line.text) || /^\d+[.)]\s+/.test(line.text);
       // 行距偶尔会比正文字距大一点点，不能就此断段：上一句没有句末标点、
       // 下一行又是小写开头时，是同一句被排版拉开了，不是新段落。
@@ -5607,7 +5695,8 @@
     return overlap / area >= 0.45;
   }
 
-  async function parsePdfFile(file, reportProgress = setImportProgress) {
+  async function parsePdfFile(file, reportProgress = setImportProgress, options = {}) {
+    const regionMap = options.regions || null;
     reportProgress(0.04, "正在加载 PDF 引擎", "首次使用需要下载解析组件。");
     const pdfjs = await loadPdfJs();
     reportProgress(0.1, "正在读取 PDF", "正在检查文档与页面。");
@@ -5630,12 +5719,12 @@
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
       const pageViewport = page.getViewport({ scale: 1 });
-      const lines = orderPdfLines(
-        groupPdfLines(content.items),
-        pageViewport.width,
-        pageViewport.height,
-        pageNumber
-      );
+      const rawLines = groupPdfLines(content.items);
+      const pageRegions = regionMap ? regionListFor(regionMap, pageNumber) : [];
+      // 框过的页只听用户的：只保留框内内容，按框的顺序排；没框的页仍走自动版面分析。
+      const lines = pageRegions.length
+        ? applyPdfRegions(rawLines, pageRegions)
+        : orderPdfLines(rawLines, pageViewport.width, pageViewport.height, pageNumber);
       const textLayout = pdfLinesToLayout(lines, pageNumber);
       const figures = await pdfImageLayouts(pdfjs, page, pageNumber);
       const pageLayout = orderPdfLayoutBlocks(
@@ -6485,6 +6574,350 @@
     }, event.type === "touchend" ? 120 : 10);
   }
 
+  // ---------- 框选排版：在原页上画框，框的先后就是正文顺序 ----------
+  function cloneRegionMap(source) {
+    const out = {};
+    for (const [page, list] of Object.entries(source || {})) {
+      if (!Array.isArray(list) || !list.length) continue;
+      out[page] = list.map((region) => ({
+        id: region.id || makeId(),
+        x: Number(region.x) || 0,
+        y: Number(region.y) || 0,
+        width: Math.max(1, Number(region.width) || 0),
+        height: Math.max(1, Number(region.height) || 0)
+      }));
+    }
+    return out;
+  }
+
+  function regionListFor(map, page) {
+    return map?.[page] || map?.[String(page)] || [];
+  }
+
+  function countRegions(map) {
+    return Object.values(map || {})
+      .reduce((total, list) => total + (Array.isArray(list) ? list.length : 0), 0);
+  }
+
+  // 框选之后，一页里只有框内的行进入正文，顺序就是框的先后。
+  // 一块内容只归第一个命中它的框，重叠的框不会把同一行抄两遍。
+  function applyPdfRegions(lines, regions) {
+    if (!regions?.length) return lines;
+    const consumed = new Set();
+    const ordered = [];
+    for (const region of regions) {
+      const left = region.x;
+      const right = region.x + region.width;
+      const bottom = region.y;
+      const top = region.y + region.height;
+      const inside = [];
+      for (const line of lines) {
+        if (consumed.has(line)) continue;
+        const span = pdfLineSpan(line);
+        const centerX = (span.left + span.right) / 2;
+        const centerY = line.y + line.height * 0.3;
+        if (centerX < left || centerX > right || centerY < bottom || centerY > top) continue;
+        inside.push(line);
+        consumed.add(line);
+      }
+      ordered.push(...orderPdfRegionLines(inside));
+    }
+    return ordered;
+  }
+
+  // 框内如果还分栏（比如把整块正文框在一起），仍按栏走；但不再剔除页边和首页模板，
+  // 因为框选本身就是用户明确说「这些我要」。
+  function orderPdfRegionLines(lines) {
+    if (lines.length < 4) return [...lines].sort((a, b) => b.y - a.y || a.x - b.x);
+    const ordered = [];
+    for (const segment of splitPdfSegments(lines)) {
+      ordered.push(...orderPdfSegment(segment, detectPdfGutter(segment)));
+    }
+    return ordered;
+  }
+
+  function regionAnchorPage() {
+    const total = state.pdfDocument?.numPages || 1;
+    const anchor = state.blocks.find(
+      (block) => block.blockId === state.pdfReadingAnchor?.blockId
+    );
+    const page = Number(anchor?.pdfLayout?.page) || 1;
+    return Math.min(total, Math.max(1, page));
+  }
+
+  async function openRegionEditor() {
+    if (!state.document) return;
+    if (state.document.format !== "pdf") {
+      showToast("框选排版只用于 PDF");
+      return;
+    }
+    if (state.translationRunning) {
+      showToast("等这一轮翻译结束再框选，不然译文会对不上");
+      return;
+    }
+    const pdf = await ensurePdfDocument();
+    if (!pdf) {
+      showToast("没有找到原始 PDF 文件，请重新导入这份文档", 5000);
+      return;
+    }
+    state.regionDraft = {
+      page: regionAnchorPage(),
+      pages: pdf.numPages,
+      regions: cloneRegionMap(state.document.pdfRegions),
+      viewport: null,
+      pageWidth: 0,
+      pageHeight: 0
+    };
+    state.regionSelectedId = null;
+    state.regionDrawing = null;
+    elements.regionEditor.hidden = false;
+    elements.regionButton.classList.add("is-selected");
+    document.body.classList.add("is-region-editing");
+    await renderRegionPage();
+  }
+
+  function closeRegionEditor() {
+    state.regionDraft = null;
+    state.regionDrawing = null;
+    state.regionSelectedId = null;
+    elements.regionOverlay.replaceChildren();
+    elements.regionEditor.hidden = true;
+    elements.regionButton.classList.remove("is-selected");
+    document.body.classList.remove("is-region-editing");
+  }
+
+  async function renderRegionPage() {
+    const draft = state.regionDraft;
+    if (!draft || !state.pdfDocument) return;
+    const token = (state.regionPageRender += 1);
+    const page = await state.pdfDocument.getPage(draft.page);
+    if (token !== state.regionPageRender) return;
+    const base = page.getViewport({ scale: 1 });
+    // 手机上布局视口有时比可视区宽，别让画布跟着撑出去
+    const available = Math.min(elements.regionStage.clientWidth, window.innerWidth);
+    const stageWidth = Math.max(260, available - 36);
+    const scale = Math.min(2.4, stageWidth / base.width);
+    const viewport = page.getViewport({ scale });
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const canvas = elements.regionCanvas;
+    canvas.width = Math.floor(viewport.width * ratio);
+    canvas.height = Math.floor(viewport.height * ratio);
+    canvas.style.width = `${viewport.width}px`;
+    canvas.style.height = `${viewport.height}px`;
+    elements.regionCanvasWrap.style.width = `${viewport.width}px`;
+    elements.regionCanvasWrap.style.height = `${viewport.height}px`;
+    const context = canvas.getContext("2d");
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    await page.render({
+      canvasContext: context,
+      viewport,
+      transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0]
+    }).promise;
+    if (token !== state.regionPageRender) return;
+    draft.viewport = viewport;
+    draft.pageWidth = base.width;
+    draft.pageHeight = base.height;
+    renderRegionOverlay();
+    syncRegionChrome();
+  }
+
+  function displayRectFor(region, viewport) {
+    const [x1, y1, x2, y2] = viewport.convertToViewportRectangle([
+      region.x,
+      region.y,
+      region.x + region.width,
+      region.y + region.height
+    ]);
+    return {
+      left: Math.min(x1, x2),
+      top: Math.min(y1, y2),
+      width: Math.max(1, Math.abs(x2 - x1)),
+      height: Math.max(1, Math.abs(y2 - y1))
+    };
+  }
+
+  function renderRegionOverlay() {
+    const draft = state.regionDraft;
+    if (!draft?.viewport) return;
+    const fragment = document.createDocumentFragment();
+    regionListFor(draft.regions, draft.page).forEach((region, index) => {
+      const rect = displayRectFor(region, draft.viewport);
+      const box = document.createElement("div");
+      box.className = "region-box";
+      box.dataset.regionId = region.id;
+      box.style.left = `${rect.left}px`;
+      box.style.top = `${rect.top}px`;
+      box.style.width = `${rect.width}px`;
+      box.style.height = `${rect.height}px`;
+      if (region.id === state.regionSelectedId) box.classList.add("is-selected");
+      const badge = document.createElement("span");
+      badge.className = "region-badge";
+      badge.textContent = String(index + 1);
+      box.appendChild(badge);
+      fragment.appendChild(box);
+    });
+    elements.regionOverlay.replaceChildren(fragment);
+  }
+
+  function renderRegionDraftBox() {
+    const draw = state.regionDrawing;
+    let node = elements.regionOverlay.querySelector(".region-draft");
+    if (!draw) {
+      node?.remove();
+      return;
+    }
+    if (!node) {
+      node = document.createElement("div");
+      node.className = "region-draft";
+      elements.regionOverlay.appendChild(node);
+    }
+    node.style.left = `${draw.left}px`;
+    node.style.top = `${draw.top}px`;
+    node.style.width = `${Math.max(1, draw.width)}px`;
+    node.style.height = `${Math.max(1, draw.height)}px`;
+  }
+
+  function syncRegionChrome() {
+    const draft = state.regionDraft;
+    if (!draft) return;
+    elements.regionPageLabel.textContent = `第 ${draft.page} / ${draft.pages} 页`;
+    elements.regionPrevButton.disabled = draft.page <= 1;
+    elements.regionNextButton.disabled = draft.page >= draft.pages;
+    const list = regionListFor(draft.regions, draft.page);
+    elements.regionCount.textContent =
+      `本页 ${list.length} 个框 · 全篇 ${countRegions(draft.regions)} 个`;
+    const selectedIndex = list.findIndex((region) => region.id === state.regionSelectedId);
+    elements.regionSelection.hidden = selectedIndex < 0;
+    if (selectedIndex >= 0) {
+      elements.regionSelectionLabel.textContent = `第 ${selectedIndex + 1} 框`;
+      elements.regionSelection.querySelector('[data-region-action="up"]').disabled = selectedIndex === 0;
+      elements.regionSelection.querySelector('[data-region-action="down"]').disabled =
+        selectedIndex === list.length - 1;
+    }
+    elements.regionApplyButton.disabled = state.regionBusy;
+    elements.regionResetButton.disabled =
+      state.regionBusy ||
+      (countRegions(draft.regions) === 0 && countRegions(state.document?.pdfRegions || {}) === 0);
+  }
+
+  function regionPointFromEvent(event) {
+    const rect = elements.regionOverlay.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+
+  function handleRegionPointerDown(event) {
+    if (!state.regionDraft || state.regionBusy) return;
+    const box = event.target.closest(".region-box");
+    if (box) {
+      state.regionSelectedId = box.dataset.regionId;
+      renderRegionOverlay();
+      syncRegionChrome();
+      return;
+    }
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const point = regionPointFromEvent(event);
+    state.regionSelectedId = null;
+    state.regionDrawing = {
+      startX: point.x,
+      startY: point.y,
+      left: point.x,
+      top: point.y,
+      width: 0,
+      height: 0
+    };
+    elements.regionOverlay.setPointerCapture?.(event.pointerId);
+    elements.regionOverlay.classList.add("is-drawing");
+    renderRegionDraftBox();
+    event.preventDefault();
+  }
+
+  function handleRegionPointerMove(event) {
+    const draw = state.regionDrawing;
+    if (!draw) return;
+    const point = regionPointFromEvent(event);
+    draw.left = Math.min(draw.startX, point.x);
+    draw.top = Math.min(draw.startY, point.y);
+    draw.width = Math.abs(point.x - draw.startX);
+    draw.height = Math.abs(point.y - draw.startY);
+    renderRegionDraftBox();
+  }
+
+  function handleRegionPointerUp() {
+    const draw = state.regionDrawing;
+    if (!draw) return;
+    state.regionDrawing = null;
+    elements.regionOverlay.classList.remove("is-drawing");
+    renderRegionDraftBox();
+    const draft = state.regionDraft;
+    if (!draft?.viewport || draw.width < 12 || draw.height < 12) return;
+    const [ax, ay] = draft.viewport.convertToPdfPoint(draw.left, draw.top);
+    const [bx, by] = draft.viewport.convertToPdfPoint(
+      draw.left + draw.width,
+      draw.top + draw.height
+    );
+    const region = {
+      id: makeId(),
+      x: Math.min(ax, bx),
+      y: Math.min(ay, by),
+      width: Math.abs(bx - ax),
+      height: Math.abs(by - ay)
+    };
+    const list = [...regionListFor(draft.regions, draft.page), region];
+    draft.regions[draft.page] = list;
+    state.regionSelectedId = region.id;
+    renderRegionOverlay();
+    syncRegionChrome();
+  }
+
+  function moveSelectedRegion(direction) {
+    const draft = state.regionDraft;
+    if (!draft) return;
+    const list = [...regionListFor(draft.regions, draft.page)];
+    const index = list.findIndex((region) => region.id === state.regionSelectedId);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target], list[index]];
+    draft.regions[draft.page] = list;
+    renderRegionOverlay();
+    syncRegionChrome();
+  }
+
+  function deleteSelectedRegion() {
+    const draft = state.regionDraft;
+    if (!draft) return;
+    const list = regionListFor(draft.regions, draft.page)
+      .filter((region) => region.id !== state.regionSelectedId);
+    draft.regions[draft.page] = list;
+    state.regionSelectedId = null;
+    renderRegionOverlay();
+    syncRegionChrome();
+  }
+
+  async function gotoRegionPage(page) {
+    const draft = state.regionDraft;
+    if (!draft) return;
+    const next = Math.min(draft.pages, Math.max(1, page));
+    if (next === draft.page) return;
+    draft.page = next;
+    state.regionSelectedId = null;
+    elements.regionOverlay.replaceChildren();
+    await renderRegionPage();
+  }
+
+  async function applyRegionLayout(regions) {
+    if (state.regionBusy) return;
+    state.regionBusy = true;
+    try {
+      await reparsePdfDocument(regions);
+    } finally {
+      state.regionBusy = false;
+      if (state.regionDraft) {
+        syncRegionChrome();
+      }
+    }
+  }
+
   function syncSurgeryBar() {
     if (!elements.surgeryBar) return;
     const on = state.surgery && Boolean(state.document);
@@ -6901,7 +7334,73 @@
       if (button) setTranslationMode(button.dataset.translationMode);
     });
     elements.translateDocumentButton.addEventListener("click", translateDocument);
-    elements.reparsePdfButton.addEventListener("click", reparsePdfDocument);
+    elements.reparsePdfButton.addEventListener("click", () => reparsePdfDocument());
+    elements.regionButton.addEventListener("click", () => {
+      if (state.regionDraft) closeRegionEditor();
+      else openRegionEditor();
+    });
+    elements.regionPrevButton.addEventListener("click", () => {
+      gotoRegionPage((state.regionDraft?.page || 1) - 1);
+    });
+    elements.regionNextButton.addEventListener("click", () => {
+      gotoRegionPage((state.regionDraft?.page || 1) + 1);
+    });
+    elements.regionCancelButton.addEventListener("click", closeRegionEditor);
+    elements.regionClearButton.addEventListener("click", () => {
+      const draft = state.regionDraft;
+      if (!draft) return;
+      draft.regions[draft.page] = [];
+      state.regionSelectedId = null;
+      renderRegionOverlay();
+      syncRegionChrome();
+    });
+    elements.regionResetButton.addEventListener("click", () => {
+      if (!countRegions(state.document?.pdfRegions || {})) {
+        showToast("这篇文档还没有框选记录");
+        return;
+      }
+      closeRegionEditor();
+      applyRegionLayout(null);
+    });
+    elements.regionApplyButton.addEventListener("click", () => {
+      const regions = cloneRegionMap(state.regionDraft?.regions);
+      if (!countRegions(regions)) {
+        showToast("先至少框出一块内容");
+        return;
+      }
+      closeRegionEditor();
+      applyRegionLayout(regions);
+    });
+    elements.regionSelection.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-region-action]");
+      if (!button) return;
+      const action = button.dataset.regionAction;
+      if (action === "up") moveSelectedRegion(-1);
+      else if (action === "down") moveSelectedRegion(1);
+      else if (action === "delete") deleteSelectedRegion();
+    });
+    elements.regionOverlay.addEventListener("pointerdown", handleRegionPointerDown);
+    elements.regionOverlay.addEventListener("pointermove", handleRegionPointerMove);
+    elements.regionOverlay.addEventListener("pointerup", handleRegionPointerUp);
+    elements.regionOverlay.addEventListener("pointercancel", handleRegionPointerUp);
+    window.addEventListener("resize", () => {
+      if (!state.regionDraft) return;
+      clearTimeout(state.regionResizeTimer);
+      state.regionResizeTimer = window.setTimeout(() => {
+        if (state.regionDraft && !state.regionDrawing) renderRegionPage();
+      }, 240);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && state.regionDraft) {
+        closeRegionEditor();
+        return;
+      }
+      if ((event.key === "Delete" || event.key === "Backspace") && state.regionSelectedId) {
+        if (document.activeElement?.tagName === "INPUT") return;
+        event.preventDefault();
+        deleteSelectedRegion();
+      }
+    });
     elements.stopTranslationButton.addEventListener("click", () => {
       if (state.translationAbort) state.translationAbort.abort();
     });

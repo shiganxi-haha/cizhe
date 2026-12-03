@@ -50,7 +50,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=75">
+  <link rel="stylesheet" href="./styles.css?v=76">
   <title>遮词阅读器</title>
   <style>
     /* 页面切换：生词卡 → 阅读器。
@@ -398,6 +398,9 @@
               <button class="secondary-button surgery-button" id="surgeryButton" title="把粘连或错位的段落切开、合并、挪位">
                 重切段落
               </button>
+              <button class="secondary-button region-button" id="regionButton" title="在 PDF 原页上框出正文，按框的顺序重排" hidden>
+                框选排版
+              </button>
               <button class="secondary-button stop-translation-button" id="stopTranslationButton" hidden>
                 停止翻译
               </button>
@@ -613,6 +616,41 @@
       </aside>
     </main>
   </div>
+
+  <section class="region-editor" id="regionEditor" hidden aria-label="框选排版">
+    <header class="region-editor-head">
+      <div class="region-editor-intro">
+        <p class="region-editor-tag">框选排版</p>
+        <p class="region-editor-hint" id="regionHint">在原页上拖出矩形，拖的先后就是正文顺序；框外的内容不会进入正文。</p>
+      </div>
+      <div class="region-editor-pager">
+        <button type="button" id="regionPrevButton" aria-label="上一页">‹</button>
+        <span id="regionPageLabel">第 1 / 1 页</span>
+        <button type="button" id="regionNextButton" aria-label="下一页">›</button>
+      </div>
+    </header>
+    <div class="region-stage" id="regionStage">
+      <div class="region-canvas-wrap" id="regionCanvasWrap">
+        <canvas class="region-canvas" id="regionCanvas"></canvas>
+        <div class="region-overlay" id="regionOverlay"></div>
+      </div>
+    </div>
+    <footer class="region-editor-foot">
+      <div class="region-selection" id="regionSelection" hidden>
+        <span id="regionSelectionLabel">第 1 框</span>
+        <button type="button" data-region-action="up">上移</button>
+        <button type="button" data-region-action="down">下移</button>
+        <button type="button" data-region-action="delete">删除</button>
+      </div>
+      <div class="region-editor-actions">
+        <span class="region-count" id="regionCount">本页 0 个框</span>
+        <button class="surgery-bar-button" type="button" id="regionClearButton">清空本页</button>
+        <button class="surgery-bar-button" type="button" id="regionResetButton">还原自动排版</button>
+        <button class="surgery-bar-button" type="button" id="regionCancelButton">取消</button>
+        <button class="surgery-bar-button is-primary" type="button" id="regionApplyButton">应用并重排</button>
+      </div>
+    </footer>
+  </section>
 
   <div class="surgery-menu" id="surgeryMenu" hidden role="menu" aria-label="段落重切">
     <p class="surgery-menu-note" id="surgeryMenuNote"></p>
@@ -989,12 +1027,12 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../vendor/supabase.js?v=75"></script>
-  <script src="../cloud.config.js?v=75"></script>
-  <script src="../vendor/cloud-adapter.js?v=75"></script>
-  <script src="./app.js?v=75"></script>
-  <script src="./sync.js?v=75"></script>
-  <script src="./onboard-steps.js?v=75"></script>
-  <script src="../vendor/onboard.js?v=75"></script>
+  <script src="../vendor/supabase.js?v=76"></script>
+  <script src="../cloud.config.js?v=76"></script>
+  <script src="../vendor/cloud-adapter.js?v=76"></script>
+  <script src="./app.js?v=76"></script>
+  <script src="./sync.js?v=76"></script>
+  <script src="./onboard-steps.js?v=76"></script>
+  <script src="../vendor/onboard.js?v=76"></script>
 </body>
 </html>
