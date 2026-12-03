@@ -4447,64 +4447,191 @@
     return splitLines.sort((a, b) => b.y - a.y || a.items[0].x - b.items[0].x);
   }
 
-  function orderPdfLines(lines) {
-    if (lines.length < 4) return lines;
-    const spans = lines.map((line) => {
-      const starts = line.items.map((item) => item.x);
-      const ends = line.items.map((item) => item.x + item.width);
+  function pdfLineSpan(line) {
+    const left = Math.min(...line.items.map((item) => item.x));
+    const right = Math.max(...line.items.map((item) => item.x + item.width));
+    return { left, right };
+  }
+
+  // 一页里常常并存几种版式：顶部通栏标题、中间双栏正文、底部通栏图注。
+  // 先按横向空白带切成几段，再逐段判断是不是双栏——通栏元素会糊住栏缝，
+  // 整页一刀切会让整页退化成「按 y 排」，左右栏就交替了。
+  function splitPdfSegments(lines) {
+    if (!lines.length) return [];
+    const bodyHeight = median(lines.map((line) => line.height)) || 10;
+    const tolerance = Math.max(2.2, bodyHeight * 0.42);
+    const gapLimit = Math.max(bodyHeight * 2.6, 26);
+    const sorted = [...lines].sort((left, right) => right.y - left.y);
+    const segments = [];
+    let current = [sorted[0]];
+    for (let index = 1; index < sorted.length; index += 1) {
+      const previous = sorted[index - 1];
+      const line = sorted[index];
+      if (previous.y - line.y > gapLimit + tolerance) {
+        segments.push(current);
+        current = [line];
+      } else {
+        current.push(line);
+      }
+    }
+    segments.push(current);
+    return segments;
+  }
+
+  // 用「行区间投影」找栏缝：某个 x 上被覆盖的行数明显偏少，就是栏间空白。
+  // 比按整页中线切更稳：左右栏不等宽、有页边注时，中线会偏。
+  function detectPdfGutter(lines) {
+    if (lines.length < 8) return null;
+    const boxes = lines.map(pdfLineSpan);
+    const minX = Math.min(...boxes.map((box) => box.left));
+    const maxX = Math.max(...boxes.map((box) => box.right));
+    const span = maxX - minX;
+    if (span < 120) return null;
+
+    const size = Math.ceil(span) + 1;
+    const delta = new Int32Array(size + 1);
+    for (const box of boxes) {
+      const start = Math.max(0, Math.floor(box.left - minX));
+      const end = Math.min(size, Math.ceil(box.right - minX));
+      if (end > start) {
+        delta[start] += 1;
+        delta[end] -= 1;
+      }
+    }
+    const coverage = new Int32Array(size);
+    let running = 0;
+    for (let index = 0; index < size; index += 1) {
+      running += delta[index];
+      coverage[index] = running;
+    }
+
+    // 允许少量通栏行横穿栏缝，不算被填满
+    const limit = Math.max(2, Math.round(lines.length * 0.06));
+    const gaps = [];
+    let start = -1;
+    for (let index = 0; index < size; index += 1) {
+      if (coverage[index] <= limit) {
+        if (start < 0) start = index;
+      } else if (start >= 0) {
+        gaps.push([start + minX, index + minX]);
+        start = -1;
+      }
+    }
+    if (start >= 0) gaps.push([start + minX, size + minX]);
+
+    const minGap = Math.max(8, span * 0.02);
+    const candidates = gaps
+      .filter(([left, right]) =>
+        right - left >= minGap &&
+        left > minX + span * 0.15 &&
+        right < maxX - span * 0.15
+      )
+      .sort((left, right) => (right[1] - right[0]) - (left[1] - left[0]));
+    if (!candidates.length) return null;
+
+    const [x1, x2] = candidates[0];
+    const center = (x1 + x2) / 2;
+    const leftLines = [];
+    const rightLines = [];
+    boxes.forEach((box, index) => {
+      ((box.left + box.right) / 2 < center ? leftLines : rightLines).push(lines[index]);
+    });
+    const floor = Math.max(3, Math.round(lines.length * 0.15));
+    if (leftLines.length < floor || rightLines.length < floor) return null;
+
+    // 栏内每一行都要接近满栏宽：封面表单那类「标签 + 横线」会被这条挡掉
+    const widthOf = (line) => {
+      const { left, right } = pdfLineSpan(line);
+      return right - left;
+    };
+    const leftFill = center - minX > 1
+      ? median(leftLines.map(widthOf)) / (center - minX)
+      : 0;
+    const rightFill = maxX - center > 1
+      ? median(rightLines.map(widthOf)) / (maxX - center)
+      : 0;
+    if (leftFill < 0.45 || rightFill < 0.45) return null;
+
+    return { x1, x2, center };
+  }
+
+  function orderPdfSegment(lines, gutter) {
+    if (!gutter) return lines.map((line) => ({ ...line, column: "wide" }));
+    const eps = 2;
+    const decorated = lines.map((line) => {
+      const { left, right } = pdfLineSpan(line);
+      const wide = left < gutter.x1 - eps && right > gutter.x2 + eps;
       return {
-        line,
-        left: Math.min(...starts),
-        right: Math.max(...ends)
+        ...line,
+        left,
+        right,
+        column: wide
+          ? "wide"
+          : (left + right) / 2 < gutter.center
+            ? "left"
+            : "right"
       };
     });
-    const contentLeft = Math.min(...spans.map((span) => span.left));
-    const contentRight = Math.max(...spans.map((span) => span.right));
-    const contentWidth = Math.max(1, contentRight - contentLeft);
-    const middle = contentLeft + contentWidth / 2;
-    for (const span of spans) {
-      const crossesCenter =
-        span.left < middle - contentWidth * 0.035 &&
-        span.right > middle + contentWidth * 0.035;
-      const wide =
-        crossesCenter &&
-        span.right - span.left > contentWidth * 0.62;
-      span.column = wide
-        ? "wide"
-        : (span.left + span.right) / 2 < middle
-          ? "left"
-          : "right";
-    }
-    const leftCount = spans.filter((span) => span.column === "left").length;
-    const rightCount = spans.filter((span) => span.column === "right").length;
-    if (leftCount < 2 || rightCount < 2) {
-      return lines.map((line) => ({ ...line, column: "wide" }));
+    const tolerance = Math.max(2.2, median(lines.map((line) => line.height)) * 0.42) * 1.6;
+    const bands = [];
+    for (const line of [...decorated].sort((left, right) => right.y - left.y)) {
+      const band = bands[bands.length - 1];
+      if (!band || Math.abs(band.y - line.y) > tolerance) {
+        bands.push({ y: line.y, lines: [line] });
+      } else {
+        band.lines.push(line);
+      }
     }
 
     const ordered = [];
     let left = [];
     let right = [];
     const flushColumns = () => {
-      left.sort((a, b) => b.line.y - a.line.y || a.left - b.left);
-      right.sort((a, b) => b.line.y - a.line.y || a.left - b.left);
-      ordered.push(
-        ...left.map((span) => ({ ...span.line, column: "left" })),
-        ...right.map((span) => ({ ...span.line, column: "right" }))
-      );
+      left.sort((a, b) => b.y - a.y || a.left - b.left);
+      right.sort((a, b) => b.y - a.y || a.left - b.left);
+      ordered.push(...left, ...right);
       left = [];
       right = [];
     };
-    for (const span of spans) {
-      if (span.column === "wide") {
+    for (const band of bands) {
+      const wides = band.lines
+        .filter((line) => line.column === "wide")
+        .sort((left, right) => left.left - right.left);
+      const columns = band.lines.filter((line) => line.column !== "wide");
+      if (wides.length) {
         flushColumns();
-        ordered.push({ ...span.line, column: "wide" });
-      } else if (span.column === "left") {
-        left.push(span);
+        ordered.push(...wides, ...columns.sort((left, right) => left.left - right.left));
       } else {
-        right.push(span);
+        for (const line of columns) {
+          (line.column === "left" ? left : right).push(line);
+        }
       }
     }
     flushColumns();
+    return ordered;
+  }
+
+  // 页眉页脚会跟着正文一起被翻译成「Mahmoodpour et al. 10.3389/...」这种句子。
+  // 只认最外侧的一条窄带，且要求是短行，避免把贴边的正文误删。
+  function isPdfMarginLine(line, pageWidth, pageHeight) {
+    if (!pageHeight) return false;
+    const inHeader = line.y > pageHeight * 0.945;
+    const inFooter = line.y < pageHeight * 0.055;
+    if (!inHeader && !inFooter) return false;
+    const { left, right } = pdfLineSpan(line);
+    return line.text.length <= 90 && right - left < pageWidth * 0.7;
+  }
+
+  function orderPdfLines(lines, pageWidth = 0, pageHeight = 0) {
+    if (lines.length < 4) return lines;
+    const body = pageHeight
+      ? lines.filter((line) => !isPdfMarginLine(line, pageWidth, pageHeight))
+      : lines;
+    const source = body.length >= 4 ? body : lines;
+    const ordered = [];
+    for (const segment of splitPdfSegments(source)) {
+      ordered.push(...orderPdfSegment(segment, detectPdfGutter(segment)));
+    }
     return ordered;
   }
 
@@ -4587,7 +4714,12 @@
       const isHeading = line.height > bodyHeight * 1.28 && line.text.length < 110;
       const isList = /^[•·▪◦\-–]\s+/.test(line.text) || /^\d+[.)]\s+/.test(line.text);
       const gap = previousLine ? previousLine.y - line.y : 0;
-      if (isHeading || isList || (previousLine && gap > paragraphThreshold)) {
+      // 行距偶尔会比正文字距大一点点，不能就此断段：上一句没有句末标点、
+      // 下一行又是小写开头时，是同一句被排版拉开了，不是新段落。
+      const continuesSentence = Boolean(previousLine) &&
+        !/[.!?。！？:：;；"'”’)\]]$/.test(previousLine.text.trim()) &&
+        /^[a-z0-9(（[]/.test(line.text.trim());
+      if (isHeading || isList || (previousLine && gap > paragraphThreshold && !continuesSentence)) {
         flush();
         if (isHeading) {
           push("heading", line.text, 2, [line]);
@@ -4851,64 +4983,36 @@
     }
   }
 
+  // 段落顺序在上一步（orderPdfLines）已经定好，这里只做两件事：
+  // 把图表块按纵向位置插回文本流；让跨栏块把左右两列断开。
   function orderPdfLayoutBlocks(blocks, viewport) {
     if (blocks.length < 2) return blocks;
-    blocks = [...blocks].sort((left, right) => {
-      const leftY = left.bounds ? left.bounds.y + left.bounds.height : 0;
-      const rightY = right.bounds ? right.bounds.y + right.bounds.height : 0;
-      return rightY - leftY ||
-        (left.bounds?.x || 0) - (right.bounds?.x || 0);
-    });
-    const withBounds = blocks.filter((block) => block.bounds);
-    if (!withBounds.length) return blocks;
-    const contentLeft = Math.min(...withBounds.map((block) => block.bounds.x));
-    const contentRight = Math.max(
-      ...withBounds.map((block) => block.bounds.x + block.bounds.width)
-    );
-    const contentWidth = Math.max(1, contentRight - contentLeft);
-    const middle = contentLeft + contentWidth / 2;
-    for (const block of blocks) {
-      if (!block.bounds) {
-        block.column = "wide";
-        continue;
-      }
-      const left = block.bounds.x;
-      const right = left + block.bounds.width;
-      const center = (left + right) / 2;
-      const crossesCenter =
-        left < middle - contentWidth * 0.035 &&
-        right > middle + contentWidth * 0.035;
-      const wide =
-        block.column === "wide" ||
-        (crossesCenter && block.bounds.width > contentWidth * 0.62);
-      block.column = wide
-        ? "wide"
-        : center < middle
-          ? "left"
-          : "right";
-    }
-    const leftCount = blocks.filter((block) => block.column === "left").length;
-    const rightCount = blocks.filter((block) => block.column === "right").length;
-    if (leftCount < 2 || rightCount < 2) {
-      return blocks.sort((left, right) => {
-        const leftY = left.bounds ? left.bounds.y + left.bounds.height : 0;
-        const rightY = right.bounds ? right.bounds.y + right.bounds.height : 0;
-        return rightY - leftY ||
-          (left.bounds?.x || 0) - (right.bounds?.x || 0);
+    const figures = blocks.filter((block) => !block.column);
+    const contentBlocks = blocks.filter((block) => block.column);
+    if (!contentBlocks.length) return blocks;
+    for (const figure of figures) {
+      const figureBottom = figure.bounds ? figure.bounds.y : 0;
+      const index = contentBlocks.findIndex(
+        (block) => block.bounds && block.bounds.y + block.bounds.height < figureBottom
+      );
+      contentBlocks.splice(index < 0 ? contentBlocks.length : index, 0, {
+        ...figure,
+        column: "wide"
       });
+    }
+    if (!contentBlocks.some((block) => block.column !== "wide")) {
+      return contentBlocks;
     }
 
     const ordered = [];
     let left = [];
     let right = [];
     const flushColumns = () => {
-      left.sort((a, b) => b.bounds.y - a.bounds.y || a.bounds.x - b.bounds.x);
-      right.sort((a, b) => b.bounds.y - a.bounds.y || a.bounds.x - b.bounds.x);
       ordered.push(...left, ...right);
       left = [];
       right = [];
     };
-    for (const block of blocks) {
+    for (const block of contentBlocks) {
       if (block.column === "wide") {
         flushColumns();
         ordered.push(block);
@@ -4962,8 +5066,12 @@
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      const lines = orderPdfLines(groupPdfLines(content.items));
       const pageViewport = page.getViewport({ scale: 1 });
+      const lines = orderPdfLines(
+        groupPdfLines(content.items),
+        pageViewport.width,
+        pageViewport.height
+      );
       const textLayout = pdfLinesToLayout(lines, pageNumber);
       const figures = await pdfImageLayouts(pdfjs, page, pageNumber);
       const pageLayout = orderPdfLayoutBlocks(
