@@ -4783,6 +4783,21 @@
     return sorted[Math.floor(sorted.length / 2)];
   }
 
+  // 字体名带字重（"Times-Bold"、"SourceSansPro-Semibold"）。子集化字体有时只剩
+  // "g_d0_f3" 这种代号，那就当作没有信息，绝不据此判断。
+  const PDF_BOLD_FONT = /bold|black|heavy|semibold|demi|[-_ ]bd\b/i;
+
+  function isBoldSegment(segment, text) {
+    const total = String(text || "").length;
+    if (!total) return false;
+    let boldChars = 0;
+    for (const item of segment) {
+      if (!PDF_BOLD_FONT.test(item.font || "")) continue;
+      boldChars += String(item.text || "").trim().length;
+    }
+    return boldChars / total >= 0.6;
+  }
+
   function groupPdfLines(items) {
     const usable = items
       .filter((item) => typeof item.str === "string" && item.str.trim())
@@ -4791,7 +4806,10 @@
         x: Number(item.transform?.[4] || 0),
         y: Number(item.transform?.[5] || 0),
         width: Number(item.width || 0),
-        height: Math.max(1, Math.abs(Number(item.height || item.transform?.[3] || 10)))
+        height: Math.max(1, Math.abs(Number(item.height || item.transform?.[3] || 10))),
+        // 字体名里常常带着字重（"SourceSansPro-Bold"）。同字号靠加粗分标题的期刊
+        // 只能靠这条认出来；认不出也不影响别的判断。
+        font: String(item.fontName || "")
       }))
       .sort((a, b) => b.y - a.y || a.x - b.x);
     if (!usable.length) return [];
@@ -4844,6 +4862,7 @@
           items: segment
         };
         line.text = lineText(line);
+        line.bold = isBoldSegment(segment, line.text);
         if (line.text) splitLines.push(line);
         segment = [];
       };
@@ -4861,6 +4880,16 @@
     const left = Math.min(...line.items.map((item) => item.x));
     const right = Math.max(...line.items.map((item) => item.x + item.width));
     return { left, right };
+  }
+
+  // 两条行在横向上的重叠占窄的那条的比例。双栏正文左右两栏是 0，居中折行的
+  // 标题接近 1。
+  function pdfSpanOverlap(left, right) {
+    const from = Math.max(left.left, right.left);
+    const to = Math.min(left.right, right.right);
+    if (to <= from) return 0;
+    const narrow = Math.min(left.right - left.left, right.right - right.left);
+    return narrow > 0 ? (to - from) / narrow : 0;
   }
 
   // 一页里常常并存几种版式：顶部通栏标题、中间双栏正文、底部通栏图注。
@@ -5246,8 +5275,388 @@
     return entries[entries.length - 1][0];
   }
 
+  // ── 通读全文，再定结构 ───────────────────────────────────────────────
+  // 逐页判断只知道「这一页里谁大谁小」：表格表头比正文大一点就成了章节，跨页重复
+  // 的页眉、参考文献条目、目录页的引导点也一样。所以先按文档顺序把每一行读一遍，
+  // 得出正文字号、标题字号阶梯、编号文法、章节词表、表格行、重复行、参考文献起点，
+  // 再回头给每一行定性。定性的结果写在行上（__pdfHeading），排版时只管照着用。
+  const PDF_TOC_LEADER = /\.{4,}|…{2,}/;
+  const PDF_CAPTION_LINE = /^(fig(?:ure)?s?\.?|table|scheme|chart|box|plate|map|equation|图|表|附图|附表|式)\s*[\dIVX一二三四五六七八九十]/i;
+  const PDF_REFERENCE_HEAD = /^(references?(?:\s+and\s+notes)?|bibliography|literature cited|works cited|参考文献)$/;
+  const PDF_POST_REFERENCE_HEAD = /^(appendix|appendices|supplementary|supplemental|acknowledg|author contributions?|funding|conflicts? of interest|data availability|ethics|附录|致谢|作者贡献|基金|利益冲突|数据可用性)/;
+  // 期刊论文的章节名高度固定，这一张表基本能覆盖：认出它就等于拿到了一级章节。
+  const PDF_SECTION_WORDS = new Set([
+    "abstract", "summary", "introduction", "background", "related work", "literature review",
+    "materials and methods", "methods", "method", "methodology", "materials", "subjects",
+    "study design", "data collection", "statistical analysis", "results", "findings",
+    "discussion", "conclusion", "conclusions", "concluding remarks", "limitations",
+    "references", "bibliography", "literature cited", "acknowledgements", "acknowledgments",
+    "acknowledgement", "acknowledgment", "appendix", "appendices", "supplementary material",
+    "author contributions", "funding", "conflict of interest", "conflicts of interest",
+    "data availability", "data availability statement", "code availability",
+    "generative ai statement", "ethics statement",
+    "摘要", "引言", "前言", "背景", "方法", "材料与方法", "结果", "讨论", "结论", "参考文献", "致谢", "附录"
+  ]);
+
+  // 这些是论文的「一级章节」。表里没列到的（Statistal analysis、Study design、
+  // Data collection…）是被一级章节包住的下一层，没有编号时按二级算。
+  const PDF_PRIMARY_SECTIONS = new Set([
+    "abstract", "summary", "introduction", "background", "materials and methods",
+    "methods", "methodology", "results", "discussion", "conclusion", "conclusions",
+    "concluding remarks", "references", "bibliography", "literature cited",
+    "acknowledgements", "acknowledgments", "acknowledgement", "acknowledgment",
+    "appendix", "appendices", "supplementary material", "author contributions",
+    "funding", "conflict of interest", "conflicts of interest", "data availability",
+    "data availability statement", "code availability", "generative ai statement",
+    "ethics statement",
+    "摘要", "引言", "前言", "方法", "材料与方法", "结果", "讨论", "结论", "参考文献", "致谢", "附录"
+  ]);
+
+  // 去掉编号、引导点和标点，只留下「这一行说的是哪个章节」。
+  function pdfSectionText(text) {
+    return String(text || "")
+      .replace(PDF_TOC_LEADER, " ")
+      .replace(/^\s*(?:\d{1,2}(?:[.．]\d{1,2}){0,3}[.．、]?\s*|[IVX]{1,4}[.．]\s*|[A-Z][.．]\s+|[一二三四五六七八九十]{1,3}[、.．]\s*|（[一二三四五六七八九十]{1,3}）\s*)/, "")
+      .replace(/^第[一二三四五六七八九十]{1,3}[章节部分]\s*/, "")
+      .replace(/[:：.。]+$/, "")
+      .replace(/[^A-Za-z\u4e00-\u9fff\s&+\-]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+
+  // 编号深度即层级深度：「2」是一级，「2.3」是二级。三个条件缺一不可——
+  // 数字后面必须有分隔（「97th percentile」不是编号），去掉编号后必须以大写或
+  // 汉字起头（「44 years), mid-life…」是断行），纯数字编号的行还必须短。
+  function pdfNumberingDepth(text) {
+    const value = String(text || "").trim();
+    if (!value || value.length > 90) return 0;
+    const match = value.match(/^(\d{1,2}(?:[.．]\d{1,2}){0,3})(?:[.．、)]\s*|\s+)(?=[A-Za-z\u4e00-\u9fff])/);
+    if (match) {
+      const rest = value.slice(match[0].length).trim();
+      if (!rest || !/^[A-Z\u4e00-\u9fff]/.test(rest)) return 0;
+      const dotted = /[.．]/.test(match[1]);
+      if (!dotted && value.length > 45) return 0;
+      return Math.min(3, match[1].split(/[.．]/).length);
+    }
+    if (/^[IVX]{1,4}[.．]\s*[A-Z][a-z]/.test(value) && isHeadingPhrase(value)) return 1;
+    if (/^[A-Z][.．]\s+[A-Z][a-z]/.test(value) && isHeadingPhrase(value)) return 1;
+    if (/^[一二三四五六七八九十]{1,3}[、.．]/.test(value)) return 1;
+    if (/^（[一二三四五六七八九十]{1,3}）/.test(value)) return 2;
+    if (/^第[一二三四五六七八九十]{1,3}[章节部分]/.test(value)) return 1;
+    return 0;
+  }
+
+  // 「A. Introduction」是字母编号，「J. Clin. Epidemiol. 56, 221–229 (2003).」是文献条目。
+  // 区别在于后者带卷期页码，且不是一个短词组。
+  function isHeadingPhrase(text) {
+    const value = String(text || "").trim();
+    if (value.length > 60) return false;
+    if (/\d/.test(value)) return false;
+    return value.split(/\s+/).length <= 8;
+  }
+
+  // 「R E S E A R C H」「S C I E N C E」这类刊头把字距拉得很开，拆开看每个词都是
+  // 一个字母。正文里不会有这种行。
+  function isPdfLetterspaced(text) {
+    const tokens = String(text || "").trim().split(/\s+/).filter(Boolean);
+    if (tokens.length < 3) return false;
+    const singles = tokens.filter((token) => token.length === 1).length;
+    return singles / tokens.length >= 0.7;
+  }
+
+  // 「E. Trancik, Chi-Jen Yang, Ken Caldeira*」——三个以上逗号分开的人名，
+  // 不管字号多大都不是章节标题。
+  function looksLikeAuthorLine(text) {
+    const value = String(text || "").trim();
+    if (value.length > 120) return false;
+    const parts = value
+      .replace(/[*\u2020\u2021\u00a7\d]/g, "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (parts.length < 3) return false;
+    const named = parts.filter(
+      (part) => /^[A-Z][a-z]+(?:[- ][A-Z][a-z]+)?(?:\s+[A-Z]\.)?$/.test(part) || /^[A-Z]\.\s/.test(part)
+    );
+    return named.length >= parts.length - 1;
+  }
+
+  // 上标、脚注记号、表格分隔符常常单独占一行（"+"、"†"、"|"）。它们不该打断
+  // 标题的接续，也不该在正文里单独成段。
+  function isPdfNoiseLine(line) {
+    const text = String(line?.text || "").trim();
+    return Boolean(text) && text.length <= 2 && !/[\p{L}\p{N}]/u.test(text);
+  }
+
+  // 一行里的字可能大小不一：段首下沉的大写字母会把 line.height 撑到 60pt。
+  // 按「字数」取中位字号，这行才算回了正文。
+  function pdfLineSize(line) {
+    const items = line.items || [];
+    if (!items.length) return line.height;
+    const buckets = new Map();
+    let total = 0;
+    for (const item of items) {
+      const weight = Math.max(1, String(item.text || "").trim().length);
+      const key = Math.round(item.height * 2) / 2;
+      buckets.set(key, (buckets.get(key) || 0) + weight);
+      total += weight;
+    }
+    let acc = 0;
+    for (const [height, weight] of [...buckets.entries()].sort((left, right) => left[0] - right[0])) {
+      acc += weight;
+      if (acc >= total / 2) return height;
+    }
+    return line.height;
+  }
+
+  // 同一行 y 上并排好几块、且这些块的左边界在好几行里反复出现 —— 那是表格，
+  // 不是章节。单栏页里的三格表、双栏页里横跨整行的表都吃这条。
+  function markPdfTableRows(page, bodySize) {
+    const lines = page.lines || [];
+    const width = page.pageWidth || 0;
+    if (lines.length < 6 || !width) return;
+    const tolerance = Math.max(2.4, bodySize * 0.55);
+    const bands = [];
+    for (const line of [...lines].sort((left, right) => right.y - left.y)) {
+      const band = bands[bands.length - 1];
+      if (band && Math.abs(band.y - line.y) <= tolerance) band.items.push(line);
+      else bands.push({ y: line.y, items: [line] });
+    }
+    for (const band of bands) {
+      for (const line of band.items) {
+        line.__pdfMates = band.items.filter((other) => other.column === line.column).length;
+      }
+    }
+    const families = new Map();
+    for (const band of bands) {
+      if (band.items.length < 2) continue;
+      // 不同栏里的两块是双栏正文，横向并排的才是表格
+      if (new Set(band.items.map((line) => line.column)).size > 1) continue;
+      const lefts = band.items
+        .map((line) => pdfLineSpan(line).left)
+        .sort((left, right) => left - right);
+      const key = lefts.map((left) => Math.round((left / width) * 60)).join("|");
+      const family = families.get(key) || { bands: [] };
+      family.bands.push(band);
+      families.set(key, family);
+    }
+    for (const family of families.values()) {
+      const columns = family.bands[0].items.length;
+      // 三格以上的表格位置一重复就是表；两格的要多重复几次才敢认
+      const enough = columns >= 3 ? family.bands.length >= 2 : family.bands.length >= 3;
+      if (!enough) continue;
+      for (const band of family.bands) {
+        for (const line of band.items) line.__pdfTableRow = true;
+      }
+    }
+  }
+
+  function buildPdfDocumentModel(pages) {
+    const all = [];
+    for (const page of pages) {
+      for (const line of page.lines || []) {
+        line.__pdfHeading = 0;
+        line.__pdfIndex = all.length;
+        line.__pdfSize = pdfLineSize(line);
+        line.__pdfPage = page.pageNumber || 0;
+        all.push(line);
+      }
+    }
+    if (!all.length) return { bodySize: 10, lines: all };
+    const bodySize = weightMedianHeight(
+      all.map((line) => ({ height: line.__pdfSize, text: line.text }))
+    ) || 10;
+
+    // 行距：同一栏里「上一行基线 − 本行基线 − 字高」。段落内约 0.2 字高，
+    // 章节标题上下各留将近一个字高。只作为辅助证据，不单独定标题。
+    for (const page of pages) {
+      const lines = page.lines || [];
+      for (let index = 0; index < lines.length; index += 1) {
+        const line = lines[index];
+        const previous = lines[index - 1];
+        const next = lines[index + 1];
+        const sameColumn = (other) => Boolean(other) && other.column === line.column;
+        line.__pdfGap = sameColumn(previous)
+          ? Math.max(0, previous.y - line.y - line.height)
+          : 999;
+        line.__pdfGapNext = sameColumn(next)
+          ? Math.max(0, line.y - next.y - next.height)
+          : 999;
+      }
+    }
+
+    // 跨页重复：页眉会把刊名印在每页同一位置，数字（页码、卷期）先抹掉再比。
+    const repeats = new Map();
+    for (const page of pages) {
+      const seen = new Set();
+      for (const line of page.lines || []) {
+        const key = String(line.text || "")
+          .replace(/\d+/g, "#")
+          .replace(/\s+/g, " ")
+          .trim()
+          .toLowerCase();
+        if (!key || key.length > 90 || seen.has(key)) continue;
+        seen.add(key);
+        repeats.set(key, (repeats.get(key) || 0) + 1);
+      }
+    }
+    for (const line of all) {
+      const key = String(line.text || "")
+        .replace(/\d+/g, "#")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
+      line.__pdfRepeat = repeats.get(key) || 1;
+    }
+
+    // 标题字号阶梯：比正文大、且「字数占比」极低的那几档。用字数而不是行数，
+    // 因为表格单元格行数多但每行没几个字，用行数会把表头字号扶正。
+    const totalChars = all.reduce((sum, line) => sum + String(line.text || "").length, 0) || 1;
+    const sizeStats = new Map();
+    for (const line of all) {
+      const key = Math.round(line.__pdfSize * 2) / 2;
+      const length = String(line.text || "").length;
+      const stat = sizeStats.get(key) || { key, count: 0, chars: 0, long: 0 };
+      stat.count += 1;
+      stat.chars += length;
+      if (length >= 50) stat.long += 1;
+      sizeStats.set(key, stat);
+    }
+    const tiers = [...sizeStats.values()]
+      .filter((stat) => stat.key > bodySize * 1.12)
+      .filter((stat) => stat.chars / totalChars <= 0.08)
+      .filter((stat) => stat.long <= Math.max(2, stat.count * 0.35))
+      .sort((left, right) => right.key - left.key);
+    const tierRank = new Map();
+    tiers.slice(0, 3).forEach((stat, index) => tierRank.set(stat.key, index + 1));
+
+    for (const page of pages) markPdfTableRows(page, bodySize);
+
+    // 参考文献之后不再有正文章节，只剩附录一类。光看标题不可靠——「REFERENCES」
+    // 在 Science 里每页页眉都印，所以要看它后面是不是真的跟着一串文献条目。
+    let referencesFrom = -1;
+    for (let index = 0; index < all.length; index += 1) {
+      const text = String(all[index].text || "").trim();
+      if (text.length > 40) continue;
+      if (!PDF_REFERENCE_HEAD.test(pdfSectionText(text))) continue;
+      let entries = 0;
+      for (let cursor = index + 1; cursor < Math.min(all.length, index + 16); cursor += 1) {
+        if (/^(?:\d{1,3}[.、)]|\[\d{1,3}\])\s*\S/.test(String(all[cursor].text || "").trim())) {
+          entries += 1;
+        }
+      }
+      if (entries >= 4) {
+        referencesFrom = all[index].__pdfIndex;
+        break;
+      }
+    }
+
+    // 首页上第一章节标题之前的一切（刊头、作者、单位、投稿日期）都不是章节。
+    // 唯一例外是文档标题——它是首页字号最大的那一行。
+    const firstPage = pages[0];
+    const firstSectionIndex = (() => {
+      for (const line of firstPage?.lines || []) {
+        const text = String(line.text || "").trim();
+        if (text.length <= 40 && PDF_SECTION_WORDS.has(pdfSectionText(text))) {
+          return line.__pdfIndex;
+        }
+      }
+      return -1;
+    })();
+
+    const candidates = [];
+    for (const line of all) {
+      const text = String(line.text || "").trim();
+      if (!text || text.length > 130) continue;
+      if (PDF_CAPTION_LINE.test(text) || PDF_TOC_LEADER.test(text)) continue;
+      if (/@|doi\.org|https?:\/\//i.test(text)) continue;
+      if (!/[A-Za-z\u4e00-\u9fff]/.test(text)) continue;
+      if (text.replace(/[^\u4e00-\u9fffa-zA-Z]/g, "").length < 2) continue;
+      // 「R E S E A R C H」这类字距拉开的刊头：过半的词是单字母
+      if (isPdfLetterspaced(text)) continue;
+      if (looksLikeAuthorLine(text)) continue;
+      // 标题不以句号结尾；长句加句号说明这是正文被并进了标题行
+      if (text.length > 45 && /[.]$/.test(text)) continue;
+
+      const normal = pdfSectionText(text);
+      const section = PDF_SECTION_WORDS.has(normal);
+      const depth = pdfNumberingDepth(text);
+      const ratio = line.__pdfSize / bodySize;
+      const tier = tierRank.get(Math.round(line.__pdfSize * 2) / 2) || 0;
+      const isolated = line.__pdfGap >= bodySize * 0.42 &&
+        line.__pdfGapNext >= bodySize * 0.42;
+
+      if (referencesFrom >= 0 && line.__pdfIndex > referencesFrom &&
+        !PDF_POST_REFERENCE_HEAD.test(normal)) continue;
+      // 表格单元格可以是任何字，包括「Results」「0. Not at all」，一律不算章节
+      if (line.__pdfTableRow) continue;
+      if (line.__pdfRepeat >= 3 && !section && !depth) continue;
+      // 比正文还小的「章节名」是版权页/补充材料里的栏目，不该进目录。
+      // 字号小一大截的行（表格行、文献条目、图注）连编号都不作数。
+      if (section && depth === 0 && ratio < 0.9) continue;
+      if (!section && ratio < 0.85) continue;
+      // 首页第一章节之前只留最大的那一行（标题），作者和单位全部出局
+      if (firstSectionIndex >= 0 && line.__pdfIndex < firstSectionIndex &&
+        tier > 1) continue;
+
+      let level = 0;
+      if (section) {
+        level = depth || (PDF_PRIMARY_SECTIONS.has(normal) ? 1 : 2);
+      } else if (depth && (ratio >= 1.02 || tier || isolated)) {
+        // 「2 Varenicline, bupropion…」既比正文小，也不独立成行 —— 那是表格行
+        level = depth;
+      } else if (tier && ratio >= 1.1 && (isolated || text.length <= 40)) {
+        level = tier;
+      } else if (line.bold && ratio >= 0.98 && isolated &&
+        text.length <= 70 && /^[A-Z\u4e00-\u9fff]/.test(text) && !/[:：]$/.test(text)) {
+        // 同字号靠加粗分节的期刊：短、独立成行、首字母大写、不带冒号
+        level = 2;
+      }
+      if (!level) continue;
+      candidates.push({ line, level, depth: depth || 0, tier });
+    }
+
+    // 标题之前的一切都是刊头、作者、单位（"UC Berkeley"、"RESEARCH ARTICLE"）。
+    // 标题 = 前两页里最大的候选字号（折成几行的标题都算）。只丢掉纯靠字号认出来
+    // 的那几行——带编号或章节名的行不可能是元数据。
+    let titleSize = 0;
+    for (const item of candidates) {
+      if (item.line.__pdfPage > 3 || item.line.text.length < 12) continue;
+      titleSize = Math.max(titleSize, item.line.__pdfSize);
+    }
+    if (titleSize >= bodySize * 1.3) {
+      const isTitle = (item) => item.line.__pdfSize >= titleSize * 0.9;
+      const titleIndex = candidates.findIndex(
+        (item) => item.line.__pdfPage <= 3 && isTitle(item)
+      );
+      if (titleIndex > 0) {
+        const kept = candidates.filter((item, index) => index >= titleIndex || isTitle(item));
+        candidates.length = 0;
+        candidates.push(...kept);
+      }
+    }
+
+    // 编号深度映射成层级：有的文档从「1.1」起编，最小深度应当是第 1 级。
+    const depths = candidates.map((item) => item.depth).filter(Boolean);
+    const baseDepth = depths.length ? Math.min(...depths) : 1;
+    let previousLevel = 0;
+    for (const item of candidates) {
+      let level = item.depth
+        ? Math.max(1, item.depth - baseDepth + 1)
+        : item.level;
+      level = Math.max(1, Math.min(3, level));
+      // 层级不跳级：1 之后直接出现 3，按 2 处理
+      if (previousLevel) level = Math.min(level, previousLevel + 1);
+      item.line.__pdfHeading = level;
+      previousLevel = level;
+    }
+
+    return { bodySize, lines: all };
+  }
+
   // 把带坐标的行拼成版式块：折行标题接成一个，段落按行距断段。
-  function pdfLinesToLayout(lines, page) {
+  function pdfLinesToLayout(lines, page, model = null) {
     if (!lines.length) return [];
     // 「关键词：xxx」这种「标签 + 内容」在版式里是两行。标签那行字号特别小，
     // 首页模板清理会把它当元数据删掉，只剩一串没头没尾的词。所以先把它接回去。
@@ -5271,17 +5680,24 @@
     }
     lines = merged;
 
-    const bodyHeight = median(lines.map((line) => line.height)) || 10;
-    // 判标题另用字数加权基准：断段仍用中位数，免得把大字段落黏成一整块。
-    const bodyBase = weightMedianHeight(lines) || bodyHeight;
-    // 标题是稀疏的：一页正文里同一字号最多也就几十行，而且占的是「大多数」；
-    // 标题字号那一档永远只出现在少数几行。用这一点挡住「整页正文被判成标题」。
-    const sizeCounts = new Map();
+    // 同一基线上的碎片先拼回一行：中间夹着一个上标记号时，PDF 会把
+    // 「…for CIN2 detection」拆成三段，基线却完全一样。
+    const baseline = [];
     for (const line of lines) {
-      const key = Math.round(line.height * 10) / 10;
-      sizeCounts.set(key, (sizeCounts.get(key) || 0) + 1);
+      const last = baseline[baseline.length - 1];
+      const tolerance = Math.max(1.5, (line.height || 10) * 0.25);
+      if (last && last.column === line.column && Math.abs(last.y - line.y) <= tolerance) {
+        last.text = `${last.text} ${line.text}`.replace(/\s+/g, " ").trim();
+        last.items = [...(last.items || []), ...(line.items || [])];
+        continue;
+      }
+      baseline.push(line);
     }
-    const crowdedLimit = Math.max(6, lines.length * 0.22);
+    lines = baseline;
+
+    const bodyHeight = median(lines.map((line) => line.height)) || 10;
+    // 断段仍用本页中位数（大字段落不该黏成一整块）；判标题用通读得到的文档基准。
+    const document = model && model.bodySize ? model : buildPdfDocumentModel([{ lines }]);
     const paragraphThreshold = Math.max(bodyHeight * 1.55, 6);
     // 版心宽度：判断上一行标题是不是「排满了才折行」。排满的行接下一行是同一标题，
     // 只占一小截的行说明标题已经结束，后面那行是新章节。
@@ -5328,6 +5744,12 @@
       const headingTail = headingRun;
       headingRun = null;
       if (previousLine && previousLine.column !== line.column) flush();
+      if (isPdfNoiseLine(line)) {
+        // 记号和前后文一起当段落，但不切断标题的接续，也不算「上一行」
+        current.push(line);
+        headingRun = headingTail;
+        continue;
+      }
       if (isPdfFormulaLine(line)) {
         flush();
         push("formula", line.text, 0, [line]);
@@ -5335,11 +5757,9 @@
         continue;
       }
       const gap = previousLine ? previousLine.y - line.y : 0;
-      // 这一档字号在页面上行数太多，说明它是正文字号，不是标题字号。
-      const crowded = (sizeCounts.get(Math.round(line.height * 10) / 10) || 0) > crowdedLimit;
-      const isHeading = line.height > bodyBase * 1.28 &&
-        line.text.length < 110 &&
-        !crowded;
+      // 通读阶段已经给每一行定了性，这里只照着用
+      const headingLevel = Number(line.__pdfHeading) || 0;
+      const isHeading = headingLevel > 0;
       const isList = /^[•·▪◦\-–]\s+/.test(line.text) || /^\d+[.)]\s+/.test(line.text);
       // 行距偶尔会比正文字距大一点点，不能就此断段：上一句没有句末标点、
       // 下一行又是小写开头时，是同一句被排版拉开了，不是新段落。
@@ -5348,14 +5768,24 @@
         /^[a-z0-9(（[]/.test(line.text.trim());
       if (isHeading) {
         // 折行标题：同一栏、字距正常、且新行不像新章节（不以下一节编号开头），
-        // 就跟上一行接成同一个标题。
+        // 就跟上一行接成同一个标题。双栏页上的大标题居中排，几行可能被分到
+        // 不同的「栏」里——它们的横向范围重叠得多，也算同一段。
+        const span = pdfLineSpan(line);
         const previousSpan = previousLine ? pdfLineSpan(previousLine) : null;
+        const overlap = previousSpan ? pdfSpanOverlap(previousSpan, span) : 0;
         // 只合并字号明显大于常规正文的标题。只大一点点的行（表格页上常被误判成
         // 标题）不去动它，免得把整段正文并成一条又长又粗的「标题」。
+        // 续行不一定被模型判成同一级（「3.1 Association of age, JAM3/PAX1」有编号，
+        // 折下来的「methylation with cervical lesion severity」没有），所以这里不比
+        // 层级，只比字号——同一标题的几行字号一定一样。
+        const sameSize = previousLine
+          ? Math.abs((previousLine.__pdfSize || 0) - (line.__pdfSize || 0)) <=
+            Math.max(0.5, (previousLine.__pdfSize || 0) * 0.06)
+          : false;
         const canExtend = Boolean(headingTail) && Boolean(previousLine) &&
-          previousLine.column === line.column &&
-          previousLine.height >= bodyHeight * 1.4 &&
-          gap > 0 && gap <= previousLine.height * 1.45 &&
+          (previousLine.column === line.column || overlap >= 0.6) &&
+          sameSize &&
+          gap > -1.5 && gap <= previousLine.height * 1.45 &&
           previousSpan.right - previousSpan.left >= contentWidth * 0.3 &&
           !/^\d+(\.\d+)*\.?\s/.test(line.text.trim()) &&
           !/[.。!?！？]$/.test(headingTail.block.text);
@@ -5366,7 +5796,7 @@
           headingRun = headingTail;
         } else {
           flush();
-          push("heading", line.text, 2, [line]);
+          push("heading", line.text, headingLevel, [line]);
           headingRun = { block: layout[layout.length - 1], lines: [line] };
         }
         previousLine = line;
@@ -5715,6 +6145,10 @@
 
     const pageTexts = [];
     let pdfLayout = [];
+
+    // 第一遍：只把每一页读成行，不排版。标题层级要看整篇才判得准，
+    // 逐页排版的人没有「全文」这个概念，表格表头和页眉就会被当成章节。
+    const pages = [];
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
@@ -5725,7 +6159,29 @@
       const lines = pageRegions.length
         ? applyPdfRegions(rawLines, pageRegions)
         : orderPdfLines(rawLines, pageViewport.width, pageViewport.height, pageNumber);
-      const textLayout = pdfLinesToLayout(lines, pageNumber);
+      pages.push({
+        pageNumber,
+        pageWidth: pageViewport.width,
+        pageHeight: pageViewport.height,
+        lines
+      });
+      reportProgress(
+        0.1 + (pageNumber / pdf.numPages) * 0.52,
+        `正在通读第 ${pageNumber} / ${pdf.numPages} 页`,
+        "先读完整篇，再决定哪些是章节、各在第几层。"
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    reportProgress(0.66, "正在梳理文档结构", "正在根据全文判断章节层级。");
+    const model = buildPdfDocumentModel(pages);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // 第二遍：照结构模型排版，并取出插图。
+    for (const entry of pages) {
+      const { pageNumber, pageWidth, pageHeight, lines } = entry;
+      const page = await pdf.getPage(pageNumber);
+      const textLayout = pdfLinesToLayout(lines, pageNumber, model);
       const figures = await pdfImageLayouts(pdfjs, page, pageNumber);
       const pageLayout = orderPdfLayoutBlocks(
         textLayout
@@ -5733,20 +6189,19 @@
             !figures.some((figure) => figureContainsBlock(figure, block))
           )
           .concat(figures),
-        pageViewport
+        { width: pageWidth, height: pageHeight }
       );
       pageLayout.forEach((block, index) => {
-        block.pageWidth = pageViewport.width;
-        block.pageHeight = pageViewport.height;
+        block.pageWidth = pageWidth;
+        block.pageHeight = pageHeight;
         if (["image", "formula"].includes(block.type)) block.assetId = index;
       });
       const pageText = pdfLayoutToMarkdown(pageLayout);
       if (pageText) pageTexts.push(`[[CIZHE_PAGE:${pageNumber}]]\n${pageText}`);
       pdfLayout = pdfLayout.concat(pageLayout);
-      const ratio = 0.12 + (pageNumber / pdf.numPages) * 0.86;
       reportProgress(
-        ratio,
-        `正在解析第 ${pageNumber} / ${pdf.numPages} 页`,
+        0.7 + (pageNumber / pdf.numPages) * 0.28,
+        `正在整理第 ${pageNumber} / ${pdf.numPages} 页`,
         "长文档可能需要一些时间，请保持页面开启。"
       );
       await new Promise((resolve) => setTimeout(resolve, 0));
