@@ -1114,6 +1114,10 @@
     return parseBlocksDetailed(text, docId).blocks;
   }
 
+  // 紧跟在单词后面的标点，跟着单词一起放进按钮：按钮是原子内联元素，
+  // 标点单独留在外面会被折到下一行开头（标题里「cancers: a」的冒号就会掉行）。
+  const WORD_TRAILING = /^[,.;:!?%)\]'"’”\u3001\u3002\uff0c\uff1b\uff1a\uff1f\uff01\u201d\u2019\u300b\u300d\u300f\u3011\u2026]*/;
+
   function renderWordText(text) {
     const pattern = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
     let cursor = 0;
@@ -1122,8 +1126,12 @@
     while ((match = pattern.exec(text)) !== null) {
       html += escapeHtml(text.slice(cursor, match.index));
       const term = match[0];
-      html += `<button class="reader-word" type="button" data-term="${escapeHtml(term)}">${escapeHtml(term)}</button>`;
-      cursor = match.index + match[0].length;
+      const after = match.index + term.length;
+      const trailing = WORD_TRAILING.exec(text.slice(after))[0];
+      const label = term + trailing;
+      html += `<button class="reader-word" type="button" data-term="${escapeHtml(term)}">${escapeHtml(label)}</button>`;
+      cursor = after + trailing.length;
+      pattern.lastIndex = cursor;
     }
     html += escapeHtml(text.slice(cursor));
     return html;
@@ -2649,13 +2657,16 @@
       const fragment = document.createDocumentFragment();
       while ((match = pattern.exec(text)) !== null) {
         fragment.appendChild(document.createTextNode(text.slice(cursor, match.index)));
+        const after = match.index + match[0].length;
+        const trailing = WORD_TRAILING.exec(text.slice(after))[0];
         const word = document.createElement("button");
         word.type = "button";
         word.className = "reader-word";
         word.dataset.term = match[0];
-        word.textContent = match[0];
+        word.textContent = match[0] + trailing;
         fragment.appendChild(word);
-        cursor = match.index + match[0].length;
+        cursor = after + trailing.length;
+        pattern.lastIndex = cursor;
       }
       fragment.appendChild(document.createTextNode(text.slice(cursor)));
       textNode.replaceWith(fragment);
@@ -4974,6 +4985,9 @@
   // 译出来是一串机构名和人名，没有一句能读。认出来就整块跳过。
   const PDF_FRONT_MATTER_LABELS = /^(doi\b|https?:\/\/(dx\.)?doi\.org|received\s*[:：]|revised\s*[:：]|accepted\s*[:：]|published(\s+online)?\s*[:：]|submitted\s*[:：]|approved\s*[:：]|cite this\b|check for updates\b|corresponding author\b|keywords?\b|copyright\b|©|licen[cs]e[ds]?\b|open access\b|edited by\b|reviewed by\b|specialty section\b|article type\b|funding\b|competing interests?\b|conflicts? of interest\b|author contributions?\b|data availability\b|supplementary\b|abbreviations?\b|academic editor\b|associate editor\b|handling editor\b|收稿日期|修回日期|录用日期|基金项目|作者简介|通信作者|通讯作者|中图分类号|文献标识码|文章编号)/i;
   const PDF_ARTICLE_TYPES = /^(original research|research article|research|review|mini-?review|short communication|brief communication|letter|letters|perspective|editorial|comment|correspondence|article|protocol|case report|technical note|rapid communication)$/i;
+  // 「关键词：xxx」这种「标签 + 内容」在版式里是两行。标签那行字号特别小，
+  // 首页模板清理会把它当元数据删掉，只剩一串没头没尾的词。所以先把它接回去。
+  const PDF_CONTENT_LABEL = /^(key\s*-?\s*words?|关键词|关键字)\s*[:：]?$/i;
   const PDF_CAPTION_START = /^(fig(ure)?\.?|table|scheme|chart|box|plate|图|表|附图|附表)\s*\d/i;
 
   function pdfFrontMatterLines(lines, pageWidth, pageHeight, pageNumber) {
@@ -5024,6 +5038,8 @@
       const text = box.line.text.trim();
       if (!text || text.length > 150) continue;
       if (PDF_CAPTION_START.test(text)) continue;
+      // 关键词标签后面跟着正文要保留的词，删了它那行就成了没头没尾的字
+      if (PDF_CONTENT_LABEL.test(text)) continue;
       const width = box.right - box.left;
       if (width > contentWidth * 0.62) continue;
       const labelled =
@@ -5157,13 +5173,46 @@
       (math.length >= 3 && math.length / Math.max(1, line.text.length) > 0.035);
   }
 
+  // 把带坐标的行拼成版式块：折行标题接成一个，段落按行距断段。
   function pdfLinesToLayout(lines, page) {
     if (!lines.length) return [];
+    // 「关键词：xxx」这种「标签 + 内容」在版式里是两行。标签那行字号特别小，
+    // 首页模板清理会把它当元数据删掉，只剩一串没头没尾的词。所以先把它接回去。
+    const merged = [];
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      const next = lines[index + 1];
+      const labelled = PDF_CONTENT_LABEL.test(String(line.text || "").trim());
+      const gap = next ? line.y - next.y : Infinity;
+      const reach = Math.max(6, line.height || 0, next?.height || 0) * 2.4;
+      if (labelled && next && line.column === next.column && gap > 0 && gap <= reach) {
+        merged.push({
+          ...next,
+          items: [...(line.items || []), ...(next.items || [])],
+          text: `${String(line.text).trim().replace(/[:：]$/, "")}: ${next.text}`
+        });
+        index += 1;
+        continue;
+      }
+      merged.push(line);
+    }
+    lines = merged;
+
     const bodyHeight = median(lines.map((line) => line.height)) || 10;
     const paragraphThreshold = Math.max(bodyHeight * 1.55, 6);
+    // 版心宽度：判断上一行标题是不是「排满了才折行」。排满的行接下一行是同一标题，
+    // 只占一小截的行说明标题已经结束，后面那行是新章节。
+    const spans = lines.map((line) => pdfLineSpan(line));
+    const contentWidth = Math.max(
+      1,
+      Math.max(...spans.map((span) => span.right)) - Math.min(...spans.map((span) => span.left))
+    );
     const layout = [];
     let current = [];
     let previousLine = null;
+    // 折行的标题在 PDF 里是好几行，逐行 push 会变成一串独立标题：
+    // 每行都带一整段标题间距，目录也会被拆成好几条。
+    let headingRun = null;
 
     const push = (type, text, level = 0, sourceLines = current) => {
       const clean = text.trim();
@@ -5188,9 +5237,12 @@
         );
       }
       current = [];
+      headingRun = null;
     };
 
     for (const line of lines) {
+      const headingTail = headingRun;
+      headingRun = null;
       if (previousLine && previousLine.column !== line.column) flush();
       if (isPdfFormulaLine(line)) {
         flush();
@@ -5198,19 +5250,43 @@
         previousLine = line;
         continue;
       }
+      const gap = previousLine ? previousLine.y - line.y : 0;
       const isHeading = line.height > bodyHeight * 1.28 && line.text.length < 110;
       const isList = /^[•·▪◦\-–]\s+/.test(line.text) || /^\d+[.)]\s+/.test(line.text);
-      const gap = previousLine ? previousLine.y - line.y : 0;
       // 行距偶尔会比正文字距大一点点，不能就此断段：上一句没有句末标点、
       // 下一行又是小写开头时，是同一句被排版拉开了，不是新段落。
       const continuesSentence = Boolean(previousLine) &&
         !/[.!?。！？:：;；"'”’)\]]$/.test(previousLine.text.trim()) &&
         /^[a-z0-9(（[]/.test(line.text.trim());
-      if (isHeading || isList || (previousLine && gap > paragraphThreshold && !continuesSentence)) {
-        flush();
-        if (isHeading) {
+      if (isHeading) {
+        // 折行标题：同一栏、字距正常、且新行不像新章节（不以下一节编号开头），
+        // 就跟上一行接成同一个标题。
+        const previousSpan = previousLine ? pdfLineSpan(previousLine) : null;
+        // 只合并字号明显大于常规正文的标题。只大一点点的行（表格页上常被误判成
+        // 标题）不去动它，免得把整段正文并成一条又长又粗的「标题」。
+        const canExtend = Boolean(headingTail) && Boolean(previousLine) &&
+          previousLine.column === line.column &&
+          previousLine.height >= bodyHeight * 1.4 &&
+          gap > 0 && gap <= previousLine.height * 1.45 &&
+          previousSpan.right - previousSpan.left >= contentWidth * 0.3 &&
+          !/^\d+(\.\d+)*\.?\s/.test(line.text.trim()) &&
+          !/[.。!?！？]$/.test(headingTail.block.text);
+        if (canExtend) {
+          headingTail.lines.push(line);
+          headingTail.block.text = `${headingTail.block.text} ${line.text}`.replace(/\s+/g, " ").trim();
+          headingTail.block.bounds = pdfLayoutBounds(headingTail.lines);
+          headingRun = headingTail;
+        } else {
+          flush();
           push("heading", line.text, 2, [line]);
-        } else if (isList) {
+          headingRun = { block: layout[layout.length - 1], lines: [line] };
+        }
+        previousLine = line;
+        continue;
+      }
+      if (isList || (previousLine && gap > paragraphThreshold && !continuesSentence)) {
+        flush();
+        if (isList) {
           push(
             "list",
             line.text.replace(/^[•·▪◦\-–]\s+|^\d+[.)]\s+/, ""),
