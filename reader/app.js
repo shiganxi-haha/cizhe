@@ -4622,14 +4622,154 @@
     return line.text.length <= 90 && right - left < pageWidth * 0.7;
   }
 
-  function orderPdfLines(lines, pageWidth = 0, pageHeight = 0) {
+  // 期刊首页那一块「模板信息」：侧栏的 EDITED BY / CITATION、页脚的版权声明、
+  // 底部的收稿日期与作者单位。它们字号比正文小、行比正文短、左边对齐成一列，
+  // 译出来是一串机构名和人名，没有一句能读。认出来就整块跳过。
+  const PDF_FRONT_MATTER_LABELS = /^(doi\b|https?:\/\/(dx\.)?doi\.org|received\s*[:：]|revised\s*[:：]|accepted\s*[:：]|published(\s+online)?\s*[:：]|submitted\s*[:：]|approved\s*[:：]|cite this\b|check for updates\b|corresponding author\b|keywords?\b|copyright\b|©|licen[cs]e[ds]?\b|open access\b|edited by\b|reviewed by\b|specialty section\b|article type\b|funding\b|competing interests?\b|conflicts? of interest\b|author contributions?\b|data availability\b|supplementary\b|abbreviations?\b|academic editor\b|associate editor\b|handling editor\b|收稿日期|修回日期|录用日期|基金项目|作者简介|通信作者|通讯作者|中图分类号|文献标识码|文章编号)/i;
+  const PDF_ARTICLE_TYPES = /^(original research|research article|research|review|mini-?review|short communication|brief communication|letter|letters|perspective|editorial|comment|correspondence|article|protocol|case report|technical note|rapid communication)$/i;
+  const PDF_CAPTION_START = /^(fig(ure)?\.?|table|scheme|chart|box|plate|图|表|附图|附表)\s*\d/i;
+
+  function pdfFrontMatterLines(lines, pageWidth, pageHeight, pageNumber) {
+    const dropped = new Set();
+    // 只在首页做。第 2 页起是正文与插图，图注的字号与元数据一样小，
+    // 在那里动手会误删图注。
+    if (pageNumber !== 1) return dropped;
+    if (lines.length < 12 || !pageWidth || !pageHeight) return dropped;
+    // 横向页面是幻灯片或折页，没有「正文」这回事，一律不动
+    if (pageWidth >= pageHeight) return dropped;
+
+    // 正文字号取「够长的行」的上四分位：标题会把中位数拉高，短行会把中位数拉低。
+    // 长行太少说明这一页不是文章页（封面、幻灯片），估出来的「正文」是不可信的。
+    const longLines = lines.filter((line) => line.text.length >= 45);
+    if (longLines.length < 8) return dropped;
+    const heights = longLines.map((line) => line.height).filter(Number.isFinite).sort((a, b) => a - b);
+    const bodyHeight = heights.length
+      ? heights[Math.min(heights.length - 1, Math.round((heights.length - 1) * 0.75))]
+      : 10;
+
+    const boxes = lines.map((line) => ({ line, ...pdfLineSpan(line) }));
+    const contentLeft = Math.min(...boxes.map((box) => box.left));
+    const contentRight = Math.max(...boxes.map((box) => box.right));
+    const contentWidth = Math.max(1, contentRight - contentLeft);
+
+    // 作者单位常常压成一行：「…Boston, MA, USA.2Department of…」——
+    // 正文不会在句号后紧跟数字再接大写字母，这个特征很干净。
+    const affiliationPattern = /\.\s*\d{1,2}[A-Z]/g;
+    for (const box of boxes) {
+      if (box.line.height > bodyHeight * 0.95 || box.line.text.length < 40) continue;
+      if ((box.line.text.match(affiliationPattern) || []).length >= 2) {
+        dropped.add(box.line);
+      }
+    }
+
+    // 首页最底下那条窄带里，比正文小的字就是脚注/单位/版权——
+    // 这里不管宽度，因为单位常排成三栏，一行横跨整页。
+    const footnoteTop = pageHeight * 0.1;
+    for (const box of boxes) {
+      if (box.line.y >= footnoteTop) continue;
+      if (box.line.height > bodyHeight * 0.87) continue;
+      if (PDF_CAPTION_START.test(box.line.text.trim())) continue;
+      dropped.add(box.line);
+    }
+
+    const candidates = [];
+    for (const box of boxes) {
+      const text = box.line.text.trim();
+      if (!text || text.length > 150) continue;
+      if (PDF_CAPTION_START.test(text)) continue;
+      const width = box.right - box.left;
+      if (width > contentWidth * 0.62) continue;
+      const labelled =
+        PDF_FRONT_MATTER_LABELS.test(text) || PDF_ARTICLE_TYPES.test(text);
+      if (box.line.height > bodyHeight * 0.87 && !labelled) continue;
+      candidates.push({ ...box, labelled });
+    }
+    if (candidates.length < 3) return dropped;
+
+    // 同一条 y 上有好几块候选并排 —— 那是表格单元格，不是元数据
+    const bandTolerance = Math.max(2.2, bodyHeight * 0.5);
+    const bands = [];
+    for (const candidate of [...candidates].sort((a, b) => b.line.y - a.line.y)) {
+      const band = bands[bands.length - 1];
+      if (!band || Math.abs(band.y - candidate.line.y) > bandTolerance) {
+        bands.push({ y: candidate.line.y, items: [candidate] });
+      } else {
+        band.items.push(candidate);
+      }
+    }
+    const soloBands = bands.filter((band) => band.items.length === 1).length;
+    if (soloBands / bands.length < 0.55) return dropped;
+
+    // 先按左边距聚成「列」，再在列内按纵向断开。侧栏元数据会和正文段落交错，
+    // 逐行往后接会把同一列切成一堆碎片。
+    const columns = [];
+    for (const candidate of [...candidates].sort((a, b) => a.left - b.left)) {
+      let column = columns.find((item) => Math.abs(item.left - candidate.left) <= bodyHeight * 1.6);
+      if (!column) {
+        column = { left: candidate.left, items: [] };
+        columns.push(column);
+      }
+      column.items.push(candidate);
+    }
+    const runs = [];
+    for (const column of columns) {
+      let run = null;
+      for (const candidate of [...column.items].sort((a, b) => b.line.y - a.line.y)) {
+        if (run && run.previousY - candidate.line.y <= bodyHeight * 2.6) {
+          run.items.push(candidate);
+          run.previousY = candidate.line.y;
+        } else {
+          run = { items: [candidate], previousY: candidate.line.y };
+          runs.push(run);
+        }
+      }
+    }
+
+    for (const run of runs) {
+      const labelled = run.items.some((item) => item.labelled);
+      const width =
+        Math.max(...run.items.map((item) => item.right)) -
+        Math.min(...run.items.map((item) => item.left));
+      const accept =
+        run.items.length >= 3 ||
+        (run.items.length >= 2 && labelled) ||
+        (run.items.length === 1 && labelled && width < contentWidth * 0.35);
+      if (accept) run.items.forEach((item) => dropped.add(item.line));
+    }
+
+    // 作者名后的上标（1、2、*、†）紧贴元数据块，一并清掉
+    const markers = [];
+    for (const candidate of candidates) {
+      if (dropped.has(candidate.line)) continue;
+      if (!/^[\d*\u2020\u2021\u00a7\s,\u2013-]{1,6}$/.test(candidate.line.text.trim())) continue;
+      if (candidate.line.height > bodyHeight * 0.8) continue;
+      for (const line of dropped) {
+        if (Math.abs(line.y - candidate.line.y) <= bodyHeight * 1.6) {
+          markers.push(candidate.line);
+          break;
+        }
+      }
+    }
+    markers.forEach((line) => dropped.add(line));
+    return dropped;
+  }
+
+  function orderPdfLines(lines, pageWidth = 0, pageHeight = 0, pageNumber = 0) {
     if (lines.length < 4) return lines;
-    const body = pageHeight
+    const margin = pageHeight
       ? lines.filter((line) => !isPdfMarginLine(line, pageWidth, pageHeight))
       : lines;
-    const source = body.length >= 4 ? body : lines;
+    const pool = margin.length >= 4 ? margin : lines;
+    const frontMatter = pdfFrontMatterLines(pool, pageWidth, pageHeight, pageNumber);
+    const body = frontMatter.size
+      ? pool.filter((line) => !frontMatter.has(line))
+      : pool;
+    // 整页几乎都是模板信息时，剩下几行（标题、副标题）不能被一起丢掉
+    if (body.length < 4) {
+      return frontMatter.size ? [...body].sort((a, b) => b.y - a.y) : body;
+    }
     const ordered = [];
-    for (const segment of splitPdfSegments(source)) {
+    for (const segment of splitPdfSegments(body)) {
       ordered.push(...orderPdfSegment(segment, detectPdfGutter(segment)));
     }
     return ordered;
@@ -5070,7 +5210,8 @@
       const lines = orderPdfLines(
         groupPdfLines(content.items),
         pageViewport.width,
-        pageViewport.height
+        pageViewport.height,
+        pageNumber
       );
       const textLayout = pdfLinesToLayout(lines, pageNumber);
       const figures = await pdfImageLayouts(pdfjs, page, pageNumber);
