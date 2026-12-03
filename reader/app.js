@@ -173,7 +173,11 @@
     splitSyncGuard: 0,
     splitSyncFrame: 0,
     linkedSentenceHighlight: null,
-    syncApplying: false
+    syncApplying: false,
+    surgery: false,
+    surgeryBusy: false,
+    surgeryTarget: null,
+    surgeryPreviousMode: null
   };
 
   let pdfjsPromise = null;
@@ -209,6 +213,13 @@
     translationModeControl: document.querySelector("#translationModeControl"),
     translateDocumentButton: document.querySelector("#translateDocumentButton"),
     reparsePdfButton: document.querySelector("#reparsePdfButton"),
+    surgeryButton: document.querySelector("#surgeryButton"),
+    surgeryBar: document.querySelector("#surgeryBar"),
+    surgeryHint: document.querySelector("#surgeryHint"),
+    surgeryRestoreButton: document.querySelector("#surgeryRestoreButton"),
+    surgeryDoneButton: document.querySelector("#surgeryDoneButton"),
+    surgeryMenu: document.querySelector("#surgeryMenu"),
+    surgeryMenuNote: document.querySelector("#surgeryMenuNote"),
     stopTranslationButton: document.querySelector("#stopTranslationButton"),
     translationStatus: document.querySelector("#translationStatus"),
     summaryButton: document.querySelector("#summaryButton"),
@@ -949,41 +960,72 @@
       .replace(/`([^`]+)`/g, "$1");
   }
 
-  function parseBlocks(text, docId) {
-    const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  function normalizeDocText(text) {
+    return String(text || "").replace(/\r\n?/g, "\n");
+  }
+
+  // 段落手术要在原文里换刀，所以解析时顺手记下每个块在文档里占的字符区间。
+  // 区间对着「归一化后的原文」，标题连 `## ` 一起算——切分时要整行替换，
+  // 只替换文字会把标记符号丢掉，块类型就变了。
+  function parseBlocksDetailed(text, docId) {
+    const lines = normalizeDocText(text).split("\n");
+    const offsets = [];
+    let cursor = 0;
+    for (const line of lines) {
+      offsets.push(cursor);
+      cursor += line.length + 1;
+    }
+
     const blocks = [];
     let paragraph = [];
+    let paragraphStart = -1;
+    let paragraphEnd = -1;
     let codeLines = [];
+    let codeStart = -1;
+    let codeEnd = -1;
     let inCode = false;
     let currentPdfPage = null;
 
-    const pushParagraph = () => {
-      const content = paragraph.join(" ").replace(/\s+/g, " ").trim();
-      if (content) {
-        blocks.push(makeBlock("paragraph", cleanInlineMarkdown(content), 0, currentPdfPage));
-      }
-      paragraph = [];
-    };
-
-    const makeBlock = (type, content, level = 0, page = null) => {
+    const pushBlock = (type, content, level = 0, page = null, start = 0, end = 0) => {
       const index = blocks.length;
-      return {
+      blocks.push({
         blockId: `${docId}:${index}:${hashText(content.slice(0, 64))}`,
         index,
         type,
         level,
         text: content,
-        page
-      };
+        page,
+        range: { start, end }
+      });
     };
 
-    for (const rawLine of lines) {
+    const pushParagraph = () => {
+      const content = paragraph.join(" ").replace(/\s+/g, " ").trim();
+      if (content && paragraphStart >= 0) {
+        pushBlock(
+          "paragraph",
+          cleanInlineMarkdown(content),
+          0,
+          currentPdfPage,
+          paragraphStart,
+          paragraphEnd
+        );
+      }
+      paragraph = [];
+      paragraphStart = -1;
+      paragraphEnd = -1;
+    };
+
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+      const rawLine = lines[lineIndex];
       const line = rawLine.trimEnd();
+      const lineStart = offsets[lineIndex];
+      const lineEnd = lineStart + line.length;
       const assetMarker = line.match(/^\[\[CIZHE_ASSET:(\d+)\]\]$/);
       if (assetMarker) {
         pushParagraph();
         const assetId = Number(assetMarker[1]);
-        blocks.push(makeBlock("image", "", 0, currentPdfPage));
+        pushBlock("image", "", 0, currentPdfPage, lineStart, lineEnd);
         blocks[blocks.length - 1].assetId = assetId;
         continue;
       }
@@ -991,23 +1033,26 @@
       if (pageMarker) {
         pushParagraph();
         currentPdfPage = Number(pageMarker[1]);
-        blocks.push(makeBlock("page-break", "", 0, currentPdfPage));
+        pushBlock("page-break", "", 0, currentPdfPage, lineStart, lineEnd);
         continue;
       }
       if (/^```/.test(line)) {
         if (inCode) {
-          blocks.push(makeBlock("code", codeLines.join("\n"), 0, currentPdfPage));
+          pushBlock("code", codeLines.join("\n"), 0, currentPdfPage, codeStart, codeEnd);
           codeLines = [];
           inCode = false;
         } else {
           pushParagraph();
           inCode = true;
+          codeStart = lineStart;
+          codeEnd = lineEnd;
         }
         continue;
       }
 
       if (inCode) {
         codeLines.push(rawLine);
+        codeEnd = lineEnd;
         continue;
       }
 
@@ -1019,39 +1064,54 @@
       const heading = line.match(/^(#{1,6})\s+(.+)$/);
       if (heading) {
         pushParagraph();
-        blocks.push(makeBlock("heading", cleanInlineMarkdown(heading[2].trim()), heading[1].length, currentPdfPage));
+        pushBlock(
+          "heading",
+          cleanInlineMarkdown(heading[2].trim()),
+          heading[1].length,
+          currentPdfPage,
+          lineStart,
+          lineEnd
+        );
         continue;
       }
 
       const list = line.match(/^\s*[-*+]\s+(.+)$/);
       if (list) {
         pushParagraph();
-        blocks.push(makeBlock("list", cleanInlineMarkdown(list[1]), 0, currentPdfPage));
+        pushBlock("list", cleanInlineMarkdown(list[1]), 0, currentPdfPage, lineStart, lineEnd);
         continue;
       }
 
       const ordered = line.match(/^\s*\d+\.\s+(.+)$/);
       if (ordered) {
         pushParagraph();
-        blocks.push(makeBlock("list", cleanInlineMarkdown(ordered[1]), 0, currentPdfPage));
+        pushBlock("list", cleanInlineMarkdown(ordered[1]), 0, currentPdfPage, lineStart, lineEnd);
         continue;
       }
 
       const quote = line.match(/^\s*>\s?(.*)$/);
       if (quote) {
         pushParagraph();
-        blocks.push(makeBlock("quote", cleanInlineMarkdown(quote[1]), 0, currentPdfPage));
+        pushBlock("quote", cleanInlineMarkdown(quote[1]), 0, currentPdfPage, lineStart, lineEnd);
         continue;
       }
 
+      if (paragraphStart < 0) {
+        paragraphStart = lineStart + (rawLine.length - rawLine.trimStart().length);
+      }
+      paragraphEnd = lineEnd;
       paragraph.push(line.trim());
     }
 
     if (inCode && codeLines.length) {
-      blocks.push(makeBlock("code", codeLines.join("\n"), 0, currentPdfPage));
+      pushBlock("code", codeLines.join("\n"), 0, currentPdfPage, codeStart, codeEnd);
     }
     pushParagraph();
-    return blocks;
+    return { blocks };
+  }
+
+  function parseBlocks(text, docId) {
+    return parseBlocksDetailed(text, docId).blocks;
   }
 
   function renderWordText(text) {
@@ -2610,6 +2670,7 @@
     elements.translateDocumentButton.hidden = state.translationRunning;
     elements.reparsePdfButton.hidden = state.document?.format !== "pdf";
     elements.reparsePdfButton.disabled = state.translationRunning;
+    elements.surgeryButton.disabled = state.translationRunning;
     elements.translateDocumentButton.disabled = state.translationRunning || blocks.length === 0;
     elements.translateDocumentButton.textContent = translated > 0 && translated < blocks.length
       ? "继续翻译"
@@ -2694,7 +2755,11 @@
       return;
     }
     const blocks = state.blocks.filter(isTranslatableBlock);
-    const missing = blocks.filter((block) => !getCachedTranslation(block));
+    // 重切后可能出现「只保留了一半译文」的段落，这类也要重新翻译
+    const missing = blocks.filter((block) => {
+      const entry = getCachedTranslationEntry(block);
+      return !entry?.text || entry.partial;
+    });
     if (!blocks.length) {
       showToast("这篇文档没有可翻译的文字");
       return;
@@ -2778,40 +2843,305 @@
     }
   }
 
+  // 重新解析后块序号全变，译文要按原文哈希重新挂一遍（与段落手术共用同一套迁移）
   async function migrateTranslationsAfterReparse(documentId, text) {
-    const cached = (await getTranslations(documentId))
-      .filter((entry) => entry.model === state.api.model);
-    if (!cached.length) return 0;
-    const blocks = parseBlocks(text, documentId);
-    const byHash = new Map();
-    for (const entry of cached) {
-      const list = byHash.get(entry.sourceHash) || [];
-      list.push(entry);
-      byHash.set(entry.sourceHash, list);
+    return migrateTranslationsForBlocks(documentId, parseBlocks(text, documentId));
+  }
+
+  // ——— 段落手术：手动切开 / 合并 / 移动 ———
+  // PDF 抽出来的段落偶尔把两栏、两段粘成一块，也可能顺序反了。这里让用户直接
+  // 在原文上换刀，改的是文档正文本身；译文按句子跟着走，不用重新调模型。
+  // 关键点：块 id 里带序号，切一刀后面所有块的 id 都会往后挪，所以每次动完都要
+  // 按「原文哈希」把译文重新挂到新块上，并把挂不上的旧记录清掉。
+
+  const SURGERY_TYPES = new Set(["paragraph", "heading", "list", "quote"]);
+
+  function isSurgeryBlock(block) {
+    return Boolean(block?.range) && SURGERY_TYPES.has(block.type);
+  }
+
+  function surgeryPrefix(block) {
+    if (block.type === "heading") {
+      return `${"#".repeat(Math.min(6, Math.max(1, block.level || 2)))} `;
     }
-    let migrated = 0;
+    if (block.type === "list") return "- ";
+    if (block.type === "quote") return "> ";
+    return "";
+  }
+
+  function splitBlockText(text, blocks, index, cut) {
+    const block = blocks[index];
+    if (!isSurgeryBlock(block)) return null;
+    const length = block.text.length;
+    if (cut <= 0 || cut >= length) return null;
+    const left = block.text.slice(0, cut).trimEnd();
+    const right = block.text.slice(cut).trimStart();
+    if (left.length < 2 || right.length < 2) return null;
+    const prefix = surgeryPrefix(block);
+    const replacement = `${prefix}${left}\n\n${prefix}${right}`;
+    return {
+      text: text.slice(0, block.range.start) + replacement + text.slice(block.range.end),
+      block,
+      left,
+      right
+    };
+  }
+
+  function mergeBlockText(text, blocks, index) {
+    const current = blocks[index];
+    const previous = blocks[index - 1];
+    if (!isSurgeryBlock(current) || !isSurgeryBlock(previous)) return null;
+    if (previous.range.start >= current.range.start) return null;
+    // 中间夹着分页标记或原图标记时不动：吞掉标记会让页码和原页对不上
+    const between = text.slice(previous.range.end, current.range.start);
+    if (between.includes("[[CIZHE_")) return null;
+    const merged = `${previous.text} ${current.text}`.replace(/\s+/g, " ").trim();
+    if (!merged) return null;
+    // 合并后沿用上一段的块类型：把正文并进标题就还是标题，并进列表项就还是列表项
+    const prefix = surgeryPrefix(previous);
+    return {
+      text: text.slice(0, previous.range.start) + `${prefix}${merged}` + text.slice(current.range.end),
+      block: previous,
+      current,
+      left: previous.text,
+      right: current.text,
+      merged
+    };
+  }
+
+  function swapBlockText(text, blocks, index, delta) {
+    const neighbor = blocks[index + delta];
+    const block = blocks[index];
+    if (!isSurgeryBlock(block) || !isSurgeryBlock(neighbor)) return null;
+    if (Math.abs(neighbor.index - block.index) !== 1) return null;
+    const first = delta < 0 ? neighbor : block;
+    const second = delta < 0 ? block : neighbor;
+    const between = text.slice(first.range.end, second.range.start);
+    if (between.includes("[[CIZHE_")) return null;
+    const firstRaw = text.slice(first.range.start, first.range.end);
+    const secondRaw = text.slice(second.range.start, second.range.end);
+    return {
+      text: text.slice(0, first.range.start) + secondRaw + between + firstRaw + text.slice(second.range.end),
+      block,
+      neighbor
+    };
+  }
+
+  // 译文是「句对」的集合。切分时按句子归属分家，切在句子中间就把那半句算给
+  // 起始的一侧，另一侧标记为不完整（下次点翻译全文会补齐）。
+  function locateSentenceRanges(source, sentences) {
+    let cursor = 0;
+    return sentences.map((sentence) => {
+      const needle = String(sentence.anchor || sentence.source || "");
+      if (!needle) return null;
+      let start = source.indexOf(needle, Math.max(0, cursor - 6));
+      if (start < 0) start = source.indexOf(needle);
+      if (start < 0) return null;
+      cursor = start + needle.length;
+      return { start, end: cursor };
+    });
+  }
+
+  function buildSplitTranslation(entry, source, cut, leftText, rightText) {
+    const sentences = Array.isArray(entry.sentences)
+      ? entry.sentences.filter((sentence) => sentence?.target)
+      : [];
+    if (!sentences.length) return null;
+    const ranges = locateSentenceRanges(source, sentences);
+    const left = [];
+    const right = [];
+    let straddled = false;
+    sentences.forEach((sentence, index) => {
+      const range = ranges[index];
+      const start = range ? range.start : (index === 0 ? 0 : cut);
+      if (range && range.start < cut && range.end > cut) straddled = true;
+      (start < cut ? left : right).push(sentence);
+    });
+    const make = (text, subset, partial) => {
+      // 一半完全没有句子（比如切口正好落在句号后、下一句是空行）就不生成空译文，
+      // 让那一半照常显示「尚未翻译」，由「继续翻译」补上
+      if (!text || !subset.length) return null;
+      const aligned = alignSentenceAnchors(text, subset.map((sentence) => ({
+        source: sentence.source,
+        target: sentence.target
+      })));
+      return {
+        ...entry,
+        key: "",
+        blockId: "",
+        sourceHash: hashText(text),
+        text: aligned.map((sentence) => sentence.target).join(" "),
+        sentences: aligned,
+        partial: partial || Boolean(entry.partial),
+        updatedAt: Date.now()
+      };
+    };
+    return [
+      make(leftText, left, straddled),
+      make(rightText, right, straddled)
+    ];
+  }
+
+  function buildMergedTranslation(leftEntry, rightEntry, mergedText) {
+    const sentences = [
+      ...(Array.isArray(leftEntry?.sentences) ? leftEntry.sentences : []),
+      ...(Array.isArray(rightEntry?.sentences) ? rightEntry.sentences : [])
+    ].filter((sentence) => sentence?.target);
+    if (!sentences.length) return null;
+    const aligned = alignSentenceAnchors(mergedText, sentences.map((sentence) => ({
+      source: sentence.source,
+      target: sentence.target
+    })));
+    return {
+      ...(leftEntry || rightEntry),
+      key: "",
+      blockId: "",
+      sourceHash: hashText(mergedText),
+      text: aligned.map((sentence) => sentence.target).join(" "),
+      sentences: aligned,
+      partial: !leftEntry?.text || !rightEntry?.text,
+      updatedAt: Date.now()
+    };
+  }
+
+  async function migrateTranslationsForBlocks(docId, blocks, seeds = []) {
+    const model = state.api.model;
+    const cached = (await getTranslations(docId)).filter((entry) => entry.model === model);
+    if (!cached.length && !seeds.length) return 0;
+    const pool = new Map();
+    const enqueue = (entry) => {
+      if (!entry?.sourceHash) return;
+      const list = pool.get(entry.sourceHash) || [];
+      list.push(entry);
+      pool.set(entry.sourceHash, list);
+    };
+    // 同一段文字在文档里出现多次时，先写的先配对，顺序才不会错乱
+    [...cached]
+      .sort((left, right) => (left.updatedAt || 0) - (right.updatedAt || 0))
+      .forEach(enqueue);
+    seeds.forEach(enqueue);
+    const keep = new Set();
+    let matched = 0;
     for (const block of blocks.filter(isTranslatableBlock)) {
       const sourceHash = hashText(block.text);
-      const candidates = byHash.get(sourceHash);
-      const previous = candidates?.shift();
-      if (!previous) continue;
-      const key = [
-        documentId,
-        block.blockId,
-        state.api.model,
-        sourceHash
-      ].join("|");
-      await saveTranslation({
-        ...previous,
-        key,
-        blockId: block.blockId,
-        sourceHash,
-        model: state.api.model,
-        updatedAt: Date.now()
-      });
-      migrated += 1;
+      const queue = pool.get(sourceHash);
+      if (!queue?.length) continue;
+      const entry = queue.shift();
+      const key = [docId, block.blockId, model, sourceHash].join("|");
+      if (entry.key !== key || entry.blockId !== block.blockId) {
+        await saveTranslation({
+          ...entry,
+          key,
+          docId,
+          blockId: block.blockId,
+          sourceHash,
+          model
+        });
+      }
+      keep.add(key);
+      matched += 1;
     }
-    return migrated;
+    await pruneTranslations(docId, keep);
+    return matched;
+  }
+
+  async function pruneTranslations(docId, keepKeys) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(TRANSLATION_STORE, "readwrite");
+      const store = transaction.objectStore(TRANSLATION_STORE);
+      const request = store.index("docId").openCursor(IDBKeyRange.only(docId));
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const entry = cursor.value;
+        if (entry.model === state.api.model && !keepKeys.has(entry.key)) cursor.delete();
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  // 批注是按 blockId + 字符偏移挂的，块序号一变就全飘了。用引文重新定位一次。
+  async function moveAnnotationsToBlocks(blocks) {
+    if (!state.annotations.size) return 0;
+    const known = new Set(blocks.map((block) => block.blockId));
+    let moved = 0;
+    for (const annotation of state.annotations.values()) {
+      if (known.has(annotation.blockId)) continue;
+      const quote = String(annotation.quote || "").trim();
+      if (!quote) continue;
+      const match = blocks.find((block) => block.text.includes(quote));
+      if (!match) continue;
+      const start = match.text.indexOf(quote);
+      annotation.blockId = match.blockId;
+      annotation.range = { start, end: start + quote.length };
+      await saveAnnotation(annotation);
+      moved += 1;
+    }
+    return moved;
+  }
+
+  async function commitSurgery(plan, message) {
+    if (state.surgeryBusy || !state.document) return;
+    state.surgeryBusy = true;
+    try {
+      const docId = state.document.id;
+      const record = { ...state.document, text: plan.text, updatedAt: Date.now() };
+      // 第一次动刀时留一份原文，用户后悔了可以整篇还原
+      if (!record.textBackup) record.textBackup = state.document.text;
+      const blocks = parseBlocks(plan.text, docId);
+      applyPdfBlockLayouts(blocks, record.pdfLayout);
+      const seeds = (plan.seeds || [])
+        .map(({ blockIndex, entry }) => {
+          const block = blocks[blockIndex];
+          if (!block || !entry) return null;
+          return {
+            ...entry,
+            key: "",
+            docId,
+            blockId: "",
+            sourceHash: hashText(block.text),
+            model: state.api.model
+          };
+        })
+        .filter(Boolean);
+      const migrated = await migrateTranslationsForBlocks(docId, blocks, seeds);
+      await moveAnnotationsToBlocks(blocks);
+      state.document = record;
+      state.blocks = blocks;
+      await saveDocument(record);
+      notifySync("doc-content", { docId });
+      state.translations = new Map();
+      renderDocumentBlocks(blocks);
+      renderOutline(blocks);
+      elements.articleWordCount.textContent =
+        `${countWords(record.text).toLocaleString("en-US")} words`;
+      await loadCachedTranslations();
+      renderTranslations();
+      syncTranslationControls();
+      renderAnnotations();
+      closeSurgeryMenu();
+      syncSurgeryBar();
+      const target = blocks[plan.focusIndex] ||
+        blocks[Math.min(plan.focusIndex, blocks.length - 1)];
+      if (target) {
+        const element = elements.documentBlocks.querySelector(
+          `[data-block-id="${CSS.escape(target.blockId)}"]`
+        );
+        if (element) {
+          element.scrollIntoView({ behavior: "smooth", block: "center" });
+          flashReaderBlock(element);
+        }
+      }
+      showToast(migrated ? `${message} · 带走 ${migrated} 段译文` : message, 3600);
+    } catch (error) {
+      showToast(error?.message || "这一段没能重排", 4200);
+    } finally {
+      state.surgeryBusy = false;
+    }
   }
 
   async function reparsePdfDocument() {
@@ -2846,6 +3176,8 @@
         progress: previousProgress,
         updatedAt: Date.now()
       };
+      // 重新解析已经换了正文，「还原上次重切」这份备份就对不上了
+      delete record.textBackup;
       const migrated = await migrateTranslationsAfterReparse(
         previousDocument.id,
         parsed.text
@@ -3624,6 +3956,11 @@
     state.splitOriginalDocId = null;
     state.pdfUnavailable = false;
     state.splitSyncGuard = 0;
+    state.surgery = false;
+    state.surgeryTarget = null;
+    state.surgeryPreviousMode = null;
+    elements.documentView.classList.remove("is-surgery");
+    closeSurgeryMenu();
     clearLinkedSentence();
     state.qaMessages = [];
     state.qaSelection = null;
@@ -3645,6 +3982,9 @@
     elements.reparsePdfButton.hidden = record.format !== "pdf";
     elements.reparsePdfButton.disabled = false;
     elements.reparsePdfButton.textContent = "重新解析 PDF";
+    // DOCX 的原文用的是另一套 HTML，切分后两边会对不上，所以只给 PDF/TXT/MD 开
+    elements.surgeryButton.hidden = record.format === "docx";
+    elements.surgeryButton.classList.remove("is-selected");
     elements.articleWordCount.textContent = `${countWords(record.text).toLocaleString("en-US")} words`;
     elements.articleSavedAt.textContent = new Intl.DateTimeFormat("zh-CN", {
       month: "short",
@@ -3658,6 +3998,7 @@
     updateApiState();
     renderTranslations();
     syncTranslationControls();
+    syncSurgeryBar();
     renderQaSelection();
     renderQaMessages();
     syncQaControls();
@@ -3711,6 +4052,12 @@
     state.qaSelection = null;
     elements.documentTitle.textContent = "轻读模式";
     document.documentElement.classList.remove("is-pdf-split");
+    state.surgery = false;
+    state.surgeryTarget = null;
+    state.surgeryPreviousMode = null;
+    elements.documentView.classList.remove("is-surgery");
+    elements.surgeryBar.hidden = true;
+    closeSurgeryMenu();
     elements.reparsePdfButton.hidden = true;
     elements.reparsePdfButton.disabled = false;
     elements.reparsePdfButton.textContent = "重新解析 PDF";
@@ -6062,7 +6409,238 @@
     }, event.type === "touchend" ? 120 : 10);
   }
 
+  function syncSurgeryBar() {
+    if (!elements.surgeryBar) return;
+    const on = state.surgery && Boolean(state.document);
+    elements.surgeryBar.hidden = !on;
+    if (!on) return;
+    const count = state.blocks.filter(isSurgeryBlock).length;
+    elements.surgeryHint.textContent = !count
+      ? "这篇文档没有可切的段落。"
+      : state.document.format === "pdf"
+        ? "点段落里的一个词，从它前面切开；也可以合并、上移下移。重新解析 PDF 会按原文件覆盖这些改动。"
+        : "点段落里的一个词，从它前面切开；也可以合并、上移下移。译文会跟着段落走。";
+    elements.surgeryRestoreButton.hidden = !state.document.textBackup;
+  }
+
+  function setSurgeryMode(enabled) {
+    if (!state.document) return;
+    const next = Boolean(enabled);
+    if (next === state.surgery) return;
+    state.surgery = next;
+    elements.documentView.classList.toggle("is-surgery", next);
+    elements.surgeryButton.classList.toggle("is-selected", next);
+    closeSurgeryMenu();
+    if (next) {
+      state.surgeryPreviousMode = state.settings.translationMode;
+      // 手术只在「原文 + 译文」上下对照里做：切开后能立刻看到译文有没有跟上
+      if (state.settings.translationMode !== "paired") {
+        state.settings.translationMode = "paired";
+        renderTranslations();
+      }
+    } else if (state.surgeryPreviousMode) {
+      // 只有在手术期间没手动换过模式时才还原，避免覆盖用户自己的选择
+      if (state.settings.translationMode === "paired") {
+        state.settings.translationMode = state.surgeryPreviousMode;
+        renderTranslations();
+      }
+      state.surgeryPreviousMode = null;
+    }
+    syncSurgeryBar();
+  }
+
+  function closeSurgeryMenu() {
+    state.surgeryTarget = null;
+    if (elements.surgeryMenu) elements.surgeryMenu.hidden = true;
+    elements.documentBlocks.querySelectorAll(".is-surgery-word")
+      .forEach((word) => word.classList.remove("is-surgery-word"));
+  }
+
+  // 块的正文字符偏移：渲染时每个词被包成按钮，但文本节点拼起来仍然等于 block.text
+  function wordOffsetInBlock(blockElement, word) {
+    let total = 0;
+    const walker = document.createTreeWalker(blockElement, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (word.contains(node)) return total;
+      total += node.nodeValue.length;
+    }
+    return -1;
+  }
+
+  function positionSurgeryMenu(word) {
+    const rect = word.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+      elements.surgeryMenu.hidden = true;
+      return;
+    }
+    elements.surgeryMenu.hidden = false;
+    const width = elements.surgeryMenu.offsetWidth || 210;
+    const height = elements.surgeryMenu.offsetHeight || 150;
+    const left = Math.max(
+      10,
+      Math.min(window.innerWidth - width - 10, rect.left + rect.width / 2 - width / 2)
+    );
+    let top = rect.bottom + 8;
+    if (top + height > window.innerHeight - 10) top = Math.max(10, rect.top - height - 8);
+    elements.surgeryMenu.style.left = `${left}px`;
+    elements.surgeryMenu.style.top = `${top}px`;
+  }
+
+  function openSurgeryMenu(word, block, cut) {
+    const index = block.index;
+    const canSplit = cut > 0 && cut < block.text.length && isSurgeryBlock(block);
+    const canMerge = isSurgeryBlock(block) && isSurgeryBlock(state.blocks[index - 1]);
+    const canUp = canMerge;
+    const canDown = isSurgeryBlock(block) && isSurgeryBlock(state.blocks[index + 1]);
+    elements.surgeryMenu.querySelectorAll("[data-surgery-action]").forEach((button) => {
+      const action = button.dataset.surgeryAction;
+      button.disabled =
+        (action === "split" && !canSplit) ||
+        (action === "merge" && !canMerge) ||
+        (action === "up" && !canUp) ||
+        (action === "down" && !canDown);
+    });
+    const kind = block.type === "heading" ? "标题" : block.type === "list" ? "列表项" : "正文";
+    elements.surgeryMenuNote.textContent = `${kind} · 第 ${index + 1} 块`;
+    elements.documentBlocks.querySelectorAll(".is-surgery-word")
+      .forEach((item) => item.classList.remove("is-surgery-word"));
+    word.classList.add("is-surgery-word");
+    state.surgeryTarget = { blockId: block.blockId, index, cut };
+    positionSurgeryMenu(word);
+  }
+
+  async function performSurgery(action) {
+    const target = state.surgeryTarget;
+    if (!target || !state.document || state.surgeryBusy) return;
+    if (state.translationRunning) {
+      showToast("正在翻译，先停止或等这一批跑完再切");
+      return;
+    }
+    const docId = state.document.id;
+    const text = normalizeDocText(state.document.text);
+    const { blocks } = parseBlocksDetailed(text, docId);
+    const index = blocks.findIndex((block) => block.blockId === target.blockId);
+    if (index < 0) {
+      closeSurgeryMenu();
+      showToast("这一段已经变了，重新点一个位置");
+      return;
+    }
+    const block = blocks[index];
+
+    if (action === "split") {
+      const result = splitBlockText(text, blocks, index, target.cut);
+      if (!result) {
+        showToast("这个位置切不开，换一个词试试");
+        return;
+      }
+      const nextBlocks = parseBlocks(result.text, docId);
+      if (nextBlocks.length !== blocks.length + 1) {
+        showToast("这一段没能切开，位置可能不合适");
+        return;
+      }
+      const entry = getCachedTranslationEntry(block);
+      const seeds = [];
+      let partial = false;
+      if (entry?.text) {
+        const split = buildSplitTranslation(
+          entry,
+          block.text,
+          target.cut,
+          nextBlocks[index].text,
+          nextBlocks[index + 1].text
+        );
+        if (split?.[0]) seeds.push({ blockIndex: index, entry: split[0] });
+        if (split?.[1]) seeds.push({ blockIndex: index + 1, entry: split[1] });
+        partial = seeds.some(({ entry: item }) => item.partial);
+      }
+      await commitSurgery(
+        { text: result.text, focusIndex: index, seeds },
+        partial ? "已切成两段，切口在句子中间" : "已切成两段"
+      );
+      return;
+    }
+
+    if (action === "merge") {
+      const result = mergeBlockText(text, blocks, index);
+      if (!result) {
+        showToast("这两段中间隔着分页或原图标记，先切分再合并");
+        return;
+      }
+      const nextBlocks = parseBlocks(result.text, docId);
+      const mergedIndex = index - 1;
+      if (nextBlocks.length !== blocks.length - 1) {
+        showToast("这两段合并不了，中间可能有排版标记");
+        return;
+      }
+      const mergedEntry = buildMergedTranslation(
+        getCachedTranslationEntry(blocks[index - 1]),
+        getCachedTranslationEntry(block),
+        nextBlocks[mergedIndex]?.text || result.merged
+      );
+      const seeds = mergedEntry ? [{ blockIndex: mergedIndex, entry: mergedEntry }] : [];
+      await commitSurgery({ text: result.text, focusIndex: mergedIndex, seeds }, "已合并成一段");
+      return;
+    }
+
+    if (action === "up" || action === "down") {
+      const delta = action === "up" ? -1 : 1;
+      const result = swapBlockText(text, blocks, index, delta);
+      if (!result) {
+        showToast("这一动会跨过分页或原图标记，先切开再挪");
+        return;
+      }
+      await commitSurgery(
+        { text: result.text, focusIndex: index + delta },
+        action === "up" ? "已上移一段" : "已下移一段"
+      );
+    }
+  }
+
+  async function restoreSurgeryBackup() {
+    const record = state.document;
+    if (!record?.textBackup) return;
+    const next = { ...record, text: record.textBackup, updatedAt: Date.now() };
+    delete next.textBackup;
+    const blocks = parseBlocks(next.text, record.id);
+    applyPdfBlockLayouts(blocks, next.pdfLayout);
+    await migrateTranslationsForBlocks(record.id, blocks);
+    await moveAnnotationsToBlocks(blocks);
+    state.document = next;
+    state.blocks = blocks;
+    await saveDocument(next);
+    notifySync("doc-content", { docId: record.id });
+    state.translations = new Map();
+    renderDocumentBlocks(blocks);
+    renderOutline(blocks);
+    elements.articleWordCount.textContent =
+      `${countWords(next.text).toLocaleString("en-US")} words`;
+    await loadCachedTranslations();
+    renderTranslations();
+    syncTranslationControls();
+    renderAnnotations();
+    closeSurgeryMenu();
+    syncSurgeryBar();
+    showToast("已还原成解析出来的原始排版");
+  }
+
   function handleOriginalContentClick(event) {
+    if (state.surgery) {
+      const word = event.target.closest("[data-term]");
+      const blockElement = word?.closest("[data-block-id]");
+      const block = blockElement
+        ? state.blocks.find((item) => item.blockId === blockElement.dataset.blockId)
+        : null;
+      if (word && block) {
+        const cut = wordOffsetInBlock(blockElement, word);
+        if (cut >= 0) {
+          openSurgeryMenu(word, block, cut);
+          return;
+        }
+      }
+      closeSurgeryMenu();
+      return;
+    }
     const selectedText = window.getSelection()?.toString().trim();
     if (selectedText) return;
     const annotationMark = event.target.closest("[data-annotation-id]");
@@ -6155,6 +6733,36 @@
     });
 
     elements.documentBlocks.addEventListener("click", handleOriginalContentClick);
+    elements.surgeryButton.addEventListener("click", () => setSurgeryMode(!state.surgery));
+    elements.surgeryDoneButton.addEventListener("click", () => setSurgeryMode(false));
+    elements.surgeryRestoreButton.addEventListener("click", () => {
+      if (window.confirm("把这篇文档还原成刚解析出来的排版？这次重切的改动会撤销。")) {
+        restoreSurgeryBackup();
+      }
+    });
+    elements.surgeryMenu.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-surgery-action]");
+      if (!button || button.disabled) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void performSurgery(button.dataset.surgeryAction);
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!state.surgeryTarget) return;
+      if (elements.surgeryMenu.contains(event.target)) return;
+      if (event.target.closest?.("[data-term]")) return;
+      closeSurgeryMenu();
+    }, true);
+    window.addEventListener("scroll", () => {
+      // 菜单跟着词走：滚动时重新定位，词滚出视野才收起来
+      if (!state.surgeryTarget) return;
+      const word = elements.documentBlocks.querySelector(".is-surgery-word");
+      if (!word) {
+        closeSurgeryMenu();
+        return;
+      }
+      positionSurgeryMenu(word);
+    }, { passive: true, capture: true });
     elements.splitOriginalContent.addEventListener("click", handleOriginalContentClick);
     elements.splitTranslationContent.addEventListener("click", handleTranslationClick);
     elements.pdfPairedView.addEventListener("click", (event) => {

@@ -50,7 +50,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=73">
+  <link rel="stylesheet" href="./styles.css?v=74">
   <title>遮词阅读器</title>
   <style>
     /* 页面切换：生词卡 → 阅读器。
@@ -395,6 +395,9 @@
               <button class="secondary-button reparse-pdf-button" id="reparsePdfButton" hidden>
                 重新解析 PDF
               </button>
+              <button class="secondary-button surgery-button" id="surgeryButton" title="把粘连或错位的段落切开、合并、挪位">
+                重切段落
+              </button>
               <button class="secondary-button stop-translation-button" id="stopTranslationButton" hidden>
                 停止翻译
               </button>
@@ -404,6 +407,14 @@
               <span class="translation-status" id="translationStatus">尚未翻译</span>
             </div>
           </header>
+          <div class="surgery-bar" id="surgeryBar" hidden>
+            <span class="surgery-bar-tag">重切</span>
+            <p id="surgeryHint">点段落里的一个词，从它前面切开；也可以把两段合并、整段上移下移。</p>
+            <div class="surgery-bar-actions">
+              <button class="surgery-bar-button" type="button" id="surgeryRestoreButton" hidden>还原原排版</button>
+              <button class="surgery-bar-button" type="button" id="surgeryDoneButton">完成</button>
+            </div>
+          </div>
           <div class="document-blocks" id="documentBlocks"></div>
           <div class="split-reader" id="splitReader" hidden>
             <section class="split-pane">
@@ -601,6 +612,31 @@
         </section>
       </aside>
     </main>
+  </div>
+
+  <div class="surgery-menu" id="surgeryMenu" hidden role="menu" aria-label="段落重切">
+    <p class="surgery-menu-note" id="surgeryMenuNote"></p>
+    <button type="button" data-surgery-action="split">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="6" cy="18" r="2.3"></circle>
+        <circle cx="18" cy="18" r="2.3"></circle>
+        <path d="M8 16 18 4"></path>
+        <path d="M16 16 6 4"></path>
+      </svg>
+      从这个词前面切开
+    </button>
+    <button type="button" data-surgery-action="merge">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 4h16"></path>
+        <path d="M12 20v-8"></path>
+        <path d="m8 15 4-4 4 4"></path>
+      </svg>
+      与上一段合并
+    </button>
+    <div class="surgery-menu-row">
+      <button type="button" data-surgery-action="up">上移</button>
+      <button type="button" data-surgery-action="down">下移</button>
+    </div>
   </div>
 
   <div class="selection-toolbar" id="selectionToolbar" hidden>
@@ -953,12 +989,12 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../vendor/supabase.js?v=73"></script>
-  <script src="../cloud.config.js?v=73"></script>
-  <script src="../vendor/cloud-adapter.js?v=73"></script>
-  <script src="./app.js?v=73"></script>
-  <script src="./sync.js?v=73"></script>
-  <script src="./onboard-steps.js?v=73"></script>
-  <script src="../vendor/onboard.js?v=73"></script>
+  <script src="../vendor/supabase.js?v=74"></script>
+  <script src="../cloud.config.js?v=74"></script>
+  <script src="../vendor/cloud-adapter.js?v=74"></script>
+  <script src="./app.js?v=74"></script>
+  <script src="./sync.js?v=74"></script>
+  <script src="./onboard-steps.js?v=74"></script>
+  <script src="../vendor/onboard.js?v=74"></script>
 </body>
 </html>
