@@ -1292,6 +1292,9 @@
       "6. 普通句子（完整主谓、以句号结尾、或明显是半句）一律 0。宁可少判，不要滥判。",
       "7. 同一层的标题用同一个 level，层级要对齐。",
       "8. 上一行标题折下来的续行（小写开头、语法不完整）判 0，不要当成新标题。",
+      "9. Data availability、Ethics statement、Funding、Author contributions、Acknowledgements、",
+      "   Conflict of interest、Supplementary material 这类后置声明，已经是标题就保持原层级，",
+      "   不要升降级，也不要判 0。",
       "",
       `只返回合法 JSON，不要 Markdown、不要解释：{"items":[{"i":3,"level":2}]}`,
       '只列出 level 与当前不同的行；没有要改的就返回 {"items":[]}。'
@@ -1308,7 +1311,7 @@
     return requestChatCompletion([
       { role: "system", content: system },
       { role: "user", content: JSON.stringify(payload) }
-    ], Math.max(900, Math.min(2400, candidates.length * 8)), state.api);
+    ], Math.max(900, Math.min(2400, candidates.length * 8)), state.api, null, { temperature: 0 });
   }
 
   function parseOutlineReview(content, candidates) {
@@ -1387,7 +1390,11 @@
         return next > 0;
       }).length;
       if (headingBefore >= 3 && headingAfter === 0) {
-        throw new Error("模型把所有标题都判成了正文，已忽略这次结果");
+        // 全判成正文可能是模型读岔了，也可能是这篇的「标题」本来就是被拆开的论文大标题。
+        // 两种情况都不该静默改掉，交给用户决定：点了撤销也回得来。
+        throw new Error(
+          `模型认为这 ${headingBefore} 条都不是章节标题（可能是拆开的论文标题），已忽略这次结果`
+        );
       }
       // 一次改太多说明它可能读岔了，先让用户点头
       if (changes.size >= 8 &&
@@ -4643,7 +4650,7 @@
   }
 
   // 组装请求：Claude 把 system 提到顶层、用 x-api-key；其余走 OpenAI 兼容格式。
-  function buildApiRequest(config, messages, maxTokens, stream) {
+  function buildApiRequest(config, messages, maxTokens, stream, options = {}) {
     const provider = apiProvider(config.preset);
     if (provider.protocol === "anthropic") {
       const systemText = messages
@@ -4657,6 +4664,7 @@
       const body = {
         model: config.model,
         max_tokens: maxTokens,
+        temperature: Number.isFinite(options.temperature) ? options.temperature : 0.2,
         messages: turns.length ? turns : [{ role: "user", content: "ping" }],
         stream: Boolean(stream)
       };
@@ -4680,7 +4688,7 @@
       body: {
         model: config.model,
         messages,
-        temperature: 0.2,
+        temperature: Number.isFinite(options.temperature) ? options.temperature : 0.2,
         max_tokens: maxTokens,
         stream: Boolean(stream)
       }
@@ -4735,14 +4743,14 @@
     throw new Error("接口响应中没有模型输出");
   }
 
-  async function requestChatCompletion(messages, maxTokens = 700, config = state.api, externalSignal = null) {
+  async function requestChatCompletion(messages, maxTokens = 700, config = state.api, externalSignal = null, options = {}) {
     const protocol = apiProvider(config.preset).protocol;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 90000);
     const abortFromExternal = () => controller.abort();
     externalSignal?.addEventListener("abort", abortFromExternal, { once: true });
     try {
-      let request = buildApiRequest(config, messages, maxTokens, false);
+      let request = buildApiRequest(config, messages, maxTokens, false, options);
       const sendOnce = async () => {
         const response = await fetch(request.endpoint, {
           method: "POST",
