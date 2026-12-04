@@ -1246,7 +1246,8 @@
   function outlineCandidates(blocks) {
     const headings = [];
     const maybes = [];
-    for (const block of blocks) {
+    for (let index = 0; index < blocks.length; index += 1) {
+      const block = blocks[index];
       if (block.type === "heading") {
         headings.push(block);
         continue;
@@ -1265,6 +1266,12 @@
       // 也很少以 and / of / the 这类词起头——那是上一行的下半句。
       if (/^[a-z]/.test(text)) continue;
       if (/^(?:and|or|but|of|in|on|at|for|with|to|the|a|an|that|which|from|by|as|is|are|was|were|these|this|its|their|we|our)\b/i.test(text)) continue;
+      // 句子被图注切断时，上半句会单独成块（「Will climate change exacerbate」）。
+      // 同栏下一块以小写接着写，说明这句没写完，不是标题。
+      const following = blocks
+        .slice(index + 1, index + 5)
+        .find((next) => next.column === block.column && next.type === "paragraph");
+      if (following && /^[a-z]/.test(following.text.trim())) continue;
       maybes.push(block);
     }
     // 标题全保留，余额再给「可能漏判」的正文行
@@ -5874,6 +5881,55 @@
     return { bodySize, lines: all };
   }
 
+  const PDF_SENTENCE_END = /[.!?。！？:：;；"'”’)\]]$/;
+
+  // 通栏的图注/表格说明横在栏间时，同一段会被切成「上半句 → 图注 → 下半句」。
+  // 这里把同栏、被一两行通栏块隔开、且下半句以小写接续的块接回一段。
+  // 不搬动图注，只合并文字与包围盒，所以阅读顺序里图注仍在原位。
+  function pdfJoinSplitBlocks(layout, bodyHeight) {
+    for (let index = 0; index < layout.length; index += 1) {
+      const head = layout[index];
+      if (head.type !== "heading" && head.type !== "paragraph") continue;
+      if (head.column === "wide") continue;
+      if (PDF_SENTENCE_END.test(head.text)) continue;
+      let target = -1;
+      let bridges = 0;
+      for (let probe = index + 1; probe < Math.min(layout.length, index + 5); probe += 1) {
+        const block = layout[probe];
+        if (block.column === head.column) {
+          if (block.type === head.type) target = probe;
+          break;
+        }
+        // 只跨通栏、单行或两行、像图注/表格说明的块
+        if (block.type !== "paragraph" || block.column !== "wide") break;
+        if (block.bounds.height > bodyHeight * 2.6) break;
+        if (block.text.length > 320) break;
+        bridges += 1;
+      }
+      // 中间没有图注就是两个相邻的块，不属于本次要修的情况（否则会把
+      // 「2 Materials and methods」和「2.1 General information」并成一条）
+      if (target < 0 || !bridges) continue;
+      const tail = layout[target];
+      // 下半句必须小写起头；大写或编号开头说明是新句子、新章节，不能接
+      if (!/^[a-z(（[]/.test(tail.text)) continue;
+      if (head.type === "heading" && Math.abs(head.bounds.height - tail.bounds.height) > 1.6) continue;
+      const bottomGap = head.bounds.y - (tail.bounds.y + tail.bounds.height);
+      if (bottomGap < -1 || bottomGap > bodyHeight * 14) continue;
+      head.text = `${head.text} ${tail.text}`.replace(/\s+/g, " ").trim();
+      head.bounds = pdfUnionBounds(head.bounds, tail.bounds);
+      layout.splice(target, 1);
+      index -= 1; // 同一段可能跨过多条图注，接完再看一遍
+    }
+  }
+
+  function pdfUnionBounds(left, right) {
+    const x = Math.min(left.x, right.x);
+    const y = Math.min(left.y, right.y);
+    const right1 = Math.max(left.x + left.width, right.x + right.width);
+    const top = Math.max(left.y + left.height, right.y + right.height);
+    return { x, y, width: right1 - x, height: top - y };
+  }
+
   // 把带坐标的行拼成版式块：折行标题接成一个，段落按行距断段。
   function pdfLinesToLayout(lines, page, model = null) {
     if (!lines.length) return [];
@@ -6039,6 +6095,7 @@
       previousLine = line;
     }
     flush();
+    pdfJoinSplitBlocks(layout, bodyHeight);
     return layout;
   }
 
