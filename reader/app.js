@@ -1295,9 +1295,11 @@
 
   // 表格单元格也是「短、不带句号」的段落，混进候选会让模型把表格判成章节。
   // 这一条专门挡它们：带百分号、带 (n)、数字多于两个、以数字或符号开头、逗号成串。
+  // 「Ref」是回归表里的参照组标记（Education level … Ref Ref），同样只可能出现在表格里。
   function looksLikeTableText(text) {
     if (/[%％]/.test(text)) return true;
     if (/\(\s*n\s*\)/i.test(text)) return true;
+    if (/(?:^|\s)Ref(?:\s|$)/.test(text)) return true;
     if (/^[<>≥≤~±]?\s*\d/.test(text)) return true;
     if ((text.match(/\d+(?:[.,]\d+)?/g) || []).length >= 2) return true;
     if ((text.match(/,/g) || []).length >= 3) return true;
@@ -1305,9 +1307,80 @@
     return false;
   }
 
+  // 表格的行标签（Perceived threat、Health-related factor）本身就是干净的短语，
+  // 文字上没法否掉，只能看周围：同一页、同一栏、同样字高、紧挨着的上下几块
+  // 如果是数据行，那这一块就是表格里的标签，不是章节。
+  function isTableLabel(block, blocks, index) {
+    const layout = block.pdfLayout;
+    const bounds = layout?.bounds;
+    if (!layout || !bounds || bounds.height > 14) return false;
+    let neighbours = 0;
+    for (let offset = -3; offset <= 3; offset += 1) {
+      if (!offset) continue;
+      const other = blocks[index + offset];
+      if (!other || other.type !== "paragraph") continue;
+      const otherLayout = other.pdfLayout;
+      const otherBounds = otherLayout?.bounds;
+      if (!otherLayout || !otherBounds) continue;
+      if (otherLayout.page !== layout.page || otherLayout.column !== layout.column) continue;
+      if (Math.abs(otherBounds.x - bounds.x) > 3) continue;
+      if (Math.abs(otherBounds.height - bounds.height) > 2) continue;
+      if (!looksLikeTableText(other.text.trim())) continue;
+      neighbours += 1;
+      if (neighbours >= 2) return true;
+    }
+    return false;
+  }
+
+  // 表格在解析结果里是一架「梯子」：同一页、同一栏、同一个左边距，一行一块，
+  // 行距恒定（约一行字高），连成五块以上，且多数行带数字。
+  // 表格里的行标签（Perceived threat、Health-related factor）和章节名一样短、一样不带
+  // 句号，光看文字分不出来，只能靠这个节奏认——Nhem 一篇因此多出 31 条假章节。
+  function tableRowIndexes(blocks) {
+    const inside = new Set();
+    let run = [];
+    const flush = () => {
+      if (run.length >= 5) {
+        const numeric = run.filter((block) => /\d|[%％]/.test(block.text)).length;
+        if (numeric >= Math.ceil(run.length * 0.35)) {
+          for (const block of run) inside.add(block.index);
+        }
+      }
+      run = [];
+    };
+    for (const block of blocks) {
+      const layout = block.pdfLayout;
+      const bounds = layout?.bounds;
+      if (!layout || !bounds || block.type === "page-break" || block.type === "image") {
+        flush();
+        continue;
+      }
+      const previous = run[run.length - 1];
+      if (!previous) {
+        run = [block];
+        continue;
+      }
+      const prevLayout = previous.pdfLayout;
+      const prevBounds = prevLayout.bounds;
+      const step = Math.abs(bounds.y - prevBounds.y);
+      const samePage = layout.page === prevLayout.page && layout.column === prevLayout.column;
+      const sameMargin = Math.abs(bounds.x - prevBounds.x) <= 2.5;
+      const singleLine = bounds.height > 0 && bounds.height <= 18 && prevBounds.height <= 18;
+      if (samePage && sameMargin && singleLine && step >= bounds.height * 0.9 && step <= bounds.height * 3.2) {
+        run.push(block);
+      } else {
+        flush();
+        run = [block];
+      }
+    }
+    flush();
+    return inside;
+  }
+
   function outlineCandidates(blocks) {
     const headings = [];
     const maybes = [];
+    const tableRows = tableRowIndexes(blocks);
     for (let index = 0; index < blocks.length; index += 1) {
       const block = blocks[index];
       if (block.type === "heading") {
@@ -1315,6 +1388,8 @@
         continue;
       }
       if (block.type !== "paragraph") continue;
+      if (tableRows.has(block.index)) continue;
+      if (isTableLabel(block, blocks, index)) continue;
       const text = block.text.trim();
       // 漏判的标题通常长这样：短、不以句号结尾、不像图注、不带链接
       if (text.length < 6 || text.length > 96) continue;
@@ -1329,11 +1404,16 @@
       if (/^[a-z]/.test(text)) continue;
       if (/^(?:and|or|but|of|in|on|at|for|with|to|the|a|an|that|which|from|by|as|is|are|was|were|these|this|its|their|we|our)\b/i.test(text)) continue;
       // 句子被图注切断时，上半句会单独成块（「Will climate change exacerbate」）。
-      // 同栏下一块以小写接着写，说明这句没写完，不是标题。
-      const following = blocks
-        .slice(index + 1, index + 5)
-        .find((next) => next.column === block.column && next.type === "paragraph");
-      if (following && /^[a-z]/.test(following.text.trim())) continue;
+      // 紧跟着的同一栏段落以小写起头，说明这句没写完，不是标题。
+      // 只看紧挨着的一块：参考文献条目常常「首行大写、折行小写」，往后看四块会把
+      // References 这种真标题一起误杀（Jackson 的 References 就是这么丢的）。
+      const following = blocks[index + 1];
+      if (
+        following &&
+        following.type === "paragraph" &&
+        following.column === block.column &&
+        /^[a-z]/.test(following.text.trim())
+      ) continue;
       maybes.push(block);
     }
     // 标题全保留，余额再给「可能漏判」的正文行
@@ -1476,9 +1556,12 @@
       "6. 普通句子（完整主谓、以句号结尾、或明显是半句）一律 0。宁可少判，不要滥判。",
       "7. 同一层的标题用同一个 level，层级要对齐。",
       "8. 上一行标题折下来的续行（小写开头、语法不完整）判 0，不要当成新标题。",
-      "9. Data availability、Ethics statement、Funding、Author contributions、Acknowledgements、",
-      "   Conflict of interest、Supplementary material 这类后置声明，已经是标题就保持原层级，",
-      "   不要升降级，也不要判 0。",
+      "9. References、Bibliography、Literature cited、References and Notes、Declarations、",
+      "   Additional information 是正文后面的固定大章节，一律 1 级：现在是 0 就改成 1，",
+      "   是 2 级或 3 级也改成 1。",
+      "10. Data availability、Ethics statement、Funding、Author contributions、Acknowledgements、",
+      "    Conflict of interest、Supporting information、Supplementary material 这类声明，",
+      "    已经是标题就保持原层级，不要升降级，也不要判 0。",
       "",
       `只返回合法 JSON，不要 Markdown、不要解释：{"items":[{"i":3,"level":2}]}`,
       '只列出 level 与当前不同的行；没有要改的就返回 {"items":[]}。'
@@ -1506,6 +1589,16 @@
     return items;
   }
 
+  // 参考文献、声明、补充材料这些后置章节，标题文本是固定的，不跟模型赌：
+  // 认出来就钉在 1 级（模型把它判成正文、判成小节都拉回来）。
+  const OUTLINE_BACK_MATTER_PIN = /^(?:references?|bibliography|literature cited|works cited|references and notes|declarations?|additional information|参考文献)$/i;
+  // 下面这些本来就是标题时，不接受模型把它降成正文（Chen 有一次把 6 条声明全判 0）。
+  const OUTLINE_BACK_MATTER_KEEP = /^(?:data availability(?: statement)?|availability of data and materials|ethics(?: statement| approval and consent to participate| considerations)?|statement of (?:research )?ethics|funding(?: statement)?|role of the funding source|author(?:s'?)? contributions|acknowledge?ments?|conflict of interest|competing interests|declaration of competing interest|supporting information|supplementary (?:material|information)|generative ai statement|use of generative ai)$/i;
+
+  function outlineChangeKey(text) {
+    return String(text || "").trim().replace(/[.:：]+$/, "");
+  }
+
   function outlineChangesFromItems(items, candidates) {
     const titleBlock = candidates[0];
     const changes = new Map();
@@ -1520,7 +1613,16 @@
       if (current === level) continue;
       // 论文大标题是封面，模型说它不是标题也不照办
       if (block === titleBlock && block.type === "heading" && level === 0) continue;
+      // 声明类小节的标题也不许降成正文
+      if (level === 0 && block.type === "heading" &&
+        OUTLINE_BACK_MATTER_KEEP.test(outlineChangeKey(block.text))) continue;
       changes.set(block.index, level);
+    }
+    for (const block of candidates) {
+      if (!OUTLINE_BACK_MATTER_PIN.test(outlineChangeKey(block.text))) continue;
+      const current = block.type === "heading" ? Math.min(3, block.level || 2) : 0;
+      if (current === 1) changes.delete(block.index);
+      else changes.set(block.index, 1);
     }
     return changes;
   }
