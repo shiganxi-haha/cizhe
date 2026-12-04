@@ -1321,6 +1321,16 @@ body.is-resizing-panels {
   font-weight: 400;
   line-height: 1.05;
   letter-spacing: -0.025em;
+  /* 文件名当中文标题时没有任何空格：「07_Abulizi2026_Frontiersinoncology_…」
+     一个字也断不开，会把整页撑出横向滚动条。 */
+  overflow-wrap: anywhere;
+}
+
+.document-blocks h1,
+.document-blocks h2,
+.document-blocks h3,
+.document-blocks h4 {
+  overflow-wrap: anywhere;
 }
 
 .document-meta {
