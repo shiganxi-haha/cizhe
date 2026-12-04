@@ -1600,6 +1600,10 @@ body.is-resizing-panels {
   color: var(--faint);
   font-size: 9.5px;
   letter-spacing: 0.02em;
+  /* 预览的标题再长也只有一行，不让菜单被撑宽或折出孤字 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .surgery-menu button {

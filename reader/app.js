@@ -3577,6 +3577,99 @@
     };
   }
 
+  // ——— 段内提句为标题 ———
+  // PDF 常把「章节标题 + 正文」并成一段（三栏 Science 的 Obermeyer 最典型），
+  // 模型只能看见这一整段，候选行里根本没有标题可挑。这里让用户点一下标题的
+  // 起始词，把从这个词到句末的部分单独提成标题，前后各自成段。
+  // 标题太长（一眼不是标题）或只有一两个词时不提，免得误点一下把正文切碎。
+  const PROMOTE_TITLE_MAX = 120;
+  // 句号后面跟缩写点的情况（「e.g.」「Fig.」「et al.」），这些不是句子边界
+  const PROMOTE_ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|et al|Fig|Figs|Eq|Eqs|vs|No|Dr|Mr|Ms|Prof|approx|ca|cf|pp|Ref|Tab)\.$/i;
+  const SENTENCE_BREAK = /[.!?。！？][)"'”’\]]?(?=\s+|$)/g;
+
+  function sentenceEndAt(source, from) {
+    SENTENCE_BREAK.lastIndex = from;
+    let match;
+    while ((match = SENTENCE_BREAK.exec(source))) {
+      const end = match.index + match[0].length;
+      if (PROMOTE_ABBREVIATION.test(source.slice(Math.max(0, match.index - 12), end))) continue;
+      return end;
+    }
+    return source.length;
+  }
+
+  // 文档里标题用哪一级，就照着用哪一级：提上来的标题要和现有章节同级
+  function promoteHeadingLevel(blocks) {
+    const tally = new Map();
+    for (const block of blocks) {
+      if (block.type !== "heading") continue;
+      const level = Math.min(3, Math.max(1, block.level || 2));
+      tally.set(level, (tally.get(level) || 0) + 1);
+    }
+    let level = 2;
+    let best = 0;
+    for (const [value, count] of [...tally].sort((a, b) => a[0] - b[0])) {
+      if (count > best) {
+        best = count;
+        level = value;
+      }
+    }
+    // 全篇只有一个一级大标题时（多数论文封面），章节还是用二级，别跟刊名一样大
+    if (level === 1 && tally.get(1) === 1) level = 2;
+    return level;
+  }
+
+  function promoteCandidate(block, cut) {
+    if (!isSurgeryBlock(block) || block.type === "heading") return null;
+    const source = block.text;
+    if (source.length < 12) return null;
+    const start = Math.max(0, Math.min(cut, source.length));
+    // 只接受词首：点在词中间（前一个字符还是字母）会把词劈成两半
+    if (start > 0 && /[A-Za-z0-9]/.test(source[start - 1])) return null;
+    const end = sentenceEndAt(source, start);
+    const title = source.slice(start, end).trim();
+    if (!title || title.length > PROMOTE_TITLE_MAX) return null;
+    if (title.split(/\s+/).length < 2) return null;
+    return { start, end, title };
+  }
+
+  function promoteBlockText(text, blocks, index, cut) {
+    const block = blocks[index];
+    const candidate = promoteCandidate(block, cut);
+    if (!candidate) return null;
+    const source = block.text;
+    const { start, end, title } = candidate;
+    const before = source.slice(0, start).trim();
+    const after = source.slice(end).trim();
+    const level = promoteHeadingLevel(blocks);
+    const prefix = `${"#".repeat(level)} `;
+    const chunks = [];
+    const texts = [];
+    const cuts = [];
+    if (before) {
+      chunks.push(`${surgeryPrefix(block)}${before}`);
+      texts.push(before);
+      cuts.push(start);
+    }
+    chunks.push(`${prefix}${title}`);
+    texts.push(title);
+    if (after) {
+      chunks.push(after);
+      texts.push(after);
+      cuts.push(end);
+    }
+    return {
+      text: text.slice(0, block.range.start) + chunks.join("\n\n") + text.slice(block.range.end),
+      block,
+      texts,
+      cuts,
+      level,
+      title,
+      before,
+      after
+    };
+  }
+
   function mergeBlockText(text, blocks, index) {
     const current = blocks[index];
     const previous = blocks[index - 1];
@@ -3670,6 +3763,51 @@
       make(leftText, left, straddled),
       make(rightText, right, straddled)
     ];
+  }
+
+  // 一刀切成两段时按句子归属分家；提标题可能切出三段（正文 / 标题 / 正文），
+  // 所以再写一个多段版本：cuts 是升序的切口，texts 是每段的新文本。
+  function buildSlicedTranslation(entry, source, cuts, texts) {
+    const sentences = Array.isArray(entry?.sentences)
+      ? entry.sentences.filter((sentence) => sentence?.target)
+      : [];
+    if (!sentences.length) return null;
+    const ranges = locateSentenceRanges(source, sentences);
+    const buckets = texts.map(() => []);
+    const partial = texts.map(() => Boolean(entry?.partial));
+    sentences.forEach((sentence, position) => {
+      const range = ranges[position];
+      const start = range ? range.start : (position === 0 ? 0 : cuts[cuts.length - 1] || 0);
+      let slot = 0;
+      while (slot < cuts.length && start >= cuts[slot]) slot += 1;
+      buckets[Math.min(slot, texts.length - 1)].push(sentence);
+      if (!range) return;
+      cuts.forEach((cut, cutIndex) => {
+        if (range.start >= cut || range.end <= cut) return;
+        partial[cutIndex] = true;
+        if (cutIndex + 1 < partial.length) partial[cutIndex + 1] = true;
+      });
+    });
+    return texts.map((text, slot) => {
+      const subset = buckets[slot];
+      // 这一段一句完整译文都没有（刚好落在切口上的半句）就留空，
+      // 让界面显示「尚未翻译」，由「继续翻译」补齐
+      if (!text || !subset.length) return null;
+      const aligned = alignSentenceAnchors(text, subset.map((sentence) => ({
+        source: sentence.source,
+        target: sentence.target
+      })));
+      return {
+        ...entry,
+        key: "",
+        blockId: "",
+        sourceHash: hashText(text),
+        text: aligned.map((sentence) => sentence.target).join(" "),
+        sentences: aligned,
+        partial: partial[slot],
+        updatedAt: Date.now()
+      };
+    });
   }
 
   function buildMergedTranslation(leftEntry, rightEntry, mergedText) {
@@ -8350,8 +8488,8 @@
     elements.surgeryHint.textContent = !count
       ? "这篇文档没有可切的段落。"
       : state.document.format === "pdf"
-        ? "点段落里的一个词，从它前面切开；也可以合并、上移下移。重新解析 PDF 会按原文件覆盖这些改动。"
-        : "点段落里的一个词，从它前面切开；也可以合并、上移下移。译文会跟着段落走。";
+        ? "点段落里的一个词：从它前面切开，或把这一句提成标题；也可以合并、上移下移。重新解析 PDF 会按原文件覆盖这些改动。"
+        : "点段落里的一个词：从它前面切开，或把这一句提成标题；也可以合并、上移下移。译文会跟着段落走。";
     elements.surgeryRestoreButton.hidden = !state.document.textBackup;
   }
 
@@ -8425,16 +8563,21 @@
     const canMerge = isSurgeryBlock(block) && isSurgeryBlock(state.blocks[index - 1]);
     const canUp = canMerge;
     const canDown = isSurgeryBlock(block) && isSurgeryBlock(state.blocks[index + 1]);
+    const promote = promoteCandidate(block, cut);
+    const trimmed = promote ? promote.title.replace(/[.。]$/, "") : "";
     elements.surgeryMenu.querySelectorAll("[data-surgery-action]").forEach((button) => {
       const action = button.dataset.surgeryAction;
       button.disabled =
         (action === "split" && !canSplit) ||
+        (action === "promote" && !promote) ||
         (action === "merge" && !canMerge) ||
         (action === "up" && !canUp) ||
         (action === "down" && !canDown);
     });
     const kind = block.type === "heading" ? "标题" : block.type === "list" ? "列表项" : "正文";
-    elements.surgeryMenuNote.textContent = `${kind} · 第 ${index + 1} 块`;
+    elements.surgeryMenuNote.textContent = promote
+      ? `${kind} · 第 ${index + 1} 块 ·「${trimmed.length > 24 ? `${trimmed.slice(0, 24)}…` : trimmed}」`
+      : `${kind} · 第 ${index + 1} 块`;
     elements.documentBlocks.querySelectorAll(".is-surgery-word")
       .forEach((item) => item.classList.remove("is-surgery-word"));
     word.classList.add("is-surgery-word");
@@ -8489,6 +8632,36 @@
       await commitSurgery(
         { text: result.text, focusIndex: index, seeds },
         partial ? "已切成两段，切口在句子中间" : "已切成两段"
+      );
+      return;
+    }
+
+    if (action === "promote") {
+      const result = promoteBlockText(text, blocks, index, target.cut);
+      if (!result) {
+        showToast("这里提不出标题：换个起始词，或这一句太长", 4600);
+        return;
+      }
+      const nextBlocks = parseBlocks(result.text, docId);
+      if (nextBlocks.length !== blocks.length + result.texts.length - 1) {
+        showToast("这一句没能提成标题，位置可能不合适");
+        return;
+      }
+      const titleIndex = index + (result.before ? 1 : 0);
+      const entry = getCachedTranslationEntry(block);
+      const seeds = [];
+      let partial = false;
+      if (entry?.text) {
+        const sliced = buildSlicedTranslation(entry, block.text, result.cuts, result.texts);
+        sliced?.forEach((item, offset) => {
+          if (!item) return;
+          if (item.partial) partial = true;
+          seeds.push({ blockIndex: index + offset, entry: item });
+        });
+      }
+      await commitSurgery(
+        { text: result.text, focusIndex: titleIndex, seeds },
+        partial ? "已提成标题，切口落在句子中间，译文可能要补" : "已提成标题"
       );
       return;
     }
@@ -9292,4 +9465,25 @@
   }
   registerServiceWorker();
   ensurePersistentStorage();
+  // 本地测试脚本靠这个钩子直接摸内部状态；线上域名不挂，免得把内部对象暴露给页面
+  if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
+    window.__czDebug = {
+      blocks: () => state.blocks,
+      candidates: () => outlineCandidates(state.blocks),
+      document: () => state.document,
+      surgery: (action) => performSurgery(action),
+      target: (blockId, cut) => {
+        const block = state.blocks.find((item) => item.blockId === blockId);
+        if (!block) return null;
+        state.surgeryTarget = { blockId, index: block.index, cut };
+        return block;
+      },
+      setSurgery: (on) => setSurgeryMode(on),
+      blocksFrom: (text) => parseBlocks(text, state.document?.id || "debug"),
+      promotePreview: (blockId, cut) => {
+        const block = state.blocks.find((item) => item.blockId === blockId);
+        return block ? promoteCandidate(block, cut) : null;
+      }
+    };
+  }
 })();
