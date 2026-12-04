@@ -1777,13 +1777,13 @@
   }
 
   // 把结论落到文档上。cachedAt 为 null 表示刚问回来的，否则是复用上次存下的结果。
-  async function applyOutlineChanges(changes, docId, cachedAt = null) {
+  async function applyOutlineChanges(changes, docId, cachedAt = null, label = "") {
     if (state.document?.id !== docId) return;
-    const who = cachedAt ? `上次问模型的结果（${formatCacheTime(cachedAt)}）` : "模型";
+    const who = cachedAt ? `上次问模型的结果（${formatCacheTime(cachedAt)}）` : (label || "模型");
     if (!changes.size) {
       setOutlineNote(cachedAt
         ? `用的是 ${formatCacheTime(cachedAt)} 那次的结果：模型当时认为这份目录不需要改。`
-        : "模型看过了，认为这份目录不需要改");
+        : `${who}看完了，认为这份目录不需要改`);
       return;
     }
     const headingBefore = state.blocks.filter((block) => block.type === "heading").length;
@@ -1850,7 +1850,7 @@
     }
     setOutlineNote(cachedAt
       ? `按上次的结果（${formatCacheTime(cachedAt)}）改了 ${changes.size} 处层级`
-      : `模型改了 ${changes.size} 处层级`);
+      : `${who}改了 ${changes.size} 处层级`);
   }
 
   async function runOutlineModel({ reuseCache = true } = {}) {
@@ -2245,7 +2245,7 @@
       if (state.document?.id !== docId) return;
       // 先把答案存下来再动文档：万一后面用户取消，下次点还能拿同一份
       saveFullOutlinePending(docId, fingerprint, items);
-      await applyOutlineChanges(outlineChangesFromItems(items, blocks), docId);
+      await applyOutlineChanges(outlineChangesFromItems(items, blocks), docId, null, "读全文的模型");
     } catch (error) {
       if (error?.name === "AbortError") {
         setOutlineNote("已停止读全文，目录没有改动");
