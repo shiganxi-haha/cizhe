@@ -50,7 +50,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=84">
+  <link rel="stylesheet" href="./styles.css?v=85">
   <title>遮词阅读器</title>
   <style>
     /* 页面切换：生词卡 → 阅读器。
@@ -428,7 +428,7 @@
           </header>
           <div class="surgery-bar" id="surgeryBar" hidden>
             <span class="surgery-bar-tag">重切</span>
-            <p id="surgeryHint">点段落里的一个词，从它前面切开；也可以把两段合并、整段上移下移。</p>
+            <p id="surgeryHint">点段落里的一个词，从它前面切开，或把这一句提成标题；也可以把两段合并、整段上移下移。</p>
             <div class="surgery-bar-actions">
               <button class="surgery-bar-button" type="button" id="surgeryRestoreButton" hidden>还原原排版</button>
               <button class="surgery-bar-button" type="button" id="surgeryDoneButton">完成</button>
@@ -682,6 +682,15 @@
         <path d="M16 16 6 4"></path>
       </svg>
       从这个词前面切开
+    </button>
+    <button type="button" data-surgery-action="promote">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 19h16"></path>
+        <path d="M8 13h8"></path>
+        <path d="M12 10V3"></path>
+        <path d="m9 6 3-3 3 3"></path>
+      </svg>
+      从这句起成为标题
     </button>
     <button type="button" data-surgery-action="merge">
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1047,12 +1056,12 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../vendor/supabase.js?v=84"></script>
-  <script src="../cloud.config.js?v=84"></script>
-  <script src="../vendor/cloud-adapter.js?v=84"></script>
-  <script src="./app.js?v=84"></script>
-  <script src="./sync.js?v=84"></script>
-  <script src="./onboard-steps.js?v=84"></script>
-  <script src="../vendor/onboard.js?v=84"></script>
+  <script src="../vendor/supabase.js?v=85"></script>
+  <script src="../cloud.config.js?v=85"></script>
+  <script src="../vendor/cloud-adapter.js?v=85"></script>
+  <script src="./app.js?v=85"></script>
+  <script src="./sync.js?v=85"></script>
+  <script src="./onboard-steps.js?v=85"></script>
+  <script src="../vendor/onboard.js?v=85"></script>
 </body>
 </html>
