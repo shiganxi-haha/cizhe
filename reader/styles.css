@@ -1034,6 +1034,30 @@ body.is-resizing-panels {
   opacity: 0.62;
 }
 
+/* 有上次结果时，主按钮变「用上次的结果」，重新联网这一步降级成一行小字链接，
+   两者上下排，避免在窄侧栏里挤成两个并排的小方块。 */
+.outline-model-reask {
+  display: block;
+  margin: 6px 0 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-family: var(--sans);
+  font-size: 10px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.outline-model-reask[hidden] {
+  display: none;
+}
+
+.outline-model-reask:hover {
+  color: var(--coral);
+}
+
 .outline-model-note {
   margin: 8px 0 0;
   color: var(--faint);

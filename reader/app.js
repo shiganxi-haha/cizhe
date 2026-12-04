@@ -129,6 +129,7 @@
     blocks: [],
     outline: [],
     outlineModelRunning: false,
+    outlineNoteDocId: null,
     translations: new Map(),
     annotations: new Map(),
     qaMessages: [],
@@ -260,6 +261,7 @@
     outlineModel: document.querySelector("#outlineModel"),
     outlineModelButton: document.querySelector("#outlineModelButton"),
     outlineModelNote: document.querySelector("#outlineModelNote"),
+    outlineModelReask: document.querySelector("#outlineModelReask"),
     outlineModelUndo: document.querySelector("#outlineModelUndo"),
     outlineButton: document.querySelector("#outlineButton"),
     qaButton: document.querySelector("#qaButton"),
@@ -1238,10 +1240,31 @@
     const isPdf = state.document?.format === "pdf";
     elements.outlineModel.hidden = !isPdf;
     if (!isPdf) return;
+    // 换文档时把上一条提示清掉，否则会把上一篇的「模型改了 3 处」留在这一篇上
+    if (state.outlineNoteDocId !== state.document.id) {
+      state.outlineNoteDocId = state.document.id;
+      setOutlineNote("");
+    }
     const running = Boolean(state.outlineModelRunning);
+    const cached = running ? null : currentOutlineCache();
     elements.outlineModelButton.disabled = running;
-    elements.outlineModelButton.textContent = running ? "模型正在读目录…" : "让模型理一遍目录";
+    elements.outlineModelButton.textContent = running
+      ? "模型正在读目录…"
+      : (cached ? "用上次的结果" : "让模型理一遍目录");
+    elements.outlineModelButton.title = cached
+      ? `上次问模型是 ${formatCacheTime(cached.savedAt)}，点这里直接用那次的结果，不重新联网`
+      : "只把标题候选行发给已配置的 AI 接口，不发送全文";
+    if (elements.outlineModelReask) elements.outlineModelReask.hidden = !cached;
     elements.outlineModelUndo.hidden = !state.document?.textBackup;
+    // 只是状态提示，不覆盖正在显示的消息
+    if (elements.outlineModelNote.hidden) {
+      const stamp = cached ? null : currentAppliedStamp();
+      if (cached) {
+        setOutlineNote(`上次问过模型（${formatCacheTime(cached.savedAt)}），点上面的按钮会直接用那次结果。`);
+      } else if (stamp) {
+        setOutlineNote(`这份目录是按 ${formatCacheTime(stamp.savedAt)} 的模型结果调过的（${stamp.changes} 处）。`);
+      }
+    }
   }
 
   function setOutlineNote(text, isError = false) {
@@ -1314,6 +1337,121 @@
       .slice(0, OUTLINE_MODEL_LIMIT);
   }
 
+  // ── 模型结果的本地缓存 ────────────────────────────────────
+  // temperature 0 也不保证同一份文档两次结果一样（Abulizi 两次差一条 Publisher's note），
+  // 用户点第二下看到目录又变了，会以为程序在乱改。所以把上一次的答案按文档存下来：
+  // 候选行一字不差就复用上次的答案，文档一改（指纹对不上）自动失效。
+  const OUTLINE_MODEL_CACHE_PREFIX = "cizhe.outlineModel.v1.";
+
+  // 指纹吃的是「发给模型的那份东西」：行序 + 每行的当前层级 + 文字。
+  // 只要这三样没变，模型该看到的输入就没变，上次的结论仍然成立。
+  function outlineFingerprint(candidates) {
+    let hash = 0x811c9dc5;
+    for (const block of candidates) {
+      const level = block.type === "heading" ? Math.min(3, block.level || 2) : 0;
+      const line = `${level}\u0001${String(block.text || "").replace(/\s+/g, " ").trim()}\u0002`;
+      for (let i = 0; i < line.length; i += 1) {
+        hash = (hash ^ line.charCodeAt(i)) >>> 0;
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+      }
+    }
+    return `${candidates.length}:${hash.toString(36)}`;
+  }
+
+  // 一条记录里放两样东西：
+  //   pending —— 模型刚给的、还没应用的答案（指纹对得上就能一键再用）
+  //   applied —— 已经按模型结果改过之后的指纹（只作标记：这份目录是模型调的）
+  // 两者都靠指纹对号，文档一改就对不上，自动失效。
+  function readOutlineModelRecord(docId) {
+    if (!docId) return null;
+    try {
+      const raw = localStorage.getItem(OUTLINE_MODEL_CACHE_PREFIX + docId);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeOutlineModelRecord(docId, record) {
+    if (!docId) return;
+    try {
+      localStorage.setItem(OUTLINE_MODEL_CACHE_PREFIX + docId, JSON.stringify(record));
+    } catch {
+      // 存不下就算了，下次照常问模型
+    }
+  }
+
+  function saveOutlinePending(docId, fingerprint, savedAt, items) {
+    // 只留 i/level 两个整数字段，别把模型多写的解释也塞进 localStorage
+    const slim = items
+      .map((item) => ({ i: Number(item?.i), level: Number(item?.level) }))
+      .filter((item) => Number.isInteger(item.i) && Number.isInteger(item.level));
+    writeOutlineModelRecord(docId, {
+      ...(readOutlineModelRecord(docId) || {}),
+      pending: { fingerprint, savedAt, items: slim }
+    });
+  }
+
+  function saveOutlineApplied(docId, fingerprint, changes) {
+    writeOutlineModelRecord(docId, {
+      ...(readOutlineModelRecord(docId) || {}),
+      applied: { fingerprint, savedAt: Date.now(), changes }
+    });
+  }
+
+  function dropOutlineModelCache(docId) {
+    if (!docId) return;
+    try {
+      localStorage.removeItem(OUTLINE_MODEL_CACHE_PREFIX + docId);
+    } catch {
+      // 忽略
+    }
+  }
+
+  // 只丢掉「没应用的那次答案」。模型给的结论被守卫拦下时用得上：
+  // 既然用不了，就别让下一次点击又撞回同一份错答案，直接重新问。
+  function dropOutlinePending(docId) {
+    const record = readOutlineModelRecord(docId);
+    if (!record?.pending) return;
+    delete record.pending;
+    writeOutlineModelRecord(docId, record);
+  }
+
+  // 当前这篇文档有没有「对得上号」的未应用结果
+  function currentOutlineCache() {
+    const doc = state.document;
+    if (!doc || doc.format !== "pdf") return null;
+    const candidates = outlineCandidates(state.blocks);
+    if (!candidates.length) return null;
+    const pending = readOutlineModelRecord(doc.id)?.pending;
+    if (!pending || !Array.isArray(pending.items)) return null;
+    return pending.fingerprint === outlineFingerprint(candidates) ? pending : null;
+  }
+
+  // 当前这份目录是不是按模型的结果调过的
+  function currentAppliedStamp() {
+    const doc = state.document;
+    if (!doc || doc.format !== "pdf") return null;
+    const candidates = outlineCandidates(state.blocks);
+    if (!candidates.length) return null;
+    const applied = readOutlineModelRecord(doc.id)?.applied;
+    if (!applied || typeof applied.fingerprint !== "string") return null;
+    return applied.fingerprint === outlineFingerprint(candidates) ? applied : null;
+  }
+
+  function formatCacheTime(ms) {
+    const date = new Date(Number(ms) || Date.now());
+    return new Intl.DateTimeFormat("zh-CN", {
+      month: "numeric",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit"
+    }).format(date);
+  }
+
   async function requestOutlineReview(candidates) {
     const system = [
       "你是学术论文的结构编辑。输入是一篇论文按阅读顺序切出的候选行，每行四个字段：",
@@ -1351,10 +1489,15 @@
     ], Math.max(900, Math.min(2400, candidates.length * 8)), state.api, null, { temperature: 0 });
   }
 
-  function parseOutlineReview(content, candidates) {
+  // 模型回的东西先原样取出来（要存缓存），再单独换算成「哪一块改成几级」。
+  function parseOutlineItems(content) {
     const parsed = parseModelJson(content);
     const items = Array.isArray(parsed?.items) ? parsed.items : null;
     if (!items) throw new Error("模型返回里没有 items 数组");
+    return items;
+  }
+
+  function outlineChangesFromItems(items, candidates) {
     const titleBlock = candidates[0];
     const changes = new Map();
     for (const item of items) {
@@ -1397,7 +1540,70 @@
     return next;
   }
 
-  async function runOutlineModel() {
+  // 把结论落到文档上。cachedAt 为 null 表示刚问回来的，否则是复用上次存下的结果。
+  async function applyOutlineChanges(changes, docId, cachedAt = null) {
+    if (state.document?.id !== docId) return;
+    const who = cachedAt ? `上次问模型的结果（${formatCacheTime(cachedAt)}）` : "模型";
+    if (!changes.size) {
+      setOutlineNote(cachedAt
+        ? `用的是 ${formatCacheTime(cachedAt)} 那次的结果：模型当时认为这份目录不需要改。`
+        : "模型看过了，认为这份目录不需要改");
+      return;
+    }
+    const headingBefore = state.blocks.filter((block) => block.type === "heading").length;
+    const headingAfter = state.blocks.filter((block) => {
+      const next = changes.has(block.index)
+        ? changes.get(block.index)
+        : (block.type === "heading" ? block.level : 0);
+      return next > 0;
+    }).length;
+    let approved = false;
+    if (headingBefore >= 3 && headingAfter === 0) {
+      // 全部判 0 有两种可能：模型读岔了（该拦），或者这篇的「标题」本来就是被拆开的
+      // 论文大标题（Vassar：Science 三栏首页，标题与正文同字号，还被切进正文里）。
+      // 后者删掉比留着三条残句干净，但不能静默改：条数多、或散落在多页时一律拦下；
+      // 只在「全都集中在同一页且条数不多」时交给用户点头，点「还原原排版」也回得来。
+      const victims = state.blocks.filter((block) => block.type === "heading");
+      const pages = new Set(victims.map((block) => block.page));
+      const concentrated = victims.length <= 6 && pages.size === 1 && !pages.has(null) &&
+        !pages.has(undefined);
+      if (!concentrated) {
+        throw new Error(
+          `${who}认为这 ${headingBefore} 条都不是章节标题，已忽略这次结果`
+        );
+      }
+      const preview = victims.slice(0, 4)
+        .map((block) => `· ${block.text.replace(/\s+/g, " ").trim().slice(0, 42)}`)
+        .join("\n");
+      if (!window.confirm(
+        `${who}认为这 ${headingBefore} 条（都在第 ${[...pages][0]} 页）都不是章节标题，` +
+        `删掉后目录会是空的：\n\n${preview}\n\n要应用吗？可用「还原原排版」撤销。`
+      )) {
+        setOutlineNote("已取消，目录没有改动");
+        return;
+      }
+      approved = true;
+    }
+    // 一次改太多说明它可能读岔了，先让用户点头（上面全删那步已经问过就不再问）
+    if (!approved && changes.size >= 8 &&
+      !window.confirm(`${who}想调整 ${changes.size} 处层级，应用吗？（可用「还原原排版」撤销）`)) {
+      setOutlineNote("已取消，目录没有改动");
+      return;
+    }
+    const focusIndex = Math.min(...changes.keys());
+    const text = rewriteOutlineText(state.document.text, state.blocks, changes);
+    await commitSurgery({ text, focusIndex }, `目录已按模型结果调整 ${changes.size} 处`);
+    // 记下「改成什么样了」的指纹：重开时能说清这份目录是模型调的，撤销后自动消失
+    // （确认文档真的换过再记，免得 commitSurgery 提前返回时留下一个假的标记）
+    if (state.document?.text === text) {
+      saveOutlineApplied(docId, outlineFingerprint(outlineCandidates(state.blocks)), changes.size);
+    }
+    setOutlineNote(cachedAt
+      ? `按上次的结果（${formatCacheTime(cachedAt)}）改了 ${changes.size} 处层级`
+      : `模型改了 ${changes.size} 处层级`);
+  }
+
+  async function runOutlineModel({ reuseCache = true } = {}) {
     if (!state.document || state.outlineModelRunning) return;
     if (!isApiConfigured()) {
       openApiDialog();
@@ -1418,62 +1624,40 @@
       setOutlineNote("这篇文档没有可供判断的行", true);
       return;
     }
+    const fingerprint = outlineFingerprint(candidates);
+    if (reuseCache) {
+      const cached = currentOutlineCache();
+      if (cached) {
+        // 应用要走一次重切+存档，中间有几百毫秒，先把「正在按上次的结果改」显示出来，
+        // 免得那一瞬间还挂着「上次问过模型…」
+        setOutlineNote(`正在按 ${formatCacheTime(cached.savedAt)} 那次的结果调整…`);
+        try {
+          await applyOutlineChanges(
+            outlineChangesFromItems(cached.items, candidates),
+            docId,
+            cached.savedAt
+          );
+        } catch (error) {
+          const message = error?.message || "上次的结果没法应用";
+          setOutlineNote(message, true);
+          showToast(message, 4200);
+        }
+        return;
+      }
+    }
     state.outlineModelRunning = true;
     syncOutlineModelPanel();
     setOutlineNote(`已把 ${candidates.length} 行候选发给模型，等它读完…`);
     try {
       const content = await requestOutlineReview(candidates);
       if (state.document?.id !== docId) return;
-      const changes = parseOutlineReview(content, candidates);
-      if (!changes.size) {
-        setOutlineNote("模型看过了，认为这份目录不需要改");
-        return;
-      }
-      const headingBefore = state.blocks.filter((block) => block.type === "heading").length;
-      const headingAfter = state.blocks.filter((block) => {
-        const next = changes.has(block.index)
-          ? changes.get(block.index)
-          : (block.type === "heading" ? block.level : 0);
-        return next > 0;
-      }).length;
-      let approved = false;
-      if (headingBefore >= 3 && headingAfter === 0) {
-        // 全部判 0 有两种可能：模型读岔了（该拦），或者这篇的「标题」本来就是被拆开的
-        // 论文大标题（Vassar：Science 三栏首页，标题与正文同字号，还被切进正文里）。
-        // 后者删掉比留着三条残句干净，但不能静默改：条数多、或散落在多页时一律拦下；
-        // 只在「全都集中在同一页且条数不多」时交给用户点头，点「还原原排版」也回得来。
-        const victims = state.blocks.filter((block) => block.type === "heading");
-        const pages = new Set(victims.map((block) => block.page));
-        const concentrated = victims.length <= 6 && pages.size === 1 && !pages.has(null) &&
-          !pages.has(undefined);
-        if (!concentrated) {
-          throw new Error(
-            `模型认为这 ${headingBefore} 条都不是章节标题，已忽略这次结果`
-          );
-        }
-        const preview = victims.slice(0, 4)
-          .map((block) => `· ${block.text.replace(/\s+/g, " ").trim().slice(0, 42)}`)
-          .join("\n");
-        if (!window.confirm(
-          `模型认为这 ${headingBefore} 条（都在第 ${[...pages][0]} 页）都不是章节标题，` +
-          `删掉后目录会是空的：\n\n${preview}\n\n要应用吗？可用「还原原排版」撤销。`
-        )) {
-          setOutlineNote("已取消，目录没有改动");
-          return;
-        }
-        approved = true;
-      }
-      // 一次改太多说明它可能读岔了，先让用户点头（上面全删那步已经问过就不再问）
-      if (!approved && changes.size >= 8 &&
-        !window.confirm(`模型想调整 ${changes.size} 处层级，应用吗？（可用「还原原排版」撤销）`)) {
-        setOutlineNote("已取消，目录没有改动");
-        return;
-      }
-      const focusIndex = Math.min(...changes.keys());
-      const text = rewriteOutlineText(state.document.text, state.blocks, changes);
-      await commitSurgery({ text, focusIndex }, `目录已按模型结果调整 ${changes.size} 处`);
-      setOutlineNote(`模型改了 ${changes.size} 处层级`);
+      const items = parseOutlineItems(content);
+      // 先把答案存下来再动文档：万一后面用户取消，下次点还能拿同一份
+      saveOutlinePending(docId, fingerprint, Date.now(), items);
+      await applyOutlineChanges(outlineChangesFromItems(items, candidates), docId);
     } catch (error) {
+      // 这份结论用不上（被守卫拦下或模型没答好），别留着让下一次点击又撞回同一份
+      dropOutlinePending(docId);
       const message = error?.message || "模型没有给出可用结果";
       setOutlineNote(message, true);
       showToast(message, 4200);
@@ -6990,6 +7174,7 @@
     const doc = state.libraryDocuments.find((document) => document.id === docId);
     if (!doc || !window.confirm(`删除“${doc.title}”及其批注、译文和问答记录？`)) return;
     await deleteDocumentCascade(docId).catch(() => {});
+    dropOutlineModelCache(docId);
     if (localStorage.getItem(LAST_DOCUMENT_KEY) === docId) {
       localStorage.removeItem(LAST_DOCUMENT_KEY);
     }
@@ -7981,6 +8166,10 @@
     renderAnnotations();
     closeSurgeryMenu();
     syncSurgeryBar();
+    // 文档回原状了，目录面板的状态提示要重新算：
+    // 「模型调过」的标记该消失，没应用的那次结果又该回到手上
+    setOutlineNote("");
+    syncOutlineModelPanel();
     showToast("已还原成解析出来的原始排版");
   }
 
@@ -8409,6 +8598,9 @@
     });
     elements.outlineModelButton.addEventListener("click", () => {
       runOutlineModel();
+    });
+    elements.outlineModelReask.addEventListener("click", () => {
+      runOutlineModel({ reuseCache: false });
     });
     elements.outlineList.addEventListener("click", (event) => {
       const item = event.target.closest("[data-block-id]");
