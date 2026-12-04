@@ -50,7 +50,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=86">
+  <link rel="stylesheet" href="./styles.css?v=87">
   <title>遮词阅读器</title>
   <style>
     /* 页面切换：生词卡 → 阅读器。
@@ -318,6 +318,13 @@
             <button class="outline-model-button" id="outlineModelButton" type="button"
               title="只把标题候选行发给已配置的 AI 接口，不发送全文">
               让模型理一遍目录
+            </button>
+            <button class="outline-full-button" id="outlineFullButton" type="button"
+              title="把整篇正文分批发给 AI 读一遍，按全文重判章节与层级">
+              读全文重划目录
+            </button>
+            <button class="outline-model-reask" id="outlineFullReask" type="button" hidden>
+              重新读一遍全文
             </button>
             <button class="outline-model-reask" id="outlineModelReask" type="button" hidden>
               重新问一遍
@@ -1084,12 +1091,12 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../vendor/supabase.js?v=86"></script>
-  <script src="../cloud.config.js?v=86"></script>
-  <script src="../vendor/cloud-adapter.js?v=86"></script>
-  <script src="./app.js?v=86"></script>
-  <script src="./sync.js?v=86"></script>
-  <script src="./onboard-steps.js?v=86"></script>
-  <script src="../vendor/onboard.js?v=86"></script>
+  <script src="../vendor/supabase.js?v=87"></script>
+  <script src="../cloud.config.js?v=87"></script>
+  <script src="../vendor/cloud-adapter.js?v=87"></script>
+  <script src="./app.js?v=87"></script>
+  <script src="./sync.js?v=87"></script>
+  <script src="./onboard-steps.js?v=87"></script>
+  <script src="../vendor/onboard.js?v=87"></script>
 </body>
 </html>

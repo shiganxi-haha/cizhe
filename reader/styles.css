@@ -1034,6 +1034,48 @@ body.is-resizing-panels {
   opacity: 0.62;
 }
 
+/* 读全文那条通道：比「理一遍目录」重，但比它准。用实线边 + 正文字色，
+   跟上面那条虚线的轻动作拉开层级，同时不抢目录本身的注意力。 */
+.outline-full-button {
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.outline-full-button[hidden] {
+  display: none;
+}
+
+.outline-full-button:hover:not(:disabled) {
+  border-color: var(--coral);
+  background: var(--coral-soft);
+  color: var(--coral-deep);
+}
+
+.outline-full-button:disabled {
+  cursor: progress;
+  opacity: 0.62;
+}
+
+/* 跑起来时同一个按钮变成「停止」：用实心灰底提示这是可中断的动作 */
+.outline-full-button.is-running {
+  border-color: var(--coral);
+  background: var(--coral-soft);
+  color: var(--coral-deep);
+  cursor: pointer;
+  opacity: 1;
+}
+
 /* 有上次结果时，主按钮变「用上次的结果」，重新联网这一步降级成一行小字链接，
    两者上下排，避免在窄侧栏里挤成两个并排的小方块。 */
 .outline-model-reask {

@@ -130,6 +130,8 @@
     blocks: [],
     outline: [],
     outlineModelRunning: false,
+    outlineFullRunning: false,
+    outlineFullAbort: null,
     outlineNoteDocId: null,
     translations: new Map(),
     annotations: new Map(),
@@ -280,6 +282,8 @@
     outlineModelNote: document.querySelector("#outlineModelNote"),
     outlineModelReask: document.querySelector("#outlineModelReask"),
     outlineModelUndo: document.querySelector("#outlineModelUndo"),
+    outlineFullButton: document.querySelector("#outlineFullButton"),
+    outlineFullReask: document.querySelector("#outlineFullReask"),
     outlineButton: document.querySelector("#outlineButton"),
     qaButton: document.querySelector("#qaButton"),
     searchButton: document.querySelector("#searchButton"),
@@ -1282,7 +1286,7 @@
     syncOutlineModelPanel();
     if (!state.outline.length) {
       elements.outlineList.innerHTML = state.document?.format === "pdf"
-        ? `<p class="outline-empty">这篇文档没有识别出章节标题。可以用上方按钮让模型再理一遍，或用「框选排版」把标题区框出来重排。</p>`
+        ? `<p class="outline-empty">这篇文档没有识别出章节标题。可以让模型理一遍，或用「读全文重划目录」按全文重判，也可以用「框选排版」把标题区框出来重排。</p>`
         : `<p class="outline-empty">这篇文档没有标题。Markdown 中以 # 开头的行会出现在这里。</p>`;
       return;
     }
@@ -1303,15 +1307,34 @@
       setOutlineNote("");
     }
     const running = Boolean(state.outlineModelRunning);
-    const cached = running ? null : currentOutlineCache();
-    elements.outlineModelButton.disabled = running;
+    const fullRunning = Boolean(state.outlineFullRunning);
+    const cached = running || fullRunning ? null : currentOutlineCache();
+    elements.outlineModelButton.disabled = running || fullRunning;
     elements.outlineModelButton.textContent = running
       ? "模型正在读目录…"
-      : (cached ? "用上次的结果" : "让模型理一遍目录");
+      : (fullRunning ? "正在读全文…" : (cached ? "用上次的结果" : "让模型理一遍目录"));
     elements.outlineModelButton.title = cached
       ? `${cached.fromShared ? "同一份目录在别的文档里" : "上次"}问过模型（${formatCacheTime(cached.savedAt)}），点这里直接用那次的结果，不重新联网`
       : "只把标题候选行发给已配置的 AI 接口，不发送全文";
     if (elements.outlineModelReask) elements.outlineModelReask.hidden = !cached;
+
+    // 读全文那条通道：跑起来时同一个按钮变成「停止」
+    if (elements.outlineFullButton) {
+      const fullCached = fullRunning ? null : currentFullOutlineCache();
+      elements.outlineFullButton.disabled = running;
+      elements.outlineFullButton.textContent = fullRunning
+        ? "停止读全文"
+        : (fullCached ? "用上次读全文的结果" : "读全文重划目录");
+      elements.outlineFullButton.title = fullRunning
+        ? "停下这一轮，目录不会改动"
+        : (fullCached
+          ? `上次读全文的结果（${formatCacheTime(fullCached.savedAt)}），点这里直接套用，不重新联网`
+          : "把整篇正文分批发给 AI 读一遍，按全文重判章节与层级（比只发候选行准，也慢一些）");
+      elements.outlineFullButton.classList.toggle("is-running", fullRunning);
+      if (elements.outlineFullReask) {
+        elements.outlineFullReask.hidden = fullRunning || !fullCached;
+      }
+    }
     elements.outlineModelUndo.hidden = !state.document?.textBackup;
     // 只是状态提示，不覆盖正在显示的消息
     if (elements.outlineModelNote.hidden) {
@@ -1709,6 +1732,10 @@
       if (!block) continue;
       const current = block.type === "heading" ? Math.min(3, block.level || 2) : 0;
       if (current === level) continue;
+      // 三栏页的阅读顺序会把一句话切成几截（Obermeyer：「of chronic conditions. We then test…」
+      // 「tive proxy for health yet still produced large…」）。这些碎片被提成标题最扎眼，
+      // 而真正的章节名几乎不会以小写字母开头，所以只拦「提升」，不管原有标题。
+      if (current === 0 && level > 0 && /^[a-z]/.test(String(block.text || "").trim())) continue;
       // 论文大标题是封面，模型说它不是标题也不照办
       if (block === titleBlock && block.type === "heading" && level === 0) continue;
       // 声明类小节的标题也不许降成正文
@@ -1793,11 +1820,25 @@
       }
       approved = true;
     }
-    // 一次改太多说明它可能读岔了，先让用户点头（上面全删那步已经问过就不再问）
-    if (!approved && changes.size >= 8 &&
-      !window.confirm(`${who}想调整 ${changes.size} 处层级，应用吗？（可用「还原原排版」撤销）`)) {
-      setOutlineNote("已取消，目录没有改动");
-      return;
+    // 一次改太多说明它可能读岔了，先让用户点头（上面全删那步已经问过就不再问）。
+    // 读全文那条通道本来就常常一次改十几处，所以不只报个数，还把前几条「从几级到几级」列出来。
+    if (!approved && changes.size >= 8) {
+      const preview = [...changes.entries()]
+        .slice(0, 6)
+        .map(([index, level]) => {
+          const block = state.blocks[index];
+          const before = block?.type === "heading" ? Math.min(3, block.level || 2) : 0;
+          const text = String(block?.text || "").replace(/\s+/g, " ").trim().slice(0, 34);
+          return `· ${before}→${level} ${text}`;
+        })
+        .join("\n");
+      const more = changes.size > 6 ? `\n… 还有 ${changes.size - 6} 处` : "";
+      if (!window.confirm(
+        `${who}想调整 ${changes.size} 处层级：\n\n${preview}${more}\n\n应用吗？（可用「还原原排版」撤销）`
+      )) {
+        setOutlineNote("已取消，目录没有改动");
+        return;
+      }
     }
     const focusIndex = Math.min(...changes.keys());
     const text = rewriteOutlineText(state.document.text, state.blocks, changes);
@@ -1813,7 +1854,7 @@
   }
 
   async function runOutlineModel({ reuseCache = true } = {}) {
-    if (!state.document || state.outlineModelRunning) return;
+    if (!state.document || state.outlineModelRunning || state.outlineFullRunning) return;
     if (!isApiConfigured()) {
       openApiDialog();
       showToast("先配置 AI 接口");
@@ -1872,6 +1913,355 @@
       showToast(message, 4200);
     } finally {
       state.outlineModelRunning = false;
+      syncOutlineModelPanel();
+    }
+  }
+
+  // ── 读全文理目录 ─────────────────────────────────────────
+  // 上面那条通道只发「候选行」（约一两千 token），模型看不到正文，遇到
+  // 「表格里的行标签」和「真章节」长得一样时只能猜。这条通道把整篇切块后的
+  // 全文发过去，每行 `i|page|level|text`，让它按全文语义重判标题与层级。
+  // 长文按字符切批，批与批之间带上上一批末尾的标题做接续；多批时最后再对齐一次层级。
+  const OUTLINE_FULL_CHUNK_CHARS = 100000;
+  const OUTLINE_FULL_MAX_CHUNKS = 16;
+  const OUTLINE_FULL_CONSENT_KEY = "cizhe.outlineFullConsent.v1";
+  const OUTLINE_FULL_CACHE_PREFIX = "cizhe.outlineModel.v3.full.";
+  // 单批字符上限，测试里可以调小来验多批 + 层级对齐
+  let outlineFullChunkLimit = OUTLINE_FULL_CHUNK_CHARS;
+
+  function outlineFullBlocks(blocks) {
+    return blocks.filter((block) =>
+      block.type !== "page-break" &&
+      block.type !== "image" &&
+      String(block.text || "").trim()
+    );
+  }
+
+  function outlineFullLevel(block) {
+    return block.type === "heading" ? Math.min(3, block.level || 2) : 0;
+  }
+
+  function outlineFullChars(blocks) {
+    let total = 0;
+    for (const block of blocks) total += String(block.text || "").length;
+    return total;
+  }
+
+  // 指纹跟候选行那条通道分开：同一篇文档两条通道各存一份答案，互不覆盖。
+  function outlineFullFingerprint(blocks) {
+    return `F${outlineFingerprint(blocks)}`;
+  }
+
+  function outlineFullLine(block, index) {
+    const text = String(block.text || "").replace(/\s+/g, " ").trim();
+    return `${index}|${block.page || 0}|${outlineFullLevel(block)}|${text}`;
+  }
+
+  // 按字符数切批，只在块的边界切，免得把一句话劈成两半。
+  function chunkOutlineBlocks(blocks) {
+    const chunks = [];
+    let current = [];
+    let chars = 0;
+    for (const block of blocks) {
+      const size = String(block.text || "").length + 12;
+      if (current.length && chars + size > outlineFullChunkLimit) {
+        chunks.push(current);
+        current = [];
+        chars = 0;
+      }
+      current.push(block);
+      chars += size;
+    }
+    if (current.length) chunks.push(current);
+    return chunks;
+  }
+
+  function outlineFullSystemPrompt(batch) {
+    const lines = [
+      "你是学术论文的结构编辑。输入是同一篇论文按阅读顺序切块后的全文，每行四个字段，用竖线分隔：",
+      "i|page|level|text —— i 是块号（从 0 起，全篇唯一），page 是页码，level 是当前判定（0 = 正文，1–3 = 标题级别），text 是这一块的文字。",
+      "",
+      "任务：读完全文，判断哪些块是章节标题、各是几级。",
+      "",
+      "规则：",
+      "1. 只能改 level：不能增删块号、不能改文字、不能把两块并成一块。",
+      "2. level 0 = 不是标题；1 级 = 主章节或论文大标题；2 级 = 小节；3 级 = 更小的小节。",
+      "3. 主章节既包括编号的（1、2、3，以及 2.1 这种带编号的小节），也包括无编号的惯用章节（Abstract、Introduction、Materials and Methods、Results、Discussion、Conclusions、References 等）。",
+      "4. 层级看语义也看编号：2.1 是 2 级，2.1.3 是 3 级。全文只有两层时不要硬造第三层；也不要为了迁就个别条目把整篇压成一层。",
+      "5. 这些一律判 0：表头与表格单元格、图注与表注、作者与单位、页眉页脚、脚注、参考文献条目、纯数字或符号行，以及其他明显的正文句子。",
+      "6. 标题折行时只有第一行算标题，续行判 0。",
+      "7. 正文之后的固定章节 —— References、Bibliography、Literature cited、References and Notes、Declarations、Additional information、参考文献 —— 一律 1 级。",
+      "8. Data availability、Ethics statement、Funding、Author contributions、Acknowledgements、Conflict of interest、Supporting information、Supplementary material 这类声明，已经是标题就保持原级别，不要升降，也不要判 0。",
+      "9. 拿不准的一律判 0：少判一个标题，比多判一个假章节好。",
+      "",
+      '只返回合法 JSON，不要 Markdown、不要解释：{"items":[{"i":12,"level":1}]}',
+      '只列出 level 与你看到的 level 不同的块；没有要改的就返回 {"items":[]}。'
+    ];
+    if (batch && batch.total > 1) {
+      lines.push("");
+      lines.push(`注意：这是全文的第 ${batch.no}/${batch.total} 批，只覆盖第 ${batch.from}–${batch.to} 页，看到的不是全文。`);
+      lines.push("不要因为「这一批里没有 1 级章节」就把小节抬成主章节；层级按编号和全文惯例判断。");
+      if (batch.carry) lines.push(`上一批末尾出现过的标题：${batch.carry}`);
+    }
+    return lines.join("\n");
+  }
+
+  async function requestOutlineFullChunk(chunk, batch, signal) {
+    const body = chunk.map((block, offset) => outlineFullLine(block, batch.start + offset)).join("\n");
+    const content = await requestChatCompletion(
+      [
+        { role: "system", content: outlineFullSystemPrompt(batch) },
+        { role: "user", content: body }
+      ],
+      Math.max(3000, Math.min(8000, chunk.length * 6)),
+      state.api,
+      signal,
+      { temperature: 0, timeoutMs: 240000 }
+    );
+    return parseOutlineItems(content);
+  }
+
+  // 已经确定是标题的那些块（原有标题 + 本批新提的），拿去对齐层级。
+  function fullHeadingSet(merged, blocks) {
+    const base = new Map();
+    blocks.forEach((block, index) => {
+      const level = outlineFullLevel(block);
+      if (level > 0) base.set(index, level);
+    });
+    for (const [index, level] of merged) {
+      if (level > 0) base.set(index, level);
+      else base.delete(index);
+    }
+    return [...base.entries()].map(([i, level]) => ({ i, level }));
+  }
+
+  // 各批是分开判断的，同一层可能一批叫 1 级、另一批叫 2 级。这里让模型对着
+  // 整份标题列表统一一次。返回的是「每条的最终级别」，不是差量。
+  async function normalizeFullLevels(headings, blocks, signal) {
+    if (headings.length < 4) return headings;
+    const body = headings
+      .slice()
+      .sort((left, right) => left.i - right.i)
+      .map((item) => `${item.i}|${item.level}|${String(blocks[item.i]?.text || "").replace(/\s+/g, " ").slice(0, 60)}`)
+      .join("\n");
+    const system = [
+      "你在给一篇论文的目录收口。下面是分开读的各批挑出的标题，按出现顺序排列，每行：i|level|text。",
+      "各批独立判断，所以同一层的标题可能用了不同级别，也可能出现层级跳跃（有 3 级却没有对应的 2 级）。",
+      "",
+      "任务：",
+      "1. 统一层级：同级对齐，层级不跳；出现 3 级就必须先有对应的 2 级。",
+      "2. 明显不是标题的（表头、图注、正文句子）改成 0。",
+      "3. 每一行都要给出最终的 level，不能漏行、不能省行、不能加新行。",
+      "4. 不要改块号，不要改文字。",
+      "",
+      '只返回合法 JSON：{"items":[{"i":12,"level":1}]}'
+    ].join("\n");
+    const content = await requestChatCompletion(
+      [
+        { role: "system", content: system },
+        { role: "user", content: body }
+      ],
+      Math.max(2000, Math.min(8000, headings.length * 8)),
+      state.api,
+      signal,
+      { temperature: 0, timeoutMs: 120000 }
+    );
+    const parsed = parseOutlineItems(content);
+    const levels = new Map();
+    for (const item of parsed) {
+      const index = Number(item?.i);
+      const level = Number(item?.level);
+      if (!Number.isInteger(index) || !Number.isInteger(level)) continue;
+      if (level < 0 || level > 3) continue;
+      levels.set(index, level);
+    }
+    // 少给的行按「漏写」处理：宁可放弃这次对齐，也不能凭缺失把真标题降成正文
+    if (levels.size < Math.ceil(headings.length * 0.8)) return headings;
+    return [...levels.entries()].map(([i, level]) => ({ i, level }));
+  }
+
+  function readFullOutline(docId) {
+    if (!docId) return null;
+    try {
+      const raw = localStorage.getItem(OUTLINE_FULL_CACHE_PREFIX + docId);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.fingerprint !== "string" || !Array.isArray(parsed.items)) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeFullOutline(docId, record) {
+    if (!docId) return;
+    try {
+      localStorage.setItem(OUTLINE_FULL_CACHE_PREFIX + docId, JSON.stringify(record));
+    } catch {
+      // 存不下就算了，下次重新读
+    }
+  }
+
+  function saveFullOutlinePending(docId, fingerprint, items) {
+    const slim = items
+      .map((item) => ({ i: Number(item?.i), level: Number(item?.level) }))
+      .filter((item) => Number.isInteger(item.i) && Number.isInteger(item.level));
+    writeFullOutline(docId, { fingerprint, savedAt: Date.now(), items: slim });
+  }
+
+  function currentFullOutlineCache() {
+    const doc = state.document;
+    if (!doc || doc.format !== "pdf") return null;
+    const record = readFullOutline(doc.id);
+    if (!record) return null;
+    const fingerprint = outlineFullFingerprint(outlineFullBlocks(state.blocks));
+    return record.fingerprint === fingerprint ? record : null;
+  }
+
+  // 第一次读全文前说清楚要发什么：整篇文字（含参考文献、作者单位、脚注）。
+  function confirmFullTextScope(blocks, chunkCount) {
+    try {
+      if (localStorage.getItem(OUTLINE_FULL_CONSENT_KEY)) return true;
+    } catch {
+      // 读不了 localStorage 就每次都问
+    }
+    const chars = outlineFullChars(blocks);
+    const ok = window.confirm(
+      "读全文会把这一篇的整段文字（含参考文献、作者单位、脚注，共约 " +
+      `${chars} 字${chunkCount > 1 ? `，分 ${chunkCount} 批发` : ""}）发送给你配置的 AI 接口。\n\n` +
+      "只发送文字，不上传文件本身，也不会发送别的文档。\n\n继续吗？（只问这一次）"
+    );
+    if (!ok) return false;
+    try {
+      localStorage.setItem(OUTLINE_FULL_CONSENT_KEY, "1");
+    } catch {
+      // 忽略
+    }
+    return true;
+  }
+
+  async function runOutlineFull({ reuseCache = true } = {}) {
+    if (!state.document || state.outlineFullRunning) return;
+    if (state.outlineModelRunning) {
+      showToast("先等当前这一次问完");
+      return;
+    }
+    if (!isApiConfigured()) {
+      openApiDialog();
+      showToast("先配置 AI 接口");
+      return;
+    }
+    if (state.translationRunning) {
+      showToast("先等当前翻译结束");
+      return;
+    }
+    if (state.surgeryBusy || state.surgery) {
+      showToast("先退出「重切段落」再让模型读全文");
+      return;
+    }
+    const docId = state.document.id;
+    const blocks = outlineFullBlocks(state.blocks);
+    if (blocks.length < 4) {
+      setOutlineNote("这篇文档的文字太少，不用读全文", true);
+      return;
+    }
+    if (reuseCache) {
+      const cached = currentFullOutlineCache();
+      if (cached) {
+        setOutlineNote(`正在按 ${formatCacheTime(cached.savedAt)} 那次读全文的结果调整…`);
+        try {
+          await applyOutlineChanges(
+            outlineChangesFromItems(cached.items, blocks),
+            docId,
+            cached.savedAt
+          );
+        } catch (error) {
+          const message = error?.message || "上次读全文的结果没法应用";
+          setOutlineNote(message, true);
+          showToast(message, 4200);
+        }
+        return;
+      }
+    }
+    const chunks = chunkOutlineBlocks(blocks);
+    if (chunks.length > OUTLINE_FULL_MAX_CHUNKS) {
+      setOutlineNote(`这篇有 ${blocks.length} 块，超出单次读全文的上限`, true);
+      return;
+    }
+    if (!confirmFullTextScope(blocks, chunks.length)) {
+      setOutlineNote("已取消，没有发出任何内容");
+      return;
+    }
+
+    const fingerprint = outlineFullFingerprint(blocks);
+    const controller = new AbortController();
+    state.outlineFullRunning = true;
+    state.outlineFullAbort = controller;
+    state.outlineNoteDocId = docId;
+    syncOutlineModelPanel();
+    const chars = outlineFullChars(blocks);
+    try {
+      const merged = new Map();
+      let start = 0;
+      for (let no = 0; no < chunks.length; no += 1) {
+        const chunk = chunks[no];
+        const from = chunk[0]?.page || 1;
+        const to = chunk[chunk.length - 1]?.page || from;
+        setOutlineNote(chunks.length > 1
+          ? `全文 ${chars} 字，分 ${chunks.length} 批读，正在读第 ${no + 1} 批（第 ${from}–${to} 页）…`
+          : `全文 ${chars} 字，正在读…`);
+        const carry = [...merged.entries()]
+          .filter(([, level]) => level > 0)
+          .slice(-4)
+          .map(([index]) => String(blocks[index]?.text || "").replace(/\s+/g, " ").slice(0, 36))
+          .filter(Boolean)
+          .join("；");
+        const items = await requestOutlineFullChunk(
+          chunk,
+          { no: no + 1, total: chunks.length, start, from, to, carry },
+          controller.signal
+        );
+        // 只认这一批里的块号：模型偶尔会顺手给别的批次的号
+        for (const item of items) {
+          const index = Number(item?.i);
+          const level = Number(item?.level);
+          if (!Number.isInteger(index) || !Number.isInteger(level)) continue;
+          if (index < start || index >= start + chunk.length) continue;
+          if (level < 0 || level > 3) continue;
+          merged.set(index, level);
+        }
+        start += chunk.length;
+      }
+      if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+
+      let items = [...merged.entries()].map(([i, level]) => ({ i, level }));
+      if (chunks.length > 1) {
+        setOutlineNote(`${chunks.length} 批读完了，正在把各批的层级对齐…`);
+        const headings = fullHeadingSet(merged, blocks);
+        const normalized = await normalizeFullLevels(headings, blocks, controller.signal);
+        // 没对齐成功（返回行数不够）就退回各批的原判定
+        items = normalized === headings ? items : normalized;
+      }
+      if (state.document?.id !== docId) return;
+      // 先把答案存下来再动文档：万一后面用户取消，下次点还能拿同一份
+      saveFullOutlinePending(docId, fingerprint, items);
+      await applyOutlineChanges(outlineChangesFromItems(items, blocks), docId);
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        setOutlineNote("已停止读全文，目录没有改动");
+      } else {
+        try {
+          localStorage.removeItem(OUTLINE_FULL_CACHE_PREFIX + docId);
+        } catch {
+          // 忽略
+        }
+        const message = formatApiError(error);
+        setOutlineNote(`读全文失败：${message}`, true);
+        showToast(message, 4200);
+      }
+    } finally {
+      state.outlineFullRunning = false;
+      state.outlineFullAbort = null;
       syncOutlineModelPanel();
     }
   }
@@ -5436,7 +5826,8 @@
   async function requestChatCompletion(messages, maxTokens = 700, config = state.api, externalSignal = null, options = {}) {
     const protocol = apiProvider(config.preset).protocol;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 90000);
+    // 读全文的输入是整篇，一次要几十秒；留够时间，别用翻译那条 90 秒的口子
+    const timeout = setTimeout(() => controller.abort(), Number(options.timeoutMs) || 90000);
     const abortFromExternal = () => controller.abort();
     externalSignal?.addEventListener("abort", abortFromExternal, { once: true });
     try {
@@ -9807,6 +10198,17 @@
     elements.outlineModelReask.addEventListener("click", () => {
       runOutlineModel({ reuseCache: false });
     });
+    elements.outlineFullButton?.addEventListener("click", () => {
+      // 跑着的时候这个按钮是「停止」
+      if (state.outlineFullRunning) {
+        state.outlineFullAbort?.abort();
+        return;
+      }
+      runOutlineFull();
+    });
+    elements.outlineFullReask?.addEventListener("click", () => {
+      runOutlineFull({ reuseCache: false });
+    });
     elements.outlineList.addEventListener("click", (event) => {
       const item = event.target.closest("[data-block-id]");
       if (!item) return;
@@ -10088,6 +10490,16 @@
       },
       setSurgery: (on) => setSurgeryMode(on),
       blocksFrom: (text) => parseBlocks(text, state.document?.id || "debug"),
+      // 读全文那条通道：测试里能拿到要发的行、批数和指纹，也能直接触发
+      fullBlocks: () => outlineFullBlocks(state.blocks),
+      fullChunks: () => chunkOutlineBlocks(outlineFullBlocks(state.blocks)).map((chunk) => chunk.length),
+      setFullChunkLimit: (chars) => {
+        outlineFullChunkLimit = Number(chars) > 0 ? Number(chars) : OUTLINE_FULL_CHUNK_CHARS;
+      },
+      fullFingerprint: () => outlineFullFingerprint(outlineFullBlocks(state.blocks)),
+      fullCache: () => readFullOutline(state.document?.id),
+      runFull: (options) => runOutlineFull(options || {}),
+      fullRunning: () => state.outlineFullRunning,
       promotePreview: (blockId, cut) => {
         const block = state.blocks.find((item) => item.blockId === blockId);
         return block ? promoteCandidate(block, cut) : null;
