@@ -2397,7 +2397,14 @@ html.is-pdf-split .document-end {
   font: inherit;
   line-height: inherit;
   cursor: pointer;
+  /* 目录点线（「Total costs............」）会把一个「词」撑到上千像素，整页横向溢出 */
+  overflow-wrap: anywhere;
   transition: background 100ms ease, color 100ms ease;
+}
+
+/* 点线也会以纯文本的形式留在段落里（不在词按钮内），整段照样撑宽 */
+.reader-block {
+  overflow-wrap: anywhere;
 }
 
 .reader-word:hover,
