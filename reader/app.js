@@ -8,13 +8,14 @@
   const LAST_DOCUMENT_KEY = "cizhe.reader.last-document.v1";
   const READING_ACTIVITY_KEY = "cizhe.reader.activity.v1";
   const DB_NAME = "cizhe-reader";
-  const DB_VERSION = 6;
+  const DB_VERSION = 7;
   const DOCUMENT_STORE = "documents";
   const DOCUMENT_FILES_STORE = "documentFiles";
   const TRANSLATION_STORE = "translations";
   const QA_MESSAGES_STORE = "qaMessages";
   const ANNOTATION_STORE = "annotations";
   const SUMMARY_STORE = "summaries";
+  const LAYOUT_TEMPLATE_STORE = "layoutTemplates";
   const MAX_TEXT_BYTES = 1.5 * 1024 * 1024;
   const MAX_PDF_BYTES = 40 * 1024 * 1024;
   const MAX_DOCX_BYTES = 20 * 1024 * 1024;
@@ -252,6 +253,14 @@
     regionResetButton: document.querySelector("#regionResetButton"),
     regionCancelButton: document.querySelector("#regionCancelButton"),
     regionApplyButton: document.querySelector("#regionApplyButton"),
+    layoutTemplateNote: document.querySelector("#layoutTemplateNote"),
+    layoutTemplateNoteText: document.querySelector("#layoutTemplateNoteText"),
+    layoutTemplateUndoButton: document.querySelector("#layoutTemplateUndoButton"),
+    layoutTemplateDismissButton: document.querySelector("#layoutTemplateDismissButton"),
+    layoutTemplatesButton: document.querySelector("#layoutTemplatesButton"),
+    layoutTemplatesDialog: document.querySelector("#layoutTemplatesDialog"),
+    layoutTemplateList: document.querySelector("#layoutTemplateList"),
+    layoutTemplateEmpty: document.querySelector("#layoutTemplateEmpty"),
     stopTranslationButton: document.querySelector("#stopTranslationButton"),
     translationStatus: document.querySelector("#translationStatus"),
     summaryButton: document.querySelector("#summaryButton"),
@@ -585,6 +594,11 @@
         if (!db.objectStoreNames.contains(DOCUMENT_FILES_STORE)) {
           db.createObjectStore(DOCUMENT_FILES_STORE, { keyPath: "docId" });
         }
+        if (!db.objectStoreNames.contains(LAYOUT_TEMPLATE_STORE)) {
+          const templates = db.createObjectStore(LAYOUT_TEMPLATE_STORE, { keyPath: "id" });
+          templates.createIndex("signature", "key");
+          templates.createIndex("updatedAt", "updatedAt");
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -661,6 +675,40 @@
         resolve((request.result || []).sort((a, b) => b.updatedAt - a.updatedAt));
       };
       request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function listLayoutTemplates() {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(LAYOUT_TEMPLATE_STORE, "readonly")
+        .objectStore(LAYOUT_TEMPLATE_STORE)
+        .getAll();
+      request.onsuccess = () => {
+        resolve((request.result || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)));
+      };
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function saveLayoutTemplateRecord(template) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(LAYOUT_TEMPLATE_STORE, "readwrite");
+      transaction.objectStore(LAYOUT_TEMPLATE_STORE).put(template);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  async function deleteLayoutTemplateRecord(id) {
+    if (!id) return;
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(LAYOUT_TEMPLATE_STORE, "readwrite");
+      transaction.objectStore(LAYOUT_TEMPLATE_STORE).delete(id);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
     });
   }
 
@@ -1261,7 +1309,7 @@
       ? "模型正在读目录…"
       : (cached ? "用上次的结果" : "让模型理一遍目录");
     elements.outlineModelButton.title = cached
-      ? `上次问模型是 ${formatCacheTime(cached.savedAt)}，点这里直接用那次的结果，不重新联网`
+      ? `${cached.fromShared ? "同一份目录在别的文档里" : "上次"}问过模型（${formatCacheTime(cached.savedAt)}），点这里直接用那次的结果，不重新联网`
       : "只把标题候选行发给已配置的 AI 接口，不发送全文";
     if (elements.outlineModelReask) elements.outlineModelReask.hidden = !cached;
     elements.outlineModelUndo.hidden = !state.document?.textBackup;
@@ -1269,7 +1317,9 @@
     if (elements.outlineModelNote.hidden) {
       const stamp = cached ? null : currentAppliedStamp();
       if (cached) {
-        setOutlineNote(`上次问过模型（${formatCacheTime(cached.savedAt)}），点上面的按钮会直接用那次结果。`);
+        setOutlineNote(cached.fromShared
+          ? `同一份目录之前在${cached.title ? `《${cached.title}》` : "别的文档"}里问过模型（${formatCacheTime(cached.savedAt)}），点按钮直接用那次结果。`
+          : `上次问过模型（${formatCacheTime(cached.savedAt)}），点上面的按钮会直接用那次结果。`);
       } else if (stamp) {
         setOutlineNote(`这份目录是按 ${formatCacheTime(stamp.savedAt)} 的模型结果调过的（${stamp.changes} 处）。`);
       }
@@ -1482,6 +1532,47 @@
       ...(readOutlineModelRecord(docId) || {}),
       pending: { fingerprint, savedAt, items: slim }
     });
+    // 再存一份「按内容指纹」的副本：同一篇论文换个文件名、重新导入一次，
+    // 候选行还是一模一样，就不用再花一次模型调用。
+    writeSharedOutline(fingerprint, {
+      fingerprint,
+      savedAt,
+      items: slim,
+      title: String(state.document?.title || "").slice(0, 80)
+    });
+  }
+
+  const OUTLINE_SHARED_PREFIX = "cizhe.outlineModel.v2.shared.";
+
+  function readSharedOutline(fingerprint) {
+    if (!fingerprint) return null;
+    try {
+      const raw = localStorage.getItem(OUTLINE_SHARED_PREFIX + fingerprint);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || parsed.fingerprint !== fingerprint || !Array.isArray(parsed.items)) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeSharedOutline(fingerprint, record) {
+    if (!fingerprint) return;
+    try {
+      localStorage.setItem(OUTLINE_SHARED_PREFIX + fingerprint, JSON.stringify(record));
+    } catch {
+      // 存不下就算了
+    }
+  }
+
+  function dropSharedOutline(fingerprint) {
+    if (!fingerprint) return;
+    try {
+      localStorage.removeItem(OUTLINE_SHARED_PREFIX + fingerprint);
+    } catch {
+      // 忽略
+    }
   }
 
   function saveOutlineApplied(docId, fingerprint, changes) {
@@ -1505,8 +1596,11 @@
   function dropOutlinePending(docId) {
     const record = readOutlineModelRecord(docId);
     if (!record?.pending) return;
+    const fingerprint = record.pending.fingerprint;
     delete record.pending;
     writeOutlineModelRecord(docId, record);
+    // 同一份候选行在别处也别留着这份错答案
+    dropSharedOutline(fingerprint);
   }
 
   // 当前这篇文档有没有「对得上号」的未应用结果
@@ -1515,9 +1609,13 @@
     if (!doc || doc.format !== "pdf") return null;
     const candidates = outlineCandidates(state.blocks);
     if (!candidates.length) return null;
+    const fingerprint = outlineFingerprint(candidates);
     const pending = readOutlineModelRecord(doc.id)?.pending;
-    if (!pending || !Array.isArray(pending.items)) return null;
-    return pending.fingerprint === outlineFingerprint(candidates) ? pending : null;
+    if (pending && Array.isArray(pending.items) && pending.fingerprint === fingerprint) {
+      return pending;
+    }
+    const shared = readSharedOutline(fingerprint);
+    return shared ? { ...shared, fromShared: true } : null;
   }
 
   // 当前这份目录是不是按模型的结果调过的
@@ -4014,10 +4112,13 @@
         progress: previousProgress,
         updatedAt: Date.now()
       };
+      if (parsed.layoutSignature) record.layoutSignature = parsed.layoutSignature;
       if (usingRegions) {
         record.pdfRegions = regions;
       } else {
         delete record.pdfRegions;
+        // 明确「回到自动排版」时，之前套用的版式提示也该一起退掉
+        if (regionsArg === null) delete record.layoutTemplate;
       }
       // 重新解析已经换了正文，「还原上次重切」这份备份就对不上了
       delete record.textBackup;
@@ -4038,6 +4139,7 @@
             ? `PDF 已重新解析，并保留 ${migrated} 段已有译文`
             : "PDF 版面、图片和段落坐标已重新解析"
       );
+      renderLayoutTemplateNote();
       return true;
     } catch (error) {
       showToast(error?.message || "PDF 重新解析失败", 5000);
@@ -4735,7 +4837,11 @@
     progress = 0,
     sourceFile = null,
     sourceHtml = "",
-    pdfLayout = []
+    pdfLayout = [],
+    pdfRegions = null,
+    skipRegions = null,
+    layoutSignature = null,
+    layoutTemplate = null
   }) {
     const bytes = new Blob([text]).size;
     if (bytes > MAX_TEXT_BYTES) {
@@ -4761,6 +4867,12 @@
       updatedAt: now,
       progress: progress || 0
     };
+    if (pdfRegions && countRegions(pdfRegions)) record.pdfRegions = cloneRegionMap(pdfRegions);
+    if (skipRegions && countRegions(skipRegions)) record.skipRegions = cloneRegionMap(skipRegions);
+    if (layoutSignature) record.layoutSignature = layoutSignature;
+    if (layoutTemplate) {
+      record.layoutTemplate = { ...layoutTemplate, appliedAt: now, dismissed: false };
+    }
     if (!record.createdAt) {
       const old = await getDocument(id);
       record.createdAt = old?.createdAt || now;
@@ -4837,6 +4949,7 @@
     elements.regionButton.hidden = record.format !== "pdf";
     elements.regionButton.classList.remove("is-selected");
     syncRegionButtonLabel();
+    renderLayoutTemplateNote();
     // DOCX 的原文用的是另一套 HTML，切分后两边会对不上，所以只给 PDF/TXT/MD 开
     elements.surgeryButton.hidden = record.format === "docx";
     elements.surgeryButton.classList.remove("is-selected");
@@ -7025,8 +7138,275 @@
     return overlap / area >= 0.45;
   }
 
+  // ---------- 同版式修复：按页面几何认版式 ----------
+  // 同一本期刊的 PDF：页面尺寸、正文四边、栏数几乎一致。把这些量算成指纹，
+  // 就能把一份文档上做过的框选/不翻修复，套到下一篇同版式的论文上。
+  // 只看几何，不看标题文字——换一篇、换一年，版式没变就能用。
+
+  function quantile(values, fraction) {
+    const sorted = values.filter(Number.isFinite).sort((left, right) => left - right);
+    if (!sorted.length) return 0;
+    const index = Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * fraction)));
+    return sorted[index];
+  }
+
+  function pdfColumnCount(lines) {
+    if (lines.length < 16) return 1;
+    const segments = splitPdfSegments(lines).sort((left, right) => right.length - left.length);
+    const main = segments[0];
+    if (!main || main.length < 12) return 1;
+    const gutter = detectPdfGutter(main);
+    if (!gutter) return 1;
+    const left = [];
+    const right = [];
+    for (const line of main) {
+      const span = pdfLineSpan(line);
+      ((span.left + span.right) / 2 < gutter.center ? left : right).push(line);
+    }
+    // 三栏：左右两半各自还能找到栏缝
+    return detectPdfGutter(left) && detectPdfGutter(right) ? 3 : 2;
+  }
+
+  // 正文四边用分位数取，避免页眉、页码、边注把边界带跑
+  function pdfPageBodyRatios(entry) {
+    const { lines, pageWidth, pageHeight } = entry;
+    if (!lines.length || !pageWidth || !pageHeight) return null;
+    const spans = lines.map(pdfLineSpan);
+    const bottoms = lines.map((line) => line.y);
+    const tops = lines.map((line) => line.y + line.height);
+    return {
+      left: quantile(spans.map((span) => span.left), 0.1) / pageWidth,
+      right: quantile(spans.map((span) => span.right), 0.9) / pageWidth,
+      bottom: quantile(bottoms, 0.06) / pageHeight,
+      top: quantile(tops, 0.94) / pageHeight
+    };
+  }
+
+  const JOURNAL_LABEL_HINT = /(BMC\s+[A-Z][\w&'-]*(?:\s+[A-Z][\w&'-]*)?|PLOS\s+\w+|PloS\s+\w+|Frontiers\s+in\s+[\w'-]+(?:\s+[\w'-]+)?|Scientific Reports|Nature(?:\s+[A-Z][\w-]+)?|Science|JAMA(?:\s+[A-Z][\w-]+)?|BMJ(?:\s+[A-Z][\w-]+)?|The Lancet(?:\s+[A-Z][\w-]+)?|NEJM|Cell|Proceedings of the National Academy of Sciences)/;
+
+  function cleanLayoutLabel(text) {
+    return String(text || "")
+      .replace(/https?:\/\/\S+/gi, "")
+      .replace(/\s{2,}/g, " ")
+      .replace(/^[\s|·•-]+|[\s|·•-]+$/g, "")
+      .trim();
+  }
+
+  function layoutLabelFromPages(pages, columns) {
+    const first = pages[0];
+    const lines = [...(first?.lines || [])]
+      .sort((left, right) => right.y - left.y)
+      .slice(0, 12)
+      .map((line) => cleanLayoutLabel(line.text))
+      .filter(Boolean);
+    // 期刊名比作者页眉更适合当版式的名字（BMC 的页眉是「Jackson et al. BMC Medicine」）
+    const hint = lines.map((text) => text.match(JOURNAL_LABEL_HINT)?.[0]).find(Boolean);
+    if (hint) return `${hint.replace(/\s+$/, "")} · ${columns} 栏`;
+    const candidate = lines.find((text) =>
+      text.length <= 48 &&
+      !/^\d+$/.test(text) &&
+      !/^(research article|original article|review|reports?|letters?|articles?)$/i.test(text) &&
+      !/^[A-Z][\w.'-]+(?:\s+et al\.?|\s+and\s+[A-Z])/.test(text)
+    );
+    return `${candidate || "未命名版式"} · ${columns} 栏`;
+  }
+
+  function layoutSignatureKey(signature) {
+    if (!signature) return "";
+    return [
+      Math.round(signature.width),
+      Math.round(signature.height),
+      signature.columns,
+      Math.round(signature.left * 100),
+      Math.round(signature.right * 100),
+      Math.round(signature.bottom * 100),
+      Math.round(signature.top * 100)
+    ].join("-");
+  }
+
+  function layoutSignatureFromPages(pages) {
+    if (!pages.length) return null;
+    // 首页常有封面、期刊横幅、作者信息，几何和正文页不一样；优先看第 2–4 页
+    const pool = pages.length > 1 ? pages.slice(1, 4) : pages;
+    const width = median(pool.map((page) => page.pageWidth));
+    const height = median(pool.map((page) => page.pageHeight));
+    if (!width || !height) return null;
+    const boxes = pool.map(pdfPageBodyRatios).filter(Boolean);
+    if (!boxes.length) return null;
+    const signature = {
+      width: Math.round(width * 10) / 10,
+      height: Math.round(height * 10) / 10,
+      columns: Math.max(1, Math.min(4, Math.round(median(pool.map((page) => pdfColumnCount(page.lines)))))),
+      left: Math.round(median(boxes.map((box) => box.left)) * 1000) / 1000,
+      right: Math.round(median(boxes.map((box) => box.right)) * 1000) / 1000,
+      bottom: Math.round(median(boxes.map((box) => box.bottom)) * 1000) / 1000,
+      top: Math.round(median(boxes.map((box) => box.top)) * 1000) / 1000,
+      pageCount: pages.length
+    };
+    signature.label = layoutLabelFromPages(pages, signature.columns);
+    signature.key = layoutSignatureKey(signature);
+    return signature;
+  }
+
+  function layoutSignaturesMatch(left, right) {
+    if (!left || !right) return false;
+    if (Math.abs(Number(left.width) - Number(right.width)) > 4) return false;
+    if (Math.abs(Number(left.height) - Number(right.height)) > 4) return false;
+    if (Number(left.columns) !== Number(right.columns)) return false;
+    return ["left", "right", "bottom", "top"].every((field) =>
+      Math.abs(Number(left[field]) - Number(right[field])) <= 0.025
+    );
+  }
+
+  const LAYOUT_BOX_EPSILON = 0.012;
+
+  function normalizedPageSizes(record) {
+    const sizes = {};
+    for (const block of record?.pdfLayout || []) {
+      const page = Number(block.page);
+      if (!page || sizes[page]) continue;
+      const width = Number(block.pageWidth);
+      const height = Number(block.pageHeight);
+      if (width > 0 && height > 0) sizes[page] = { width, height };
+    }
+    return sizes;
+  }
+
+  function normalizeRegionList(list, size) {
+    return (list || [])
+      .filter((region) => Number(region?.width) > 0 && Number(region?.height) > 0)
+      .map((region) => ({
+        x: Number(region.x) / size.width,
+        y: Number(region.y) / size.height,
+        w: Number(region.width) / size.width,
+        h: Number(region.height) / size.height
+      }));
+  }
+
+  function boxesEqual(left, right, epsilon = LAYOUT_BOX_EPSILON) {
+    return Math.abs(left.x - right.x) <= epsilon &&
+      Math.abs(left.y - right.y) <= epsilon &&
+      Math.abs(left.w - right.w) <= epsilon &&
+      Math.abs(left.h - right.h) <= epsilon;
+  }
+
+  // 同一位置、同一顺序的框出现在过半页面 → 当成「每页都一样」的框。
+  // 这样换一篇页数不同的论文时，仍能把这套框铺到每一页。
+  function splitRepeatingBoxes(byPage) {
+    const pages = Object.keys(byPage).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+    if (!pages.length) return { repeat: [], pages: {} };
+    const threshold = Math.max(2, Math.ceil(pages.length * 0.6));
+    const longest = Math.max(...pages.map((page) => byPage[page].length));
+    const repeating = new Set();
+    for (let index = 0; index < longest; index += 1) {
+      const boxes = pages.map((page) => byPage[page][index]).filter(Boolean);
+      if (boxes.length < threshold) continue;
+      if (boxes.every((box) => boxesEqual(box, boxes[0]))) repeating.add(index);
+    }
+    const repeat = [...repeating].sort((left, right) => left - right).map((index) => byPage[pages[0]][index]);
+    const rest = {};
+    for (const page of pages) {
+      const kept = byPage[page].filter((_, index) => !repeating.has(index));
+      if (kept.length) rest[page] = kept;
+    }
+    return { repeat, pages: rest };
+  }
+
+  function layoutTemplatePayload(record) {
+    if (!record?.layoutSignature || record.format !== "pdf") return null;
+    const sizes = normalizedPageSizes(record);
+    const pages = Object.keys(sizes).map(Number).filter(Number.isFinite);
+    if (!pages.length) return null;
+    const collect = (map) => {
+      const byPage = {};
+      for (const page of pages) {
+        const list = normalizeRegionList(regionListFor(map, page), sizes[page]);
+        if (list.length) byPage[page] = list;
+      }
+      return splitRepeatingBoxes(byPage);
+    };
+    const layout = collect(record.pdfRegions);
+    const skip = collect(record.skipRegions);
+    const hasBoxes = layout.repeat.length || Object.keys(layout.pages).length ||
+      skip.repeat.length || Object.keys(skip.pages).length;
+    return hasBoxes ? { layout, skip } : null;
+  }
+
+  // 用户框完一次就记一套：下次同版式的 PDF 进来，不用再框
+  async function rememberLayoutTemplate(record) {
+    const payload = layoutTemplatePayload(record);
+    if (!payload) return null;
+    const signature = record.layoutSignature;
+    const templates = await listLayoutTemplates();
+    const existing = templates.find((template) => layoutSignaturesMatch(template.signature, signature));
+    const now = Date.now();
+    const title = String(record.title || "未命名").slice(0, 60);
+    const previousSources = existing?.sources || [];
+    const isNewSource = !previousSources.some((item) => item?.id === record.id);
+    const sources = previousSources.filter((item) => item && item.id !== record.id);
+    sources.unshift({ id: record.id, title, at: now });
+    const template = {
+      id: existing?.id || makeId(),
+      key: layoutSignatureKey(signature),
+      signature,
+      label: signature.label || existing?.label || "未命名版式",
+      layout: payload.layout,
+      skip: payload.skip,
+      sources: sources.slice(0, 12),
+      docCount: (Number(existing?.docCount) || previousSources.length || 0) + (isNewSource ? 1 : 0),
+      auto: existing?.auto !== false,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now
+    };
+    await saveLayoutTemplateRecord(template);
+    return template;
+  }
+
+  async function findLayoutTemplate(signature) {
+    if (!signature) return null;
+    const templates = await listLayoutTemplates();
+    return templates
+      .filter((template) => template.auto !== false)
+      .filter((template) => layoutSignaturesMatch(template.signature, signature))
+      .sort((left, right) =>
+        (Number(right.docCount) || 0) - (Number(left.docCount) || 0) ||
+        (Number(right.updatedAt) || 0) - (Number(left.updatedAt) || 0)
+      )[0] || null;
+  }
+
+  function scaleTemplateBox(box, page) {
+    return {
+      id: makeId(),
+      x: box.x * page.pageWidth,
+      y: box.y * page.pageHeight,
+      width: Math.max(1, box.w * page.pageWidth),
+      height: Math.max(1, box.h * page.pageHeight)
+    };
+  }
+
+  // 首页和正文页版式不同（大标题、作者信息常横跨整页），
+  // 「每页都一样」的框只铺到第 2 页起；首页只用它自己存下来的框。
+  // 「不翻」框不受这条限制：页眉、页脚在首页也一样。
+  function templateRegionsFor(template, pages, kind) {
+    const map = {};
+    if (!template) return map;
+    const part = template[kind] || {};
+    const repeat = part.repeat || [];
+    const perPage = part.pages || {};
+    for (const page of pages) {
+      const number = page.pageNumber;
+      const list = [];
+      if (repeat.length && (kind === "skip" || number > 1)) {
+        for (const box of repeat) list.push(scaleTemplateBox(box, page));
+      }
+      for (const box of perPage[number] || []) list.push(scaleTemplateBox(box, page));
+      if (list.length) map[number] = list;
+    }
+    return map;
+  }
+
   async function parsePdfFile(file, reportProgress = setImportProgress, options = {}) {
-    const regionMap = options.regions || null;
+    const fixedRegions = options.regions || null;
     reportProgress(0.04, "正在加载 PDF 引擎", "首次使用需要下载解析组件。");
     const pdfjs = await loadPdfJs();
     reportProgress(0.1, "正在读取 PDF", "正在检查文档与页面。");
@@ -7048,22 +7428,18 @@
 
     // 第一遍：只把每一页读成行，不排版。标题层级要看整篇才判得准，
     // 逐页排版的人没有「全文」这个概念，表格表头和页眉就会被当成章节。
-    const pages = [];
+    // 行和页面尺寸先留着：等整篇读完、算出「版式指纹」，再决定这一页按谁的框排。
+    const rawPages = [];
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
       const pageViewport = page.getViewport({ scale: 1 });
       const rawLines = groupPdfLines(content.items);
-      const pageRegions = regionMap ? regionListFor(regionMap, pageNumber) : [];
-      // 框过的页只听用户的：只保留框内内容，按框的顺序排；没框的页仍走自动版面分析。
-      const lines = pageRegions.length
-        ? applyPdfRegions(rawLines, pageRegions)
-        : orderPdfLines(rawLines, pageViewport.width, pageViewport.height, pageNumber);
-      pages.push({
+      rawPages.push({
         pageNumber,
         pageWidth: pageViewport.width,
         pageHeight: pageViewport.height,
-        lines
+        lines: rawLines
       });
       reportProgress(
         0.1 + (pageNumber / pdf.numPages) * 0.52,
@@ -7072,6 +7448,76 @@
       );
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
+
+    const layoutSignature = layoutSignatureFromPages(rawPages);
+    let regionMap = fixedRegions;
+    let skipRegions = options.skipRegions ? cloneRegionMap(options.skipRegions) : {};
+    let templateApplied = null;
+    let skipFromTemplate = false;
+    // 导入时先看有没有同版式修复可套：有就按它的框排，不再走自动版面分析
+    if (!regionMap && typeof options.resolveRegions === "function") {
+      try {
+        const resolved = await options.resolveRegions(layoutSignature, rawPages);
+        const resolvedLayout = resolved?.regions && countRegions(resolved.regions)
+          ? cloneRegionMap(resolved.regions)
+          : null;
+        const resolvedSkip = resolved?.skipRegions && countRegions(resolved.skipRegions)
+          ? cloneRegionMap(resolved.skipRegions)
+          : null;
+        // 只存了「不翻」框的模板也要生效：它不改正文，但翻译要跳过这些段
+        if (resolvedLayout || resolvedSkip) {
+          regionMap = resolvedLayout || null;
+          if (resolvedSkip) {
+            skipRegions = resolvedSkip;
+            skipFromTemplate = true;
+          }
+          if (resolved.template) {
+            templateApplied = {
+              id: resolved.template.id,
+              label: resolved.template.label || "同版式修复",
+              docCount: Number(resolved.template.docCount) || 1
+            };
+          }
+        }
+      } catch (error) {
+        console.warn("[layout] 同版式修复套用失败，按自动排版继续", error);
+      }
+    }
+
+    const pages = [];
+    const droppedRegionPages = [];
+    for (const entry of rawPages) {
+      const { pageNumber, pageWidth, pageHeight } = entry;
+      const pageRegions = regionMap ? regionListFor(regionMap, pageNumber) : [];
+      let lines;
+      if (pageRegions.length) {
+        // 框过的页只听用户的：只保留框内内容，按框的顺序排。
+        const kept = applyPdfRegions(entry.lines, pageRegions);
+        // 守卫：框只捞到零星几行，说明这套框和这一页对不上，别把整页正文丢掉
+        if (entry.lines.length >= 40 && kept.length < entry.lines.length * 0.12) {
+          droppedRegionPages.push(pageNumber);
+          lines = orderPdfLines(entry.lines, pageWidth, pageHeight, pageNumber);
+        } else {
+          lines = kept;
+        }
+      } else {
+        lines = orderPdfLines(entry.lines, pageWidth, pageHeight, pageNumber);
+      }
+      pages.push({ pageNumber, pageWidth, pageHeight, lines });
+    }
+
+    if (droppedRegionPages.length && regionMap) {
+      // 被守卫拦下的页不再算「框过的页」，免得下次重排又把正文切没
+      regionMap = cloneRegionMap(regionMap);
+      for (const page of droppedRegionPages) delete regionMap[page];
+      if (!countRegions(regionMap)) regionMap = null;
+    }
+    if (droppedRegionPages.length && templateApplied) {
+      templateApplied = regionMap
+        ? { ...templateApplied, droppedPages: droppedRegionPages.length }
+        : null;
+    }
+    if (!regionMap && !skipFromTemplate) templateApplied = null;
 
     reportProgress(0.66, "正在梳理文档结构", "正在根据全文判断章节层级。");
     const model = buildPdfDocumentModel(pages);
@@ -7110,7 +7556,15 @@
     if (text.length < 80) {
       throw new Error("没有提取到有效文字；扫描版 PDF 暂不支持");
     }
-    return { text, pageCount: pdf.numPages, pdfLayout };
+    return {
+      text,
+      pageCount: pdf.numPages,
+      pdfLayout,
+      layoutSignature,
+      regions: regionMap && countRegions(regionMap) ? regionMap : null,
+      skipRegions: countRegions(skipRegions) ? skipRegions : null,
+      templateApplied
+    };
   }
 
   function loadMammoth() {
@@ -7245,12 +7699,31 @@
       let sourceHtml = "";
       let pdfLayout = [];
       let pageCount = 0;
+      let layoutSignature = null;
+      let layoutTemplate = null;
+      let pdfRegions = null;
+      let skipRegions = null;
       if (format === "pdf") {
-        const parsed = await parsePdfFile(file);
+        // 先算版式指纹，再看有没有同版式修复可套；有就一次解析到位，不做两遍
+        const parsed = await parsePdfFile(file, setImportProgress, {
+          resolveRegions: async (signature, pages) => {
+            const template = await findLayoutTemplate(signature);
+            if (!template) return null;
+            return {
+              regions: templateRegionsFor(template, pages, "layout"),
+              skipRegions: templateRegionsFor(template, pages, "skip"),
+              template
+            };
+          }
+        });
         text = parsed.text;
         pdfLayout = parsed.pdfLayout || [];
         pageCount = parsed.pageCount || 0;
         sourceFile = file;
+        layoutSignature = parsed.layoutSignature || null;
+        layoutTemplate = parsed.templateApplied || null;
+        pdfRegions = parsed.regions || null;
+        skipRegions = parsed.skipRegions || null;
       } else if (format === "docx") {
         const parsed = await parseDocxFile(file);
         text = parsed.text;
@@ -7277,7 +7750,18 @@
         return;
       }
       const title = file.name.replace(/\.(txt|md|markdown|pdf|docx)$/i, "");
-      await openDocumentText({ title, text, format, sourceFile, sourceHtml, pdfLayout });
+      await openDocumentText({
+        title,
+        text,
+        format,
+        sourceFile,
+        sourceHtml,
+        pdfLayout,
+        pdfRegions,
+        skipRegions,
+        layoutSignature,
+        layoutTemplate
+      });
       showToast("文档已导入");
       hideImportProgress(350);
     } catch (error) {
@@ -8441,7 +8925,22 @@
     if (state.regionBusy) return;
     state.regionBusy = true;
     try {
-      await reparsePdfDocument(regions);
+      const ok = await reparsePdfDocument(regions);
+      // 用户亲手框出来的顺序，就是这套版式以后该有的样子：记下来，下一篇同版式直接用
+      if (ok && regions && countRegions(regions)) {
+        // 已经从「自动套用」变成「用户自己改过」了，旧提示不再准确
+        if (state.document?.layoutTemplate) {
+          const cleaned = { ...state.document };
+          delete cleaned.layoutTemplate;
+          state.document = cleaned;
+          await saveDocument(cleaned).catch(() => {});
+        }
+        const template = await rememberLayoutTemplate(state.document).catch(() => null);
+        if (template) {
+          showToast(`框选已保存，并记成「${template.label}」；同版式 PDF 导入时会自动套用`, 5600);
+          renderLayoutTemplateNote();
+        }
+      }
     } finally {
       state.regionBusy = false;
       if (state.regionDraft) {
@@ -8474,9 +8973,89 @@
     renderTranslations();
     syncTranslationControls();
     syncRegionButtonLabel();
+    let template = null;
+    if (countRegions(clean)) {
+      template = await rememberLayoutTemplate(next).catch(() => null);
+    }
     showToast(marked
-      ? `已标记 ${marked} 段不翻译，翻译时会跳过`
-      : "已取消全部不翻标记");
+      ? `已标记 ${marked} 段不翻译${template ? `，并记成「${template.label}」` : ""}`
+      : "已取消全部不翻标记", template ? 5200 : 3200);
+  }
+
+  // 自动套用之后在正文上方留一条提示：用户得知道这篇的正文被谁重排过，
+  // 以及后悔时从哪儿退回去（撤销只影响这一篇，不删保存的版式）。
+  function renderLayoutTemplateNote() {
+    const record = state.document;
+    const info = record?.layoutTemplate;
+    const layoutBoxes = countRegions(record?.pdfRegions || {});
+    const skipBoxes = countRegions(record?.skipRegions || {});
+    const show = Boolean(info && !info.dismissed && record?.format === "pdf" && (layoutBoxes || skipBoxes));
+    elements.layoutTemplateNote.hidden = !show;
+    if (!show) return;
+    const parts = [];
+    if (layoutBoxes) parts.push(`重排 ${layoutBoxes} 框`);
+    if (skipBoxes) parts.push(`不翻 ${skipBoxes} 框`);
+    elements.layoutTemplateNoteText.textContent =
+      `${info.label} · 已自动套用${parts.length ? `（${parts.join("、")}）` : ""}`;
+  }
+
+  function templateBoxCount(part) {
+    if (!part) return 0;
+    const repeat = Array.isArray(part.repeat) ? part.repeat.length : 0;
+    const pages = Object.values(part.pages || {})
+      .reduce((total, list) => total + (Array.isArray(list) ? list.length : 0), 0);
+    return repeat + pages;
+  }
+
+  async function renderLayoutTemplates() {
+    if (!elements.layoutTemplateList) return;
+    const templates = await listLayoutTemplates();
+    elements.layoutTemplateEmpty.hidden = templates.length > 0;
+    elements.layoutTemplateList.replaceChildren();
+    for (const template of templates) {
+      const row = document.createElement("div");
+      row.className = "layout-template-row";
+      const main = document.createElement("div");
+      main.className = "layout-template-main";
+      const title = document.createElement("strong");
+      title.textContent = template.label || "未命名版式";
+      const meta = document.createElement("span");
+      const layoutCount = templateBoxCount(template.layout);
+      const skipCount = templateBoxCount(template.skip);
+      const pieces = [
+        `来源 ${Number(template.docCount) || (template.sources || []).length || 1} 篇`,
+        layoutCount ? `重排 ${layoutCount} 框` : "",
+        skipCount ? `不翻 ${skipCount} 框` : "",
+        template.auto === false ? "自动套用已关" : "自动套用已开"
+      ].filter(Boolean);
+      meta.textContent = pieces.join(" · ");
+      main.append(title, meta);
+      const actions = document.createElement("div");
+      actions.className = "layout-template-actions";
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "small-text-button";
+      toggle.textContent = template.auto === false ? "开启自动" : "关闭自动";
+      toggle.addEventListener("click", async () => {
+        const next = { ...template, auto: template.auto === false, updatedAt: Date.now() };
+        await saveLayoutTemplateRecord(next);
+        await renderLayoutTemplates();
+        showToast(next.auto ? "这篇版式会继续自动套用" : "已关掉自动套用，之后导入同版式 PDF 不再自动用");
+      });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "small-text-button danger-button";
+      remove.textContent = "删除";
+      remove.addEventListener("click", async () => {
+        if (!window.confirm(`删除「${template.label || "未命名版式"}」这套修复？已经套用过的文档不受影响。`)) return;
+        await deleteLayoutTemplateRecord(template.id);
+        await renderLayoutTemplates();
+        showToast("已删除这套版式修复");
+      });
+      actions.append(toggle, remove);
+      row.append(main, actions);
+      elements.layoutTemplateList.append(row);
+    }
   }
 
   function syncSurgeryBar() {
@@ -9017,6 +9596,35 @@
     elements.regionOverlay.addEventListener("pointermove", handleRegionPointerMove);
     elements.regionOverlay.addEventListener("pointerup", handleRegionPointerUp);
     elements.regionOverlay.addEventListener("pointercancel", handleRegionPointerUp);
+    elements.layoutTemplatesButton?.addEventListener("click", () => {
+      renderLayoutTemplates().catch(() => {});
+      elements.layoutTemplatesDialog.showModal();
+    });
+    elements.layoutTemplateDismissButton?.addEventListener("click", async () => {
+      const record = state.document;
+      if (!record?.layoutTemplate) return;
+      const next = { ...record, layoutTemplate: { ...record.layoutTemplate, dismissed: true } };
+      state.document = next;
+      renderLayoutTemplateNote();
+      await saveDocument(next).catch(() => {});
+    });
+    elements.layoutTemplateUndoButton?.addEventListener("click", async () => {
+      if (!state.document || state.document.format !== "pdf") return;
+      if (state.translationRunning) {
+        showToast("等这轮翻译结束再撤销，不然译文会对不上");
+        return;
+      }
+      const next = { ...state.document, updatedAt: Date.now() };
+      delete next.pdfRegions;
+      delete next.skipRegions;
+      delete next.layoutTemplate;
+      await saveDocument(next);
+      state.document = next;
+      state.skipBlockIds = new Set();
+      renderLayoutTemplateNote();
+      await reparsePdfDocument(null);
+      renderLayoutTemplateNote();
+    });
     window.addEventListener("resize", () => {
       if (!state.regionDraft) return;
       clearTimeout(state.regionResizeTimer);
@@ -9483,7 +10091,15 @@
       promotePreview: (blockId, cut) => {
         const block = state.blocks.find((item) => item.blockId === blockId);
         return block ? promoteCandidate(block, cut) : null;
-      }
+      },
+      // 同版式修复：测试里直接设一套框（等同用户在编辑器里画），再走真实保存路径
+      applyRegions: (regions) => applyRegionLayout(cloneRegionMap(regions)),
+      applySkip: (regions) => applySkipMarks(cloneRegionMap(regions)),
+      templates: () => listLayoutTemplates(),
+      templateFor: (signature) => findLayoutTemplate(signature),
+      rememberTemplate: () => rememberLayoutTemplate(state.document),
+      signature: () => state.document?.layoutSignature,
+      pageSizes: () => normalizedPageSizes(state.document)
     };
   }
 })();

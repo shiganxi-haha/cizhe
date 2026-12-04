@@ -50,7 +50,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=85">
+  <link rel="stylesheet" href="./styles.css?v=86">
   <title>遮词阅读器</title>
   <style>
     /* 页面切换：生词卡 → 阅读器。
@@ -426,6 +426,13 @@
               <span class="translation-status" id="translationStatus">尚未翻译</span>
             </div>
           </header>
+          <div class="layout-template-note" id="layoutTemplateNote" hidden>
+            <span class="layout-template-note-text" id="layoutTemplateNoteText"></span>
+            <div class="layout-template-note-actions">
+              <button class="layout-template-note-button" type="button" id="layoutTemplateUndoButton">撤销套用</button>
+              <button class="layout-template-note-close" type="button" id="layoutTemplateDismissButton" aria-label="关闭提示">×</button>
+            </div>
+          </div>
           <div class="surgery-bar" id="surgeryBar" hidden>
             <span class="surgery-bar-tag">重切</span>
             <p id="surgeryHint">点段落里的一个词，从它前面切开，或把这一句提成标题；也可以把两段合并、整段上移下移。</p>
@@ -666,6 +673,7 @@
         <span class="region-count" id="regionCount">本页 0 个框</span>
         <button class="surgery-bar-button" type="button" id="regionClearButton">清空本页</button>
         <button class="surgery-bar-button" type="button" id="regionResetButton">还原自动排版</button>
+        <button class="surgery-bar-button" type="button" id="layoutTemplatesButton">同版式修复…</button>
         <button class="surgery-bar-button" type="button" id="regionCancelButton">取消</button>
         <button class="surgery-bar-button is-primary" type="button" id="regionApplyButton">应用并重排</button>
       </div>
@@ -1018,6 +1026,26 @@
     </form>
   </dialog>
 
+  <dialog class="app-dialog compact-dialog" id="layoutTemplatesDialog">
+    <div class="dialog-heading">
+      <div>
+        <p class="eyebrow">LAYOUT</p>
+        <h2>同版式修复</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog="layoutTemplatesDialog" aria-label="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <p class="layout-template-intro">
+      框选保存后，页面尺寸、正文边界和栏数会记成一套版式修复。之后导入同版式的 PDF，会自动套用这套框，不用再框一遍。
+    </p>
+    <div class="layout-template-list" id="layoutTemplateList"></div>
+    <p class="layout-template-empty" id="layoutTemplateEmpty" hidden>还没有保存过框选。</p>
+    <p class="data-status">只存在这台设备的浏览器里；不同期刊的版式互不影响。</p>
+  </dialog>
+
   <dialog class="app-dialog compact-dialog" id="annotationDialog">
     <form id="annotationForm">
       <div class="dialog-heading">
@@ -1056,12 +1084,12 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../vendor/supabase.js?v=85"></script>
-  <script src="../cloud.config.js?v=85"></script>
-  <script src="../vendor/cloud-adapter.js?v=85"></script>
-  <script src="./app.js?v=85"></script>
-  <script src="./sync.js?v=85"></script>
-  <script src="./onboard-steps.js?v=85"></script>
-  <script src="../vendor/onboard.js?v=85"></script>
+  <script src="../vendor/supabase.js?v=86"></script>
+  <script src="../cloud.config.js?v=86"></script>
+  <script src="../vendor/cloud-adapter.js?v=86"></script>
+  <script src="./app.js?v=86"></script>
+  <script src="./sync.js?v=86"></script>
+  <script src="./onboard-steps.js?v=86"></script>
+  <script src="../vendor/onboard.js?v=86"></script>
 </body>
 </html>
