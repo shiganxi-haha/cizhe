@@ -184,7 +184,9 @@
     regionBusy: false,
     regionPageRender: 0,
     regionDrawing: null,
-    regionSelectedId: null
+    regionSelectedId: null,
+    // 落在「不翻」框里的段落，翻译时整段跳过（表格、公式、参考文献）
+    skipBlockIds: new Set()
   };
 
   let pdfjsPromise = null;
@@ -233,6 +235,7 @@
     regionCanvasWrap: document.querySelector("#regionCanvasWrap"),
     regionCanvas: document.querySelector("#regionCanvas"),
     regionOverlay: document.querySelector("#regionOverlay"),
+    regionMode: document.querySelector("#regionMode"),
     regionHint: document.querySelector("#regionHint"),
     regionPageLabel: document.querySelector("#regionPageLabel"),
     regionPrevButton: document.querySelector("#regionPrevButton"),
@@ -2061,6 +2064,17 @@
       block.text.trim().length > 1;
   }
 
+  // 真正要送翻译的段落：能翻的，且没有被框成「不翻」的
+  function translatableBlocks() {
+    return state.blocks.filter(
+      (block) => isTranslatableBlock(block) && !isNoTranslateBlock(block)
+    );
+  }
+
+  function skippedTranslatableCount() {
+    return countSkippedTranslatable(state.skipBlockIds);
+  }
+
   function translationCacheKey(block) {
     if (!state.document) return "";
     return [
@@ -2135,8 +2149,8 @@
       );
       if (!container) return;
       renderTranslationContent(container, block, translation);
-      container.hidden = !translation || mode === "original";
-      blockElement.classList.toggle("is-translation-hidden", mode === "translated" && Boolean(translation));
+      container.hidden = (!translation && !isNoTranslateBlock(block)) || mode === "original";
+      blockElement.classList.toggle("is-translation-hidden", mode === "translated" && Boolean(translation) && !isNoTranslateBlock(block));
     });
     if (mode === "split") {
       if (usePdfPairs) renderPdfPairedView();
@@ -2190,6 +2204,15 @@
 
   function renderTranslationContent(container, block, translation) {
     container.replaceChildren();
+    const skipped = isNoTranslateBlock(block);
+    container.classList.toggle("is-no-translate", skipped);
+    if (skipped) {
+      // 表格、公式这类硬翻出来只会更乱，这里只留一句说明，原文照常显示
+      container.textContent = translation?.text
+        ? "已标记不翻译（旧译文保留，去掉标记即可恢复）"
+        : "已标记不翻译";
+      return;
+    }
     if (!translation) return;
     const sentences = Array.isArray(translation.sentences)
       ? translation.sentences.filter((sentence) => sentence?.target)
@@ -2254,6 +2277,9 @@
     element.dataset.sourceText = block.text.slice(0, 180);
     if (block.type === "code") {
       element.textContent = block.text;
+    } else if (isNoTranslateBlock(block)) {
+      element.classList.add("split-translation-skipped");
+      element.textContent = "已标记不翻译";
     } else if (translation) {
       renderTranslationContent(element, block, translation);
     } else {
@@ -3165,8 +3191,9 @@
   }
 
   function syncTranslationControls() {
-    const blocks = state.blocks.filter(isTranslatableBlock);
+    const blocks = translatableBlocks();
     const translated = blocks.filter((block) => getCachedTranslation(block)).length;
+    const skipped = skippedTranslatableCount();
     elements.documentBlocks.classList.toggle("is-translating", state.translationRunning);
     elements.stopTranslationButton.hidden = !state.translationRunning;
     elements.translateDocumentButton.hidden = state.translationRunning;
@@ -3179,10 +3206,12 @@
       : "翻译全文";
     if (state.translationRunning) return;
     elements.translationStatus.textContent = !blocks.length
-      ? "没有可翻译段落"
+      ? (skipped ? `全部 ${skipped} 段都标记了不翻` : "没有可翻译段落")
       : translated
-        ? `${translated} / ${blocks.length} 段已翻译`
-        : "尚未翻译";
+        ? `${translated} / ${blocks.length} 段已翻译${skipped ? ` · ${skipped} 段不翻` : ""}`
+        : skipped
+          ? `尚未翻译 · ${skipped} 段不翻`
+          : "尚未翻译";
   }
 
   async function translateBlockBatch(blocks, signal) {
@@ -3256,7 +3285,7 @@
       showToast("先配置 AI 接口");
       return;
     }
-    const blocks = state.blocks.filter(isTranslatableBlock);
+    const blocks = translatableBlocks();
     // 重切后可能出现「只保留了一半译文」的段落，这类也要重新翻译
     const missing = blocks.filter((block) => {
       const entry = getCachedTranslationEntry(block);
@@ -3616,6 +3645,9 @@
       state.blocks = blocks;
       await saveDocument(record);
       notifySync("doc-content", { docId });
+      // 段落改了，「不翻」框对应的块要重新算一遍
+      refreshSkipBlockIds();
+      syncRegionButtonLabel();
       state.translations = new Map();
       renderDocumentBlocks(blocks);
       renderOutline(blocks);
@@ -4492,6 +4524,7 @@
     recordReadingActivity(record.id);
     state.blocks = parseBlocks(record.text, record.id);
     applyPdfBlockLayouts(state.blocks, record.pdfLayout);
+    refreshSkipBlockIds();
     state.translations = new Map();
     state.annotations = new Map();
     state.summary = null;
@@ -4506,11 +4539,7 @@
     elements.reparsePdfButton.textContent = "重新解析 PDF";
     elements.regionButton.hidden = record.format !== "pdf";
     elements.regionButton.classList.remove("is-selected");
-    if (record.format === "pdf" && countRegions(record.pdfRegions || {})) {
-      elements.regionButton.textContent = "框选排版 · 已用";
-    } else {
-      elements.regionButton.textContent = "框选排版";
-    }
+    syncRegionButtonLabel();
     // DOCX 的原文用的是另一套 HTML，切分后两边会对不上，所以只给 PDF/TXT/MD 开
     elements.surgeryButton.hidden = record.format === "docx";
     elements.surgeryButton.classList.remove("is-selected");
@@ -7623,9 +7652,88 @@
     return map?.[page] || map?.[String(page)] || [];
   }
 
+  // 编辑器有两种用法：重排正文（画实线框）和标记不翻（画虚线框），各存一份
+  function activeRegionMap(draft) {
+    if (!draft) return {};
+    return draft.mode === "skip" ? draft.skipRegions : draft.regions;
+  }
+
   function countRegions(map) {
     return Object.values(map || {})
       .reduce((total, list) => total + (Array.isArray(list) ? list.length : 0), 0);
+  }
+
+  function firstRegionPage(map) {
+    return Object.keys(map || {})
+      .filter((page) => regionListFor(map, page).length)
+      .map(Number)
+      .filter((page) => Number.isFinite(page))
+      .sort((left, right) => left - right)[0] || 0;
+  }
+
+  // ---------- 不翻：框住的表格、公式、参考文献不送翻译 ----------
+  // 框和块的边界都用 PDF 点（左下角原点），所以不需要再换算；
+  // 块有没有被框住，看「中心点落在框里」或者「大半个块压在框里」，
+  // 后者是为了跨栏的长段落只框住一部分时也能生效。
+  function skipBlockIds(blocks, map) {
+    const ids = new Set();
+    if (!countRegions(map)) return ids;
+    for (const block of blocks) {
+      const bounds = block.pdfLayout?.bounds;
+      if (!bounds) continue;
+      const boxes = regionListFor(map, block.pdfLayout.page);
+      if (!boxes.length) continue;
+      for (const box of boxes) {
+        const left = Math.max(box.x, bounds.x);
+        const right = Math.min(box.x + box.width, bounds.x + bounds.width);
+        const bottom = Math.max(box.y, bounds.y);
+        const top = Math.min(box.y + box.height, bounds.y + bounds.height);
+        if (right <= left || top <= bottom) continue;
+        const centerX = bounds.x + bounds.width / 2;
+        const centerY = bounds.y + bounds.height / 2;
+        const centered = centerX > box.x && centerX < box.x + box.width &&
+          centerY > box.y && centerY < box.y + box.height;
+        const overlap = ((right - left) * (top - bottom)) /
+          Math.max(1, bounds.width * bounds.height);
+        if (centered || overlap >= 0.34) {
+          ids.add(block.blockId);
+          break;
+        }
+      }
+    }
+    return ids;
+  }
+
+  function isNoTranslateBlock(block) {
+    return Boolean(block) && state.skipBlockIds.has(block.blockId);
+  }
+
+  // 只有「本来会送去翻译」的段落才算一段不翻：图片块也会落在框里，但它本来就不翻
+  function countSkippedTranslatable(ids) {
+    return state.blocks.filter(
+      (block) => ids.has(block.blockId) && isTranslatableBlock(block)
+    ).length;
+  }
+
+  function refreshSkipBlockIds() {
+    state.skipBlockIds = skipBlockIds(state.blocks, state.document?.skipRegions);
+    return state.skipBlockIds.size;
+  }
+
+  function syncRegionButtonLabel() {
+    const record = state.document;
+    if (!record || record.format !== "pdf") {
+      elements.regionButton.textContent = "框选排版";
+      return;
+    }
+    const parts = [];
+    if (countRegions(record.pdfRegions || {})) parts.push("已重排");
+    if (countRegions(record.skipRegions || {})) {
+      parts.push(`不翻 ${state.skipBlockIds.size} 段`);
+    }
+    elements.regionButton.textContent = parts.length
+      ? `框选排版 · ${parts.join(" · ")}`
+      : "框选排版";
   }
 
   // 框选之后，一页里只有框内的行进入正文，顺序就是框的先后。
@@ -7689,10 +7797,23 @@
       showToast("没有找到原始 PDF 文件，请重新导入这份文档", 5000);
       return;
     }
+    const layoutBoxes = countRegions(state.document.pdfRegions || {});
+    const skipBoxes = countRegions(state.document.skipRegions || {});
+    // 只用过「不翻」的人再进来，直接停在上次那套框上
+    const mode = skipBoxes && !layoutBoxes ? "skip" : "layout";
+    // 重开时阅读位置可能已经滚到别页，框却留在原来那页；
+    // 当前页没有框时先跳到第一个有框的页，免得看起来像「标记丢了」
+    const anchor = regionAnchorPage();
+    const boxed = firstRegionPage(mode === "skip" ? state.document.skipRegions : state.document.pdfRegions);
+    const page = !regionListFor(mode === "skip" ? state.document.skipRegions : state.document.pdfRegions, anchor)
+      ? boxed || anchor
+      : anchor;
     state.regionDraft = {
-      page: regionAnchorPage(),
+      page: Math.min(pdf.numPages, Math.max(1, page)),
       pages: pdf.numPages,
+      mode,
       regions: cloneRegionMap(state.document.pdfRegions),
+      skipRegions: cloneRegionMap(state.document.skipRegions),
       viewport: null,
       pageWidth: 0,
       pageHeight: 0
@@ -7770,10 +7891,12 @@
     const draft = state.regionDraft;
     if (!draft?.viewport) return;
     const fragment = document.createDocumentFragment();
-    regionListFor(draft.regions, draft.page).forEach((region, index) => {
+    const isSkip = draft.mode === "skip";
+    regionListFor(activeRegionMap(draft), draft.page).forEach((region, index) => {
       const rect = displayRectFor(region, draft.viewport);
       const box = document.createElement("div");
       box.className = "region-box";
+      if (isSkip) box.classList.add("is-skip");
       box.dataset.regionId = region.id;
       box.style.left = `${rect.left}px`;
       box.style.top = `${rect.top}px`;
@@ -7782,7 +7905,7 @@
       if (region.id === state.regionSelectedId) box.classList.add("is-selected");
       const badge = document.createElement("span");
       badge.className = "region-badge";
-      badge.textContent = String(index + 1);
+      badge.textContent = isSkip ? "不" : String(index + 1);
       box.appendChild(badge);
       fragment.appendChild(box);
     });
@@ -7810,24 +7933,55 @@
   function syncRegionChrome() {
     const draft = state.regionDraft;
     if (!draft) return;
+    const isSkip = draft.mode === "skip";
     elements.regionPageLabel.textContent = `第 ${draft.page} / ${draft.pages} 页`;
     elements.regionPrevButton.disabled = draft.page <= 1;
     elements.regionNextButton.disabled = draft.page >= draft.pages;
-    const list = regionListFor(draft.regions, draft.page);
-    elements.regionCount.textContent =
-      `本页 ${list.length} 个框 · 全篇 ${countRegions(draft.regions)} 个`;
+    elements.regionMode?.querySelectorAll("[data-region-mode]").forEach((button) => {
+      button.classList.toggle("is-selected", button.dataset.regionMode === draft.mode);
+    });
+    elements.regionHint.textContent = isSkip
+      ? "把表格、公式、参考文献框起来：这些段落不送去翻译，原文照常显示，旧译文保留但不显示。"
+      : "在原页上拖出矩形，拖的先后就是正文顺序；框外的内容不会进入正文。";
+    const map = activeRegionMap(draft);
+    const list = regionListFor(map, draft.page);
+    if (isSkip) {
+      const marked = countSkippedTranslatable(skipBlockIds(state.blocks, draft.skipRegions));
+      elements.regionCount.textContent =
+        `本页 ${list.length} 个框 · 全篇 ${countRegions(draft.skipRegions)} 个 · 标了 ${marked} 段`;
+    } else {
+      elements.regionCount.textContent =
+        `本页 ${list.length} 个框 · 全篇 ${countRegions(draft.regions)} 个`;
+    }
     const selectedIndex = list.findIndex((region) => region.id === state.regionSelectedId);
     elements.regionSelection.hidden = selectedIndex < 0;
     if (selectedIndex >= 0) {
-      elements.regionSelectionLabel.textContent = `第 ${selectedIndex + 1} 框`;
+      elements.regionSelectionLabel.textContent = isSkip
+        ? `第 ${selectedIndex + 1} 个不翻框`
+        : `第 ${selectedIndex + 1} 框`;
       elements.regionSelection.querySelector('[data-region-action="up"]').disabled = selectedIndex === 0;
       elements.regionSelection.querySelector('[data-region-action="down"]').disabled =
         selectedIndex === list.length - 1;
     }
     elements.regionApplyButton.disabled = state.regionBusy;
-    elements.regionResetButton.disabled =
-      state.regionBusy ||
-      (countRegions(draft.regions) === 0 && countRegions(state.document?.pdfRegions || {}) === 0);
+    elements.regionApplyButton.textContent = isSkip ? "保存标记" : "应用并重排";
+    elements.regionResetButton.textContent = isSkip ? "清除全部不翻" : "还原自动排版";
+    elements.regionResetButton.disabled = state.regionBusy ||
+      (isSkip
+        ? countRegions(draft.skipRegions) === 0
+        : (countRegions(draft.regions) === 0 &&
+          countRegions(state.document?.pdfRegions || {}) === 0));
+  }
+
+  // 切到「标记不翻」时不重排正文，只是换一套框，所以不用重解析 PDF
+  function setRegionMode(mode) {
+    const draft = state.regionDraft;
+    if (!draft || !["layout", "skip"].includes(mode)) return;
+    if (draft.mode === mode) return;
+    draft.mode = mode;
+    state.regionSelectedId = null;
+    renderRegionOverlay();
+    syncRegionChrome();
   }
 
   function regionPointFromEvent(event) {
@@ -7892,8 +8046,8 @@
       width: Math.abs(bx - ax),
       height: Math.abs(by - ay)
     };
-    const list = [...regionListFor(draft.regions, draft.page), region];
-    draft.regions[draft.page] = list;
+    const map = activeRegionMap(draft);
+    map[draft.page] = [...regionListFor(map, draft.page), region];
     state.regionSelectedId = region.id;
     renderRegionOverlay();
     syncRegionChrome();
@@ -7902,12 +8056,13 @@
   function moveSelectedRegion(direction) {
     const draft = state.regionDraft;
     if (!draft) return;
-    const list = [...regionListFor(draft.regions, draft.page)];
+    const map = activeRegionMap(draft);
+    const list = [...regionListFor(map, draft.page)];
     const index = list.findIndex((region) => region.id === state.regionSelectedId);
     const target = index + direction;
     if (index < 0 || target < 0 || target >= list.length) return;
     [list[index], list[target]] = [list[target], list[index]];
-    draft.regions[draft.page] = list;
+    map[draft.page] = list;
     renderRegionOverlay();
     syncRegionChrome();
   }
@@ -7915,9 +8070,9 @@
   function deleteSelectedRegion() {
     const draft = state.regionDraft;
     if (!draft) return;
-    const list = regionListFor(draft.regions, draft.page)
+    const map = activeRegionMap(draft);
+    map[draft.page] = regionListFor(map, draft.page)
       .filter((region) => region.id !== state.regionSelectedId);
-    draft.regions[draft.page] = list;
     state.regionSelectedId = null;
     renderRegionOverlay();
     syncRegionChrome();
@@ -7945,6 +8100,35 @@
         syncRegionChrome();
       }
     }
+  }
+
+  // 「不翻」只改文档记录，不动正文，所以不用重解析 PDF，点一下就生效
+  async function applySkipMarks(map) {
+    const record = state.document;
+    if (!record) return;
+    const clean = cloneRegionMap(map);
+    const ids = skipBlockIds(state.blocks, clean);
+    const marked = countSkippedTranslatable(ids);
+    if (countRegions(clean) && !ids.size) {
+      showToast("这些框里没有可翻译的段落，换个位置或画大一点", 4600);
+      return;
+    }
+    if (countRegions(clean) && !marked) {
+      showToast("框里只有图片或代码，本来就不翻译，不用再标", 4600);
+      return;
+    }
+    const next = { ...record, updatedAt: Date.now() };
+    if (countRegions(clean)) next.skipRegions = clean;
+    else delete next.skipRegions;
+    await saveDocument(next);
+    state.document = next;
+    state.skipBlockIds = ids;
+    renderTranslations();
+    syncTranslationControls();
+    syncRegionButtonLabel();
+    showToast(marked
+      ? `已标记 ${marked} 段不翻译，翻译时会跳过`
+      : "已取消全部不翻标记");
   }
 
   function syncSurgeryBar() {
@@ -8155,6 +8339,8 @@
     state.blocks = blocks;
     await saveDocument(next);
     notifySync("doc-content", { docId: record.id });
+    refreshSkipBlockIds();
+    syncRegionButtonLabel();
     state.translations = new Map();
     renderDocumentBlocks(blocks);
     renderOutline(blocks);
@@ -8383,15 +8569,29 @@
       gotoRegionPage((state.regionDraft?.page || 1) + 1);
     });
     elements.regionCancelButton.addEventListener("click", closeRegionEditor);
+    elements.regionMode?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-region-mode]");
+      if (button) setRegionMode(button.dataset.regionMode);
+    });
     elements.regionClearButton.addEventListener("click", () => {
       const draft = state.regionDraft;
       if (!draft) return;
-      draft.regions[draft.page] = [];
+      activeRegionMap(draft)[draft.page] = [];
       state.regionSelectedId = null;
       renderRegionOverlay();
       syncRegionChrome();
     });
     elements.regionResetButton.addEventListener("click", () => {
+      const draft = state.regionDraft;
+      if (!draft) return;
+      if (draft.mode === "skip") {
+        draft.skipRegions = {};
+        state.regionSelectedId = null;
+        renderRegionOverlay();
+        syncRegionChrome();
+        showToast("已清空全部不翻框，点「保存标记」生效", 3600);
+        return;
+      }
       if (!countRegions(state.document?.pdfRegions || {})) {
         showToast("这篇文档还没有框选记录");
         return;
@@ -8400,7 +8600,17 @@
       applyRegionLayout(null);
     });
     elements.regionApplyButton.addEventListener("click", () => {
-      const regions = cloneRegionMap(state.regionDraft?.regions);
+      const draft = state.regionDraft;
+      if (!draft) return;
+      if (draft.mode === "skip") {
+        const map = cloneRegionMap(draft.skipRegions);
+        closeRegionEditor();
+        applySkipMarks(map).catch((error) => {
+          showToast(error?.message || "标记没保存成功", 4200);
+        });
+        return;
+      }
+      const regions = cloneRegionMap(draft.regions);
       if (!countRegions(regions)) {
         showToast("先至少框出一块内容");
         return;

@@ -411,7 +411,7 @@
               <button class="secondary-button surgery-button" id="surgeryButton" title="把粘连或错位的段落切开、合并、挪位">
                 重切段落
               </button>
-              <button class="secondary-button region-button" id="regionButton" title="在 PDF 原页上框出正文，按框的顺序重排" hidden>
+              <button class="secondary-button region-button" id="regionButton" title="框出正文按顺序重排，或框住表格、公式、参考文献让它不送翻译" hidden>
                 框选排版
               </button>
               <button class="secondary-button stop-translation-button" id="stopTranslationButton" hidden>
@@ -635,6 +635,10 @@
       <div class="region-editor-intro">
         <p class="region-editor-tag">框选排版</p>
         <p class="region-editor-hint" id="regionHint">在原页上拖出矩形，拖的先后就是正文顺序；框外的内容不会进入正文。</p>
+        <div class="region-mode" id="regionMode" role="group" aria-label="框选的用途">
+          <button type="button" data-region-mode="layout" class="is-selected">重排正文</button>
+          <button type="button" data-region-mode="skip">标记不翻</button>
+        </div>
       </div>
       <div class="region-editor-pager">
         <button type="button" id="regionPrevButton" aria-label="上一页">‹</button>

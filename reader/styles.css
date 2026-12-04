@@ -1791,6 +1791,19 @@ body.is-resizing-panels {
   content: "译";
 }
 
+/* 标记了「不翻」的段落：译文位置只留一行说明，原文照常读 */
+.block-translation.is-no-translate {
+  border-left-style: dashed;
+  color: var(--faint);
+  font-size: calc(var(--reader-font-size) * 0.68);
+  font-style: italic;
+}
+
+.block-translation.is-no-translate::before {
+  color: var(--faint);
+  content: "略";
+}
+
 .reader-block.is-translation-hidden {
   display: none;
 }
@@ -2189,6 +2202,12 @@ html.is-pdf-split .document-end {
 }
 
 .split-translation-missing {
+  color: var(--faint);
+  font-size: calc(var(--reader-font-size) * 0.72);
+  font-style: italic;
+}
+
+.split-translation-skipped {
   color: var(--faint);
   font-size: calc(var(--reader-font-size) * 0.72);
   font-style: italic;
@@ -4536,6 +4555,38 @@ body.is-region-editing {
   line-height: 1.6;
 }
 
+.region-mode {
+  display: inline-flex;
+  gap: 2px;
+  margin-top: 10px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-deep);
+}
+
+.region-mode button {
+  padding: 4px 12px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.region-mode button.is-selected {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.region-mode button[data-region-mode="skip"].is-selected {
+  color: var(--coral-deep);
+}
+
 .region-editor-pager {
   display: flex;
   align-items: center;
@@ -4638,6 +4689,31 @@ body.is-region-editing {
 }
 
 .region-box.is-selected .region-badge {
+  background: var(--green);
+}
+
+/* 不翻框：虚线加斜纹，和「重排正文」的实线框一眼分得开 */
+.region-box.is-skip {
+  border-style: dashed;
+  border-color: var(--muted);
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(46, 95, 77, 0.1) 0 6px,
+    rgba(46, 95, 77, 0.02) 6px 12px
+  );
+}
+
+.region-box.is-skip .region-badge {
+  background: var(--muted);
+}
+
+.region-box.is-skip.is-selected {
+  border-style: solid;
+  border-color: var(--green);
+  background: rgba(46, 95, 77, 0.16);
+}
+
+.region-box.is-skip.is-selected .region-badge {
   background: var(--green);
 }
 
