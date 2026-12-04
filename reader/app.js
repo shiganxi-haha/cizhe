@@ -1185,20 +1185,46 @@
     }).join("");
   }
 
+  // 目录里同名条目很常见，来源有三种：
+  // 1. 期刊页眉把论文标题在每一页顶部再印一遍（Science 系列尤其明显），于是标题连出两条；
+  // 2. 同上，但页眉出现在正文几个章节之后，与首条不相邻（Mayer 就是这样）；
+  // 3. 结构式摘要的 Background / Methods / Results 与正文章节同名。
+  // 1、2 是排版噪声：与论文首条标题同名的一律并掉。3 是两个真实位置，保留但加序号，
+  // 否则两条一模一样的条目根本分不清点哪个。
+  function outlineEntries(headings) {
+    const normalize = (text) => String(text || "").replace(/\s+/g, " ").trim();
+    const kept = [];
+    for (const block of headings) {
+      const key = normalize(block.text);
+      if (!key) continue;
+      // 与论文大标题同名 = 页眉重印，不是章节
+      if (kept.length && key === kept[0].key) continue;
+      const previous = kept[kept.length - 1];
+      if (previous && previous.key === key) continue;
+      kept.push({ key, title: block.text, blockId: block.blockId, level: block.level });
+    }
+    const totals = new Map();
+    for (const item of kept) totals.set(item.key, (totals.get(item.key) || 0) + 1);
+    const counters = new Map();
+    return kept.map((item) => {
+      const total = totals.get(item.key);
+      if (total < 2) return item;
+      const nth = (counters.get(item.key) || 0) + 1;
+      counters.set(item.key, nth);
+      return { ...item, repeat: `${nth}/${total}` };
+    });
+  }
+
   function renderOutline(blocks) {
     const headings = blocks.filter((block) => block.type === "heading");
-    state.outline = headings.map((block) => ({
-      title: block.text,
-      blockId: block.blockId,
-      level: block.level
-    }));
+    state.outline = outlineEntries(headings);
     syncOutlineModelPanel();
     if (!state.outline.length) {
       elements.outlineList.innerHTML = `<p class="outline-empty">这篇文档没有标题。Markdown 中以 # 开头的行会出现在这里。</p>`;
       return;
     }
     elements.outlineList.innerHTML = state.outline.map((item) => `
-      <button class="outline-item" data-block-id="${escapeHtml(item.blockId)}" data-level="${item.level}">
+      <button class="outline-item" data-block-id="${escapeHtml(item.blockId)}" data-level="${item.level}"${item.repeat ? ` data-repeat="${item.repeat}"` : ""}>
         ${escapeHtml(item.title)}
       </button>
     `).join("");

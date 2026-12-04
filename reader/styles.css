@@ -967,6 +967,30 @@ body.is-resizing-panels {
   font-size: 10px;
 }
 
+/* 同名章节的序号：结构式摘要的 Methods 与正文 Methods 并列时用来区分。
+   用伪元素而不是真节点，目录的纯文本内容保持原样（复制、搜索、模型复核都不受影响）。 */
+.outline-item[data-repeat]::after {
+  content: attr(data-repeat);
+  display: inline-block;
+  min-width: 15px;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--line);
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 14px;
+  letter-spacing: 0;
+  text-align: center;
+  vertical-align: 1px;
+}
+
+.outline-item[data-repeat]:hover::after,
+.outline-item[data-repeat].is-active::after {
+  background: var(--line-strong);
+  color: var(--ink);
+}
+
 .outline-empty {
   margin: 0;
   color: var(--faint);
