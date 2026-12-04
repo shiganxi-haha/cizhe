@@ -5074,6 +5074,9 @@
       }
       return text.replace(/\s+/g, " ").trim();
     };
+    // 切块阈值：并排的两段文字、表格单元格之间要切开。注意它只比常规词间距大一点，
+    // 两端对齐的行会被撑到接近这个值，那种情况由后面的 __pdfMates 判据兜住
+    // （同一基线上被切成好几截的单行不成标题），这里不冒险放宽，否则左右栏会粘连。
     const splitGap = Math.max(7, median(usable.map((item) => item.height)) * 0.75);
     const splitLines = [];
     for (const source of lines) {
@@ -5817,6 +5820,11 @@
         !PDF_POST_REFERENCE_HEAD.test(normal)) continue;
       // 表格单元格可以是任何字，包括「Results」「0. Not at all」，一律不算章节
       if (line.__pdfTableRow) continue;
+      // 两端对齐的行会被按词切成一截一截（「This study has some limitations.」在
+      // 9.8pt 正文里被拆成 7 段）。其中「limitations.」单独一行，正好撞上章节词表，
+      // 就成了一个正文中间冒出来的二级标题。判据：同一基线上同栏还有别的块，
+      // 且这一行只有一个词 —— 那不是标题，是被切出来的词。
+      if ((line.__pdfMates || 0) >= 2 && !/\s/.test(String(line.text || "").trim())) continue;
       if (line.__pdfRepeat >= 3 && !section && !depth) continue;
       // 比正文还小的「章节名」是版权页/补充材料里的栏目，不该进目录。
       // 字号小一大截的行（表格行、文献条目、图注）连编号都不作数。
@@ -6005,7 +6013,12 @@
       if (sourceLines.length) {
         push(
           "paragraph",
-          sourceLines.map((line) => line.text).join(" "),
+          // 上标/脚注记号（「+」「†」「*」）常常单独占一个基线。它后面接空格会变成
+          // markdown 的项目符号（「+ CIN2 detection」→ 丢掉那个加号），所以紧贴着写。
+          sourceLines.reduce((text, line, index) => {
+            if (!index) return line.text;
+            return isPdfNoiseLine(sourceLines[index - 1]) ? `${text}${line.text}` : `${text} ${line.text}`;
+          }, ""),
           0,
           sourceLines
         );
