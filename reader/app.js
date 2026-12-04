@@ -980,6 +980,8 @@
 
   function cleanInlineMarkdown(text) {
     return text
+      // 目录降级时给行首的列表/引用标记加了转义（「1\. Introduction」），这里还原
+      .replace(/^(\s*)\\([-*+>]|\d+\.)/, "$1$2")
       .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
       .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
       .replace(/(\*\*|__)(.*?)\1/g, "$2")
@@ -1220,7 +1222,9 @@
     state.outline = outlineEntries(headings);
     syncOutlineModelPanel();
     if (!state.outline.length) {
-      elements.outlineList.innerHTML = `<p class="outline-empty">这篇文档没有标题。Markdown 中以 # 开头的行会出现在这里。</p>`;
+      elements.outlineList.innerHTML = state.document?.format === "pdf"
+        ? `<p class="outline-empty">这篇文档没有识别出章节标题。可以用上方按钮让模型再理一遍，或用「框选排版」把标题区框出来重排。</p>`
+        : `<p class="outline-empty">这篇文档没有标题。Markdown 中以 # 开头的行会出现在这里。</p>`;
       return;
     }
     elements.outlineList.innerHTML = state.outline.map((item) => `
@@ -1369,6 +1373,15 @@
     return changes;
   }
 
+  // 标题降级成正文后，行首的「1.」「-」「>」会被当成 Markdown 的列表/引用标记，
+  // 标记连同后面的空格一起被吃掉，文档就少字符了（Yang 的 5 个编号章节降级后少 10 字）。
+  // 前面加一个反斜杠转义，解析时再还原回来。
+  function escapeBlockMarker(text) {
+    const match = String(text).match(/^(\s*)([-*+]|\d+\.|>)(\s+)(?=\S)/);
+    if (!match) return text;
+    return `${match[1]}\\${match[2]}${match[3]}${text.slice(match[0].length)}`;
+  }
+
   // 层级是写成 Markdown 前缀的，所以改层级 = 换掉这一块的行首标记。
   // 从后往前改，免得前面的替换挪动后面的字符偏移。
   function rewriteOutlineText(text, blocks, changes) {
@@ -1378,7 +1391,8 @@
       const block = blocks[index];
       if (!block?.range) continue;
       const prefix = level > 0 ? `${"#".repeat(Math.min(3, level))} ` : "";
-      next = next.slice(0, block.range.start) + `${prefix}${block.text}` + next.slice(block.range.end);
+      const body = level > 0 ? block.text : escapeBlockMarker(block.text);
+      next = next.slice(0, block.range.start) + `${prefix}${body}` + next.slice(block.range.end);
     }
     return next;
   }
@@ -1422,15 +1436,35 @@
           : (block.type === "heading" ? block.level : 0);
         return next > 0;
       }).length;
+      let approved = false;
       if (headingBefore >= 3 && headingAfter === 0) {
-        // 全判成正文可能是模型读岔了，也可能是这篇的「标题」本来就是被拆开的论文大标题。
-        // 两种情况都不该静默改掉，交给用户决定：点了撤销也回得来。
-        throw new Error(
-          `模型认为这 ${headingBefore} 条都不是章节标题（可能是拆开的论文标题），已忽略这次结果`
-        );
+        // 全部判 0 有两种可能：模型读岔了（该拦），或者这篇的「标题」本来就是被拆开的
+        // 论文大标题（Vassar：Science 三栏首页，标题与正文同字号，还被切进正文里）。
+        // 后者删掉比留着三条残句干净，但不能静默改：条数多、或散落在多页时一律拦下；
+        // 只在「全都集中在同一页且条数不多」时交给用户点头，点「还原原排版」也回得来。
+        const victims = state.blocks.filter((block) => block.type === "heading");
+        const pages = new Set(victims.map((block) => block.page));
+        const concentrated = victims.length <= 6 && pages.size === 1 && !pages.has(null) &&
+          !pages.has(undefined);
+        if (!concentrated) {
+          throw new Error(
+            `模型认为这 ${headingBefore} 条都不是章节标题，已忽略这次结果`
+          );
+        }
+        const preview = victims.slice(0, 4)
+          .map((block) => `· ${block.text.replace(/\s+/g, " ").trim().slice(0, 42)}`)
+          .join("\n");
+        if (!window.confirm(
+          `模型认为这 ${headingBefore} 条（都在第 ${[...pages][0]} 页）都不是章节标题，` +
+          `删掉后目录会是空的：\n\n${preview}\n\n要应用吗？可用「还原原排版」撤销。`
+        )) {
+          setOutlineNote("已取消，目录没有改动");
+          return;
+        }
+        approved = true;
       }
-      // 一次改太多说明它可能读岔了，先让用户点头
-      if (changes.size >= 8 &&
+      // 一次改太多说明它可能读岔了，先让用户点头（上面全删那步已经问过就不再问）
+      if (!approved && changes.size >= 8 &&
         !window.confirm(`模型想调整 ${changes.size} 处层级，应用吗？（可用「还原原排版」撤销）`)) {
         setOutlineNote("已取消，目录没有改动");
         return;
