@@ -128,6 +128,7 @@
     document: null,
     blocks: [],
     outline: [],
+    outlineModelRunning: false,
     translations: new Map(),
     annotations: new Map(),
     qaMessages: [],
@@ -256,6 +257,10 @@
     annotationList: document.querySelector("#annotationList"),
     exportAnnotationsButton: document.querySelector("#exportAnnotationsButton"),
     outlineList: document.querySelector("#outlineList"),
+    outlineModel: document.querySelector("#outlineModel"),
+    outlineModelButton: document.querySelector("#outlineModelButton"),
+    outlineModelNote: document.querySelector("#outlineModelNote"),
+    outlineModelUndo: document.querySelector("#outlineModelUndo"),
     outlineButton: document.querySelector("#outlineButton"),
     qaButton: document.querySelector("#qaButton"),
     searchButton: document.querySelector("#searchButton"),
@@ -1187,6 +1192,7 @@
       blockId: block.blockId,
       level: block.level
     }));
+    syncOutlineModelPanel();
     if (!state.outline.length) {
       elements.outlineList.innerHTML = `<p class="outline-empty">这篇文档没有标题。Markdown 中以 # 开头的行会出现在这里。</p>`;
       return;
@@ -1196,6 +1202,207 @@
         ${escapeHtml(item.title)}
       </button>
     `).join("");
+  }
+
+  function syncOutlineModelPanel() {
+    const isPdf = state.document?.format === "pdf";
+    elements.outlineModel.hidden = !isPdf;
+    if (!isPdf) return;
+    const running = Boolean(state.outlineModelRunning);
+    elements.outlineModelButton.disabled = running;
+    elements.outlineModelButton.textContent = running ? "模型正在读目录…" : "让模型理一遍目录";
+    elements.outlineModelUndo.hidden = !state.document?.textBackup;
+  }
+
+  function setOutlineNote(text, isError = false) {
+    if (!text) {
+      elements.outlineModelNote.hidden = true;
+      elements.outlineModelNote.classList.remove("is-error");
+      return;
+    }
+    elements.outlineModelNote.hidden = false;
+    elements.outlineModelNote.textContent = text;
+    elements.outlineModelNote.classList.toggle("is-error", Boolean(isError));
+  }
+
+  // ── 可选：让模型读一遍目录 ────────────────────────────────
+  // 规则推理认不出的那几类（跨栏大标题和正文同号、表头挤进目录、层级判错），
+  // 单靠坐标无解，但读文字能补一部分。只发候选行，不发全文。
+  const OUTLINE_MODEL_LIMIT = 240;
+  const OUTLINE_MODEL_NOISE = /^(figure|fig\.?|table|scheme|box|plate)\s*\d/i;
+
+  // 表格单元格也是「短、不带句号」的段落，混进候选会让模型把表格判成章节。
+  // 这一条专门挡它们：带百分号、带 (n)、数字多于两个、以数字或符号开头、逗号成串。
+  function looksLikeTableText(text) {
+    if (/[%％]/.test(text)) return true;
+    if (/\(\s*n\s*\)/i.test(text)) return true;
+    if (/^[<>≥≤~±]?\s*\d/.test(text)) return true;
+    if ((text.match(/\d+(?:[.,]\d+)?/g) || []).length >= 2) return true;
+    if ((text.match(/,/g) || []).length >= 3) return true;
+    if (/^[\d\s.,;:()\[\]|/\\+–—-]+$/.test(text)) return true;
+    return false;
+  }
+
+  function outlineCandidates(blocks) {
+    const headings = [];
+    const maybes = [];
+    for (const block of blocks) {
+      if (block.type === "heading") {
+        headings.push(block);
+        continue;
+      }
+      if (block.type !== "paragraph") continue;
+      const text = block.text.trim();
+      // 漏判的标题通常长这样：短、不以句号结尾、不像图注、不带链接
+      if (text.length < 6 || text.length > 96) continue;
+      if (/[.。!?！？;；,，]$/.test(text)) continue;
+      // 连字符结尾是被折断的词（「perma-」），后面还有半句
+      if (/[-–—]$/.test(text)) continue;
+      if (OUTLINE_MODEL_NOISE.test(text)) continue;
+      if (looksLikeTableText(text)) continue;
+      if (/@|doi\.org|https?:\/\//i.test(text)) continue;
+      maybes.push(block);
+    }
+    // 标题全保留，余额再给「可能漏判」的正文行
+    if (headings.length >= OUTLINE_MODEL_LIMIT) {
+      return headings.slice(0, OUTLINE_MODEL_LIMIT);
+    }
+    return headings
+      .concat(maybes)
+      .sort((left, right) => left.index - right.index)
+      .slice(0, OUTLINE_MODEL_LIMIT);
+  }
+
+  async function requestOutlineReview(candidates) {
+    const system = [
+      "你是学术论文的结构编辑。输入是一篇论文按阅读顺序切出的候选行，每行四个字段：",
+      "i = 行号，level = 当前判定（0 表示被当成正文），page = 页码，text = 这一行的文字。",
+      "任务：判断哪些行是章节标题，并给出 1–3 级层级。",
+      "",
+      "规则：",
+      "1. 只能改 level，不能增删行、不能改文字、不能合并行。",
+      "2. level 0 = 不是标题。",
+      "3. 1 级 = Abstract / Introduction / Methods / Results / Discussion / Conclusion / References 这类主章节，以及论文大标题。",
+      "4. 2 级 = 主章节下的小节，3 级 = 更小的小节。带编号的按编号定：2.1 是 2 级，2.1.3 是 3 级。",
+      "5. 表头、图注、作者与单位、页眉、脚注、参考文献条目、纯数字或符号行，一律 0。",
+      "6. 普通句子（完整主谓、以句号结尾、或明显是半句）一律 0。宁可少判，不要滥判。",
+      "7. 同一层的标题用同一个 level，层级要对齐。",
+      "8. 上一行标题折下来的续行（小写开头、语法不完整）判 0，不要当成新标题。",
+      "",
+      `只返回合法 JSON，不要 Markdown、不要解释：{"items":[{"i":3,"level":2}]}`,
+      '只列出 level 与当前不同的行；没有要改的就返回 {"items":[]}。'
+    ].join("\n");
+    const payload = {
+      title: String(state.document?.title || ""),
+      candidates: candidates.map((block, index) => ({
+        i: index,
+        level: block.type === "heading" ? Math.min(3, block.level || 2) : 0,
+        page: block.page || 0,
+        text: block.text.replace(/\s+/g, " ").slice(0, 150)
+      }))
+    };
+    return requestChatCompletion([
+      { role: "system", content: system },
+      { role: "user", content: JSON.stringify(payload) }
+    ], Math.max(900, Math.min(2400, candidates.length * 8)), state.api);
+  }
+
+  function parseOutlineReview(content, candidates) {
+    const parsed = parseModelJson(content);
+    const items = Array.isArray(parsed?.items) ? parsed.items : null;
+    if (!items) throw new Error("模型返回里没有 items 数组");
+    const titleBlock = candidates[0];
+    const changes = new Map();
+    for (const item of items) {
+      const index = Number(item?.i);
+      const level = Number(item?.level);
+      if (!Number.isInteger(index) || !Number.isInteger(level)) continue;
+      if (level < 0 || level > 3) continue;
+      const block = candidates[index];
+      if (!block) continue;
+      const current = block.type === "heading" ? Math.min(3, block.level || 2) : 0;
+      if (current === level) continue;
+      // 论文大标题是封面，模型说它不是标题也不照办
+      if (block === titleBlock && block.type === "heading" && level === 0) continue;
+      changes.set(block.index, level);
+    }
+    return changes;
+  }
+
+  // 层级是写成 Markdown 前缀的，所以改层级 = 换掉这一块的行首标记。
+  // 从后往前改，免得前面的替换挪动后面的字符偏移。
+  function rewriteOutlineText(text, blocks, changes) {
+    let next = text;
+    const entries = [...changes.entries()].sort((left, right) => right[0] - left[0]);
+    for (const [index, level] of entries) {
+      const block = blocks[index];
+      if (!block?.range) continue;
+      const prefix = level > 0 ? `${"#".repeat(Math.min(3, level))} ` : "";
+      next = next.slice(0, block.range.start) + `${prefix}${block.text}` + next.slice(block.range.end);
+    }
+    return next;
+  }
+
+  async function runOutlineModel() {
+    if (!state.document || state.outlineModelRunning) return;
+    if (!isApiConfigured()) {
+      openApiDialog();
+      showToast("先配置 AI 接口");
+      return;
+    }
+    if (state.translationRunning) {
+      showToast("先等当前翻译结束");
+      return;
+    }
+    if (state.surgeryBusy || state.surgery) {
+      showToast("先退出「重切段落」再让模型理目录");
+      return;
+    }
+    const docId = state.document.id;
+    const candidates = outlineCandidates(state.blocks);
+    if (!candidates.length) {
+      setOutlineNote("这篇文档没有可供判断的行", true);
+      return;
+    }
+    state.outlineModelRunning = true;
+    syncOutlineModelPanel();
+    setOutlineNote(`已把 ${candidates.length} 行候选发给模型，等它读完…`);
+    try {
+      const content = await requestOutlineReview(candidates);
+      if (state.document?.id !== docId) return;
+      const changes = parseOutlineReview(content, candidates);
+      if (!changes.size) {
+        setOutlineNote("模型看过了，认为这份目录不需要改");
+        return;
+      }
+      const headingBefore = state.blocks.filter((block) => block.type === "heading").length;
+      const headingAfter = state.blocks.filter((block) => {
+        const next = changes.has(block.index)
+          ? changes.get(block.index)
+          : (block.type === "heading" ? block.level : 0);
+        return next > 0;
+      }).length;
+      if (headingBefore >= 3 && headingAfter === 0) {
+        throw new Error("模型把所有标题都判成了正文，已忽略这次结果");
+      }
+      // 一次改太多说明它可能读岔了，先让用户点头
+      if (changes.size >= 8 &&
+        !window.confirm(`模型想调整 ${changes.size} 处层级，应用吗？（可用「还原原排版」撤销）`)) {
+        setOutlineNote("已取消，目录没有改动");
+        return;
+      }
+      const focusIndex = Math.min(...changes.keys());
+      const text = rewriteOutlineText(state.document.text, state.blocks, changes);
+      await commitSurgery({ text, focusIndex }, `目录已按模型结果调整 ${changes.size} 处`);
+      setOutlineNote(`模型改了 ${changes.size} 处层级`);
+    } catch (error) {
+      const message = error?.message || "模型没有给出可用结果";
+      setOutlineNote(message, true);
+      showToast(message, 4200);
+    } finally {
+      state.outlineModelRunning = false;
+      syncOutlineModelPanel();
+    }
   }
 
   function switchSidebarTab(tab) {
@@ -7561,6 +7768,13 @@
     }
   }
 
+  function confirmRestoreSurgery() {
+    if (!state.document?.textBackup) return;
+    if (window.confirm("把这篇文档还原成刚解析出来的排版？之后的切分和目录调整都会撤销。")) {
+      restoreSurgeryBackup();
+    }
+  }
+
   async function restoreSurgeryBackup() {
     const record = state.document;
     if (!record?.textBackup) return;
@@ -7699,11 +7913,8 @@
     elements.documentBlocks.addEventListener("click", handleOriginalContentClick);
     elements.surgeryButton.addEventListener("click", () => setSurgeryMode(!state.surgery));
     elements.surgeryDoneButton.addEventListener("click", () => setSurgeryMode(false));
-    elements.surgeryRestoreButton.addEventListener("click", () => {
-      if (window.confirm("把这篇文档还原成刚解析出来的排版？这次重切的改动会撤销。")) {
-        restoreSurgeryBackup();
-      }
-    });
+    elements.surgeryRestoreButton.addEventListener("click", confirmRestoreSurgery);
+    elements.outlineModelUndo.addEventListener("click", confirmRestoreSurgery);
     elements.surgeryMenu.addEventListener("click", (event) => {
       const button = event.target.closest("[data-surgery-action]");
       if (!button || button.disabled) return;
@@ -8013,6 +8224,9 @@
         state.settings.rightPanelWidth + (event.key === "ArrowLeft" ? 12 : -12),
         true
       );
+    });
+    elements.outlineModelButton.addEventListener("click", () => {
+      runOutlineModel();
     });
     elements.outlineList.addEventListener("click", (event) => {
       const item = event.target.closest("[data-block-id]");

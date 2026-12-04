@@ -50,7 +50,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=78">
+  <link rel="stylesheet" href="./styles.css?v=79">
   <title>遮词阅读器</title>
   <style>
     /* 页面切换：生词卡 → 阅读器。
@@ -314,6 +314,16 @@
         </div>
         <section class="sidebar-pane" id="outlineTabPane">
           <h2>文章目录</h2>
+          <div class="outline-model" id="outlineModel" hidden>
+            <button class="outline-model-button" id="outlineModelButton" type="button"
+              title="只把标题候选行发给已配置的 AI 接口，不发送全文">
+              让模型理一遍目录
+            </button>
+            <button class="outline-model-undo" id="outlineModelUndo" type="button" hidden>
+              还原原排版
+            </button>
+            <p class="outline-model-note" id="outlineModelNote" hidden></p>
+          </div>
           <nav class="outline-list" id="outlineList"></nav>
         </section>
         <section class="sidebar-pane" id="annotationsTabPane" hidden>
@@ -1027,12 +1037,12 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../vendor/supabase.js?v=78"></script>
-  <script src="../cloud.config.js?v=78"></script>
-  <script src="../vendor/cloud-adapter.js?v=78"></script>
-  <script src="./app.js?v=78"></script>
-  <script src="./sync.js?v=78"></script>
-  <script src="./onboard-steps.js?v=78"></script>
-  <script src="../vendor/onboard.js?v=78"></script>
+  <script src="../vendor/supabase.js?v=79"></script>
+  <script src="../cloud.config.js?v=79"></script>
+  <script src="../vendor/cloud-adapter.js?v=79"></script>
+  <script src="./app.js?v=79"></script>
+  <script src="./sync.js?v=79"></script>
+  <script src="./onboard-steps.js?v=79"></script>
+  <script src="../vendor/onboard.js?v=79"></script>
 </body>
 </html>

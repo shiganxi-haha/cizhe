@@ -974,6 +974,70 @@ body.is-resizing-panels {
   line-height: 1.6;
 }
 
+/* 目录底部的「让模型理一遍」：是个可选动作，不能抢标题的注意力，
+   所以用虚线描边 + 弱色，只在需要时才显眼。 */
+.outline-model {
+  margin: 0 0 16px;
+}
+
+.outline-model[hidden] {
+  display: none;
+}
+
+.outline-model-button {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px dashed var(--line-strong, var(--line));
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.outline-model-button:hover:not(:disabled) {
+  border-color: var(--coral);
+  background: var(--coral-soft);
+  color: var(--ink);
+}
+
+.outline-model-button:disabled {
+  cursor: progress;
+  opacity: 0.62;
+}
+
+.outline-model-note {
+  margin: 8px 0 0;
+  color: var(--faint);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.outline-model-note.is-error {
+  color: var(--coral);
+}
+
+.outline-model-undo {
+  margin-top: 8px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-family: var(--sans);
+  font-size: 10px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.outline-model-undo:hover {
+  color: var(--coral);
+}
+
 .reader-main {
   min-width: 0;
   min-height: calc(100vh - 76px);
