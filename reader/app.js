@@ -1229,7 +1229,7 @@
   // 规则推理认不出的那几类（跨栏大标题和正文同号、表头挤进目录、层级判错），
   // 单靠坐标无解，但读文字能补一部分。只发候选行，不发全文。
   const OUTLINE_MODEL_LIMIT = 240;
-  const OUTLINE_MODEL_NOISE = /^(figure|fig\.?|table|scheme|box|plate)\s*\d/i;
+  const OUTLINE_MODEL_NOISE = /^(figure|fig\.?|table|scheme|box|plate)\s*\d|^downloaded from|^brought to you by|^provided by\b/i;
 
   // 表格单元格也是「短、不带句号」的段落，混进候选会让模型把表格判成章节。
   // 这一条专门挡它们：带百分号、带 (n)、数字多于两个、以数字或符号开头、逗号成串。
@@ -1261,6 +1261,10 @@
       if (OUTLINE_MODEL_NOISE.test(text)) continue;
       if (looksLikeTableText(text)) continue;
       if (/@|doi\.org|https?:\/\//i.test(text)) continue;
+      // 多栏串行时段落会被切成一截一截。真正的章节名几乎不会小写开头，
+      // 也很少以 and / of / the 这类词起头——那是上一行的下半句。
+      if (/^[a-z]/.test(text)) continue;
+      if (/^(?:and|or|but|of|in|on|at|for|with|to|the|a|an|that|which|from|by|as|is|are|was|were|these|this|its|their|we|our)\b/i.test(text)) continue;
       maybes.push(block);
     }
     // 标题全保留，余额再给「可能漏判」的正文行
