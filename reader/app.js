@@ -5794,10 +5794,50 @@
       return -1;
     })();
 
+    // 论文大标题常常折成三五行、字号一样。其中排得满的那几行字数超过 40，就掉出了
+    // 「短行当标题」的判据，标题于是被拆成两段：目录里只剩前半句，后面跟一个碎片
+    // （「…evaluating the」+「patients」、「…and lifestyle behaviours」+「countries」）。
+    // 这里把首页第一章节之前、与最大字号同档且行距紧的连续几行整体认成标题，
+    // 排版阶段会把它们接回一条。
+    const titleRun = new Set();
+    if (firstPage && firstSectionIndex >= 0) {
+      const top = [];
+      for (const line of firstPage.lines || []) {
+        if (line.__pdfIndex >= firstSectionIndex) break;
+        const text = String(line.text || "").trim();
+        if (text.length < 2) continue;
+        if (isPdfLetterspaced(text) || looksLikeAuthorLine(text)) continue;
+        top.push(line);
+      }
+      let seed = null;
+      for (const line of top) {
+        if (String(line.text).trim().length < 12) continue;
+        if (line.__pdfSize < bodySize * 1.15) continue;
+        if (!seed || line.__pdfSize > seed.__pdfSize) seed = line;
+      }
+      if (seed) {
+        const size = seed.__pdfSize;
+        const sameSize = (line) => line && Math.abs(line.__pdfSize - size) <= 0.6;
+        // 标题行距按标题字号算（16pt 的标题行距约 18pt，用正文字高去卡会一步都扩不出去）
+        const lineGap = Math.max(bodySize * 0.9, size * 1.8);
+        const lines = firstPage.lines || [];
+        const index = lines.indexOf(seed);
+        let from = index;
+        let to = index;
+        while (from > 0 && sameSize(lines[from - 1]) && lines[from - 1].y - lines[from].y < lineGap) from -= 1;
+        while (to < lines.length - 1 && sameSize(lines[to + 1]) && lines[to].y - lines[to + 1].y < lineGap) to += 1;
+        for (let cursor = from; cursor <= to; cursor += 1) titleRun.add(lines[cursor]);
+      }
+    }
+
     const candidates = [];
     for (const line of all) {
       const text = String(line.text || "").trim();
       if (!text || text.length > 130) continue;
+      if (titleRun.has(line)) {
+        candidates.push({ line, level: 1, depth: 0, tier: 1 });
+        continue;
+      }
       if (PDF_CAPTION_LINE.test(text) || PDF_TOC_LEADER.test(text)) continue;
       if (/@|doi\.org|https?:\/\//i.test(text)) continue;
       if (!/[A-Za-z\u4e00-\u9fff]/.test(text)) continue;
