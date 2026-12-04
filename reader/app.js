@@ -143,6 +143,8 @@
     saveTimer: 0,
     toastTimer: 0,
     progressFrame: 0,
+    // 上一次选择的文件：解析出空文本时用它做「重试导入」，不用再翻文件夹
+    lastImportFile: null,
     translationRunning: false,
     translationAbort: null,
     // 上一次翻译是怎么停的（出错 / 用户停止）。finally 里会重算状态栏，
@@ -281,6 +283,7 @@
     importProgressValue: document.querySelector("#importProgressValue"),
     importProgressBar: document.querySelector("#importProgressBar"),
     importProgressDetail: document.querySelector("#importProgressDetail"),
+    importRetryButton: document.querySelector("#importRetryButton"),
     documentTitleInput: document.querySelector("#documentTitleInput"),
     pasteInput: document.querySelector("#pasteInput"),
     openPasteButton: document.querySelector("#openPasteButton"),
@@ -5302,11 +5305,12 @@
     }
   }
 
-  function setImportProgress(progress, title, detail) {
+  function setImportProgress(progress, title, detail, isError = false) {
     const percent = Math.max(0, Math.min(100, Math.round(progress * 100)));
     elements.importProgress.hidden = false;
+    elements.importProgress.classList.toggle("is-error", Boolean(isError));
     elements.importProgressTitle.textContent = title;
-    elements.importProgressValue.textContent = `${percent}%`;
+    elements.importProgressValue.textContent = isError ? "—" : `${percent}%`;
     elements.importProgressBar.style.width = `${percent}%`;
     elements.importProgressDetail.textContent = detail;
   }
@@ -6943,6 +6947,34 @@
     return { text, html: result.value, warnings: result.messages || [] };
   }
 
+  // pdf.js 的报错是英文的（Invalid PDF structure），直接摊给用户等于没说
+  function importErrorMessage(error) {
+    const raw = String(error?.message || "").trim();
+    if (/invalid pdf structure|invalidpdf|missing pdf|bad pdf/i.test(raw)) {
+      return "这个 PDF 打不开：文件可能损坏，或者只下载了一半。重试一次，或换一份文件。";
+    }
+    if (/password/i.test(raw)) {
+      return "这个 PDF 有密码保护，需要先解除密码再导入。";
+    }
+    if (/engine|engine load|pdf 引擎/i.test(raw)) {
+      return raw || "PDF 解析组件没加载起来，检查网络后重试。";
+    }
+    return raw || "无法读取这个文件";
+  }
+
+  // 导入没成时把原因和「重试导入」放到用户看得见的地方。
+  // 入口可能在文档列表页（那里的进度框是隐藏的），所以没在读文档时退回欢迎页；
+  // 正在读文档就不打断，只留提示条。
+  function presentImportFailure(title, detail) {
+    if (elements.documentView.hidden) {
+      showWelcome();
+    }
+    elements.dropZone.hidden = false;
+    setImportProgress(0, title, detail, true);
+    elements.importProgress.hidden = false;
+    elements.importRetryButton.hidden = !state.lastImportFile;
+  }
+
   async function handleFile(file) {
     if (!file) return;
     const format = detectFormat(file.name, "");
@@ -6964,14 +6996,20 @@
     }
     try {
       elements.dropZone.hidden = true;
+      elements.importRetryButton.hidden = true;
+      // 解析偶尔会卡住或吐出空文本（30 篇连跑时真遇到过），留着文件才能一键重试
+      state.lastImportFile = file;
+      const startedAt = Date.now();
       let text = "";
       let sourceFile = null;
       let sourceHtml = "";
       let pdfLayout = [];
+      let pageCount = 0;
       if (format === "pdf") {
         const parsed = await parsePdfFile(file);
         text = parsed.text;
         pdfLayout = parsed.pdfLayout || [];
+        pageCount = parsed.pageCount || 0;
         sourceFile = file;
       } else if (format === "docx") {
         const parsed = await parseDocxFile(file);
@@ -6981,15 +7019,31 @@
         setImportProgress(0.3, "正在读取文本", "正在准备阅读段落。");
         text = await file.text();
       }
+      // 读出空白就别落文档：否则用户看到一片空白，不知道是扫描件、解析超时还是点错了
+      if (!String(text || "").replace(/\s+/g, "")) {
+        console.warn("[import] 没有读出文字", {
+          file: file.name,
+          pages: pageCount,
+          blocks: pdfLayout.length,
+          ms: Date.now() - startedAt
+        });
+        presentImportFailure(
+          "没有读出文字",
+          format === "pdf"
+            ? "这篇 PDF 可能是扫描件，或者解析时超时了。点下面「重试导入」再来一次；还是不行就换一份带文本层的 PDF。"
+            : "这个文件里没有可读的文字，换一份再试。"
+        );
+        showToast("没有读出文字，可能是扫描件或解析超时", 5200);
+        return;
+      }
       const title = file.name.replace(/\.(txt|md|markdown|pdf|docx)$/i, "");
       await openDocumentText({ title, text, format, sourceFile, sourceHtml, pdfLayout });
       showToast("文档已导入");
       hideImportProgress(350);
     } catch (error) {
-      setImportProgress(0, "导入失败", error?.message || "无法读取这个文件");
-      showToast(error?.message || "无法读取这个文件", 5000);
-      elements.dropZone.hidden = false;
-      elements.importProgress.hidden = false;
+      const message = importErrorMessage(error);
+      presentImportFailure("导入失败", message);
+      showToast(message, 5000);
     } finally {
       if (!elements.documentView.hidden) {
         elements.dropZone.hidden = false;
@@ -8465,6 +8519,10 @@
       }, 140);
     }, { passive: true });
     elements.chooseFileButton.addEventListener("click", () => elements.fileInput.click());
+    elements.importRetryButton.addEventListener("click", () => {
+      if (!state.lastImportFile) return;
+      handleFile(state.lastImportFile);
+    });
     elements.fileInput.addEventListener("change", () => {
       handleFile(elements.fileInput.files[0]);
       elements.fileInput.value = "";
