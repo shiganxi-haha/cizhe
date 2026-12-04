@@ -145,6 +145,9 @@
     progressFrame: 0,
     translationRunning: false,
     translationAbort: null,
+    // 上一次翻译是怎么停的（出错 / 用户停止）。finally 里会重算状态栏，
+    // 不记下来就会被冲成「尚未翻译」，用户以为白翻了一场。
+    translationNotice: null,
     qaStreaming: false,
     qaAbort: null,
     pendingAnnotationSelection: null,
@@ -3205,42 +3208,24 @@
       ? "继续翻译"
       : "翻译全文";
     if (state.translationRunning) return;
-    elements.translationStatus.textContent = !blocks.length
+    const progress = !blocks.length
       ? (skipped ? `全部 ${skipped} 段都标记了不翻` : "没有可翻译段落")
       : translated
         ? `${translated} / ${blocks.length} 段已翻译${skipped ? ` · ${skipped} 段不翻` : ""}`
         : skipped
           ? `尚未翻译 · ${skipped} 段不翻`
           : "尚未翻译";
+    const notice = state.translationNotice &&
+      state.translationNotice.docId === state.document?.id
+      ? state.translationNotice.text
+      : "";
+    // 上次是中断停下的，把原因留在状态栏：只亮几秒的提示条容易被错过
+    elements.translationStatus.textContent = notice
+      ? (translated ? `${notice} · ${progress}` : notice)
+      : progress;
   }
 
-  async function translateBlockBatch(blocks, signal) {
-    const system = `你是专业英文到简体中文翻译器。
-把输入的每个段落按英文原句准确翻译成简体中文，并保持原意、语气和专业术语。
-只返回合法 JSON，不要 Markdown，不要解释：
-{"items":[{"id":"段落ID","sentences":[{"source":"英文原句","target":"中文译句"}]}]}
-要求：
-1. id 必须与输入完全一致。
-2. 每个段落都返回，不合并、不遗漏段落。
-3. sentences 必须按原文顺序覆盖整段，每项对应一个英文句子；不能把整段塞进一个句子，除非它本来只有一句。
-4. source 尽量逐字保留输入原文，只修正明确的 PDF 提取错误，如多余空格、断词和错位上下标；不确定时保持原样。
-5. 一句英文可以翻译成多句中文，但必须放在同一个 target 中。不要合并两个 source。
-6. 标题也要翻译，但不要增加 Markdown 符号。
-7. 不要添加译注、总结或解释。`;
-    const content = await requestChatCompletion([
-      { role: "system", content: system },
-      {
-        role: "user",
-        content: JSON.stringify({
-          targetLanguage: "简体中文",
-          paragraphs: blocks.map((block, index) => ({
-            id: String(index + 1),
-            text: block.text
-          }))
-        })
-      }
-    ], Math.max(1800, blocks.length * 760), state.api, signal);
-    const parsed = parseModelJson(content);
+  function translatePayloadBlocks(parsed, blocks) {
     if (!Array.isArray(parsed.items)) throw new Error("翻译结果缺少 items 数组");
     const byId = new Map(parsed.items.map((item) => [String(item.id), item]));
     return blocks.map((block, index) => {
@@ -3278,6 +3263,49 @@
     });
   }
 
+  async function translateBlockBatch(blocks, signal) {
+    const system = `你是专业英文到简体中文翻译器。
+把输入的每个段落按英文原句准确翻译成简体中文，并保持原意、语气和专业术语。
+只返回合法 JSON，不要 Markdown，不要解释：
+{"items":[{"id":"段落ID","sentences":[{"source":"英文原句","target":"中文译句"}]}]}
+要求：
+1. id 必须与输入完全一致。
+2. 每个段落都返回，不合并、不遗漏段落。
+3. sentences 必须按原文顺序覆盖整段，每项对应一个英文句子；不能把整段塞进一个句子，除非它本来只有一句。
+4. source 尽量逐字保留输入原文，只修正明确的 PDF 提取错误，如多余空格、断词和错位上下标；不确定时保持原样。
+5. 一句英文可以翻译成多句中文，但必须放在同一个 target 中。不要合并两个 source。
+6. 标题也要翻译，但不要增加 Markdown 符号。
+7. 不要添加译注、总结或解释。`;
+    const retryHint = `
+
+注意：你上一次的回答不是合法 JSON（或缺少 items）。这次只输出一个 JSON 对象本身，
+不要 Markdown 代码块、不要前缀后缀、不要换行之外的任何说明。`;
+    const payload = JSON.stringify({
+      targetLanguage: "简体中文",
+      paragraphs: blocks.map((block, index) => ({
+        id: String(index + 1),
+        text: block.text
+      }))
+    });
+    const baseTokens = Math.max(1800, blocks.length * 760);
+    let lastError = null;
+    // 一批回答坏了就整篇停下太亏（Science 三栏的 Vassar、Mayer 常在第 3 批踩到）：
+    // 先按原样重问一次，第二次还坏才把错误交给上层决定「跳过这一批」。
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const content = await requestChatCompletion([
+        { role: "system", content: attempt ? system + retryHint : system },
+        { role: "user", content: payload }
+      ], attempt ? Math.min(8000, Math.round(baseTokens * 1.6)) : baseTokens, state.api, signal);
+      try {
+        return translatePayloadBlocks(parseModelJson(content), blocks);
+      } catch (error) {
+        if (error?.name === "AbortError") throw error;
+        lastError = error;
+      }
+    }
+    throw lastError || new Error("模型没有返回有效 JSON");
+  }
+
   async function translateDocument() {
     if (!state.document || state.translationRunning) return;
     if (!isApiConfigured()) {
@@ -3301,8 +3329,10 @@
       return;
     }
 
+    const docId = state.document.id;
     state.translationRunning = true;
     state.translationAbort = new AbortController();
+    state.translationNotice = null;
     syncTranslationControls();
     // 一次请求能翻多少段是配置项，进度里要把「还要发几次请求、大概多久」说清楚，
     // 否则长篇文档看起来像卡住了。
@@ -3318,7 +3348,10 @@
       );
     }
     let completed = 0;
-    let failedBatches = 0;
+    // 未返回的段落数（不是批次数：一批里也可能只丢一段）
+    let failedBlocks = 0;
+    let consecutiveFailures = 0;
+    let lastBatchError = null;
     try {
       for (let index = 0; index < missing.length; index += batchSize) {
         if (state.translationAbort.signal.aborted) throw new DOMException("Aborted", "AbortError");
@@ -3327,10 +3360,26 @@
         const leftMinutes = ((totalBatches - batchNo + 1) * perBatchSec) / 60;
         const leftLabel = leftMinutes < 1 ? "不到 1 分钟" : `约 ${Math.ceil(leftMinutes)} 分钟`;
         elements.translationStatus.textContent = `正在翻译 ${Math.min(index + batch.length, missing.length)} / ${missing.length} · 第 ${batchNo}/${totalBatches} 批 · 还剩${leftLabel}`;
-        const results = await translateBlockBatch(batch, state.translationAbort.signal);
+        let results = null;
+        try {
+          results = await translateBlockBatch(batch, state.translationAbort.signal);
+        } catch (batchError) {
+          if (batchError?.name === "AbortError") throw batchError;
+          // 一批坏了不该把整篇拖停：记下这几段，接着翻下一批，最后一起提示。
+          lastBatchError = batchError;
+          failedBlocks += batch.length;
+          consecutiveFailures += 1;
+          // 但要是连续两批都失败、而且一段都没翻成，基本是 key、地址或额度的问题，
+          // 再翻下去只是把同一份错误重放几十遍。
+          if (!completed && consecutiveFailures >= 2) throw batchError;
+          elements.translationStatus.textContent =
+            `第 ${batchNo}/${totalBatches} 批没返回，跳过它继续翻后面的`;
+          continue;
+        }
+        consecutiveFailures = 0;
         for (const item of results) {
           if (!item.text) {
-            failedBatches += 1;
+            failedBlocks += 1;
             continue;
           }
           const key = translationCacheKey(item.block);
@@ -3355,15 +3404,20 @@
         setTranslationMode("paired");
         showToast(`已翻译 ${completed} 个段落并保存到本机`);
       } else {
-        throw new Error("模型没有返回可用译文");
+        throw lastBatchError || new Error("模型没有返回可用译文");
       }
-      if (failedBatches) showToast(`有 ${failedBatches} 个段落未返回，可稍后继续翻译`, 4500);
+      if (failedBlocks) {
+        showToast(`有 ${failedBlocks} 个段落未返回，点「继续翻译」可补上`, 5200);
+      }
     } catch (error) {
       if (error?.name === "AbortError") {
-        elements.translationStatus.textContent = `已停止，完成 ${completed} 段`;
+        state.translationNotice = { docId, text: "已停止" };
         showToast("翻译已停止，已完成的译文会保留");
       } else {
-        elements.translationStatus.textContent = "翻译暂停";
+        state.translationNotice = {
+          docId,
+          text: `翻译中断：${formatApiError(error)}`
+        };
         showToast(formatApiError(error), 5000);
       }
     } finally {
