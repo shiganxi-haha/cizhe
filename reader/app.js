@@ -6232,6 +6232,18 @@
     const minX = Math.min(...boxes.map((box) => box.left));
     const maxX = Math.max(...boxes.map((box) => box.right));
     const span = maxX - minX;
+    // 门槛用的宽度不能取原始 max-min：一页里只要有一行伸到页边外（图注、竖排字、
+    // 旋转过的标签）就会把 span 撑大，按比例算出来的栏缝门槛跟着变高，真栏缝被漏掉。
+    // 取 3%–97% 分位当作「正文版心宽度」，原始 minX/maxX 仍用于分栏边界。
+    const quantile = (values, ratio) => {
+      const sorted = [...values].sort((left, right) => left - right);
+      const index = Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * ratio)));
+      return sorted[index];
+    };
+    const guardSpan = Math.max(
+      1,
+      quantile(boxes.map((box) => box.right), 0.97) - quantile(boxes.map((box) => box.left), 0.03)
+    );
     if (span < 120) return null;
 
     // 栏缝统计只看「像正文」的行：插图里的坐标轴标签、图例是成片的短小字，
@@ -6240,7 +6252,7 @@
     const probeFlags = lines.map((line, index) => {
       const box = boxes[index];
       const width = box.right - box.left;
-      return (line.height || 0) >= probeHeight * 0.85 || width >= span * 0.22;
+      return (line.height || 0) >= probeHeight * 0.85 || width >= guardSpan * 0.22;
     });
     const probeCount = probeFlags.filter(Boolean).length;
     if (probeCount < 6) return null;
@@ -6278,13 +6290,14 @@
     }
     if (start >= 0) gaps.push([start + minX, size + minX]);
 
-    const minGap = Math.max(8, span * 0.02);
+    // 栏缝宽度的门槛按「版心宽度」算（12pt 栏缝在 490pt 版心里是 2.4%）。
+    const minGap = Math.max(8, guardSpan * 0.02);
     // 页边留白不算栏缝；但门槛不能太靠里，三栏页的第一条缝就在 1/3 处
     const candidates = gaps
       .filter(([left, right]) =>
         right - left >= minGap &&
-        left > minX + span * 0.12 &&
-        right < maxX - span * 0.12
+        left > minX + guardSpan * 0.12 &&
+        right < maxX - guardSpan * 0.12
       )
       .map(([left, right]) => ({ left, right, center: (left + right) / 2 }))
       .sort((left, right) => left.left - right.left);
@@ -6293,7 +6306,7 @@
     const gutters = [];
     for (const gap of candidates) {
       const last = gutters[gutters.length - 1];
-      if (last && gap.left - last.right < Math.max(6, span * 0.012)) {
+      if (last && gap.left - last.right < Math.max(6, guardSpan * 0.012)) {
         last.right = Math.max(last.right, gap.right);
         last.center = (last.left + last.right) / 2;
         continue;
@@ -6303,7 +6316,7 @@
     if (!gutters.length) return null;
 
     // 每条缝两侧都要放得下一栏正文，否则那是插图的留白、不是栏缝
-    const minColumn = Math.max(48, span * 0.22);
+    const minColumn = Math.max(48, guardSpan * 0.22);
     const kept = [];
     let edge = minX;
     for (const gutter of gutters) {
@@ -6358,6 +6371,128 @@
     }
 
     return { gutters: kept, centers: bounds, count: kept.length + 1 };
+  }
+
+  // 表格页不能按栏读：表格的行本来就是「几个短格子 + 点线」横在一行上，
+  // 递归分栏之后每格都成了独立一段（一页表切出上百块），也躲开了表格行标记。
+  // 判据是「同一基线上三块以上、每块都远窄于栏宽」的横排出现四次以上。
+  function pdfTableHeavyPage(lines) {
+    if (lines.length < 20) return false;
+    const bodySize = median(lines.map((line) => line.height || 0)) || 10;
+    const span = Math.max(...lines.map((line) => pdfLineSpan(line).right)) -
+      Math.min(...lines.map((line) => pdfLineSpan(line).left));
+    if (span < 120) return false;
+    const tolerance = Math.max(2.4, bodySize * 0.55);
+    const bands = [];
+    for (const line of [...lines].sort((left, right) => right.y - left.y)) {
+      const band = bands[bands.length - 1];
+      if (band && Math.abs(band.y - line.y) <= tolerance) band.items.push(line);
+      else bands.push({ y: line.y, items: [line] });
+    }
+    let rows = 0;
+    for (const band of bands) {
+      // 表格行旁边常常还有一栏正文并行（页面下半部分是表、上半部分是正文），
+      // 所以不要求整行都是窄块，只要求「三个以上的窄块、加起来仍不到半页宽」。
+      const narrows = band.items
+        .map((line) => pdfLineSpan(line))
+        .map((box) => box.right - box.left)
+        .filter((width) => width < span * 0.25);
+      if (narrows.length < 3) continue;
+      const total = narrows.reduce((sum, width) => sum + width, 0);
+      if (total < span * 0.45) rows += 1;
+    }
+    return rows >= 4;
+  }
+
+  // 一页的阅读顺序：先按栏缝切栏，栏内再按大空白切段，最后逐段从上到下。
+  // 只拿「整页最宽的一条缝」分栏时，被宽图或跨两栏的摘要挡住的那条缝找不到，
+  // 那一栏的正文就会和左边一栏按同一个 y 交错拼进同一行（「…for label patients.
+  // Specifically, for patients…」）。改成逐层递归：每一层只看自己这块里的空白，
+  // 跨栏的宽行用来分隔上下两块，不再参与排序。
+  function orderPdfRegion(lines, depth, found) {
+    const plain = (list) => [...list].sort((a, b) => b.y - a.y || a.left - b.left);
+    const decorated = lines
+      .map((line) => {
+        const { left, right } = pdfLineSpan(line);
+        return { ...line, left, right, center: (left + right) / 2 };
+      });
+    if (decorated.length < 3 || depth > 4) return plain(decorated);
+
+    const layout = detectPdfGutters(decorated);
+    if (layout && layout.gutters && layout.gutters.length) {
+      const gutters = layout.gutters;
+      for (const gutter of gutters) found.push(gutter);
+      const isWide = (line) => gutters.some(
+        (gutter) => line.left < gutter.left - 2 && line.right > gutter.right + 2
+      );
+      const laneOf = (line) => {
+        let index = 0;
+        while (index < gutters.length && line.center >= gutters[index].center) index += 1;
+        return index;
+      };
+      const wides = decorated.filter(isWide);
+      if (!wides.length) {
+        const lanes = Array.from({ length: gutters.length + 1 }, () => []);
+        for (const line of decorated) lanes[laneOf(line)].push(line);
+        return lanes.flatMap((lane) => orderPdfRegion(lane, depth + 1, found));
+      }
+      // 这一层有跨栏的行（通栏图注、跨两栏的摘要）：退回「按带读」的老办法，
+      // 跨栏行把两侧正文隔开。不往栏里递归——跨栏行的纵向范围里还夹着别的栏的行，
+      // 递归时既可能被两次收进来（整段重复），也可能一次都没收（整段丢掉）。
+      return orderPdfSegment(decorated, layout);
+    }
+
+    // 没有栏缝：在最大的横向空白处切开，上下各自递归。纯单栏页切出来的顺序
+    // 与「整块按 y 从上到下」相同，只是让上半页有机会再单独找栏缝。
+    if (decorated.length >= 8) {
+      const sorted = plain(decorated);
+      const bodyHeight = median(decorated.map((line) => line.height || 0)) || 10;
+      const minGap = Math.max(bodyHeight * 1.6, 14);
+      let cut = -1;
+      let best = 0;
+      for (let index = 1; index < sorted.length; index += 1) {
+        const gap = sorted[index - 1].y - sorted[index].y;
+        if (gap >= minGap && gap > best) {
+          best = gap;
+          cut = index;
+        }
+      }
+      if (cut > 0) {
+        return [
+          ...orderPdfRegion(sorted.slice(0, cut), depth + 1, found),
+          ...orderPdfRegion(sorted.slice(cut), depth + 1, found)
+        ];
+      }
+    }
+    return plain(decorated);
+  }
+
+  // 用本页递归里找到的全部栏缝统一标栏位：跨缝的行是 "wide"，其余记第几栏。
+  // 同一个栏缝在不同区域里测得会差几 pt，按中心距合并成一条。
+  function labelPdfColumns(lines, gutters) {
+    const merged = [];
+    for (const gutter of [...gutters].sort((left, right) => left.center - right.center)) {
+      const last = merged[merged.length - 1];
+      const slack = Math.max(6, gutter.right - gutter.left);
+      if (last && Math.abs(last.center - gutter.center) < slack) {
+        last.left = Math.min(last.left, gutter.left);
+        last.right = Math.max(last.right, gutter.right);
+        last.center = (last.left + last.right) / 2;
+        continue;
+      }
+      merged.push({ ...gutter });
+    }
+    return lines.map((line) => {
+      const { left, right } = pdfLineSpan(line);
+      const wide = !merged.length || merged.some(
+        (gutter) => left < gutter.left - 2 && right > gutter.right + 2
+      );
+      if (wide) return { ...line, left, right, column: "wide" };
+      const center = (left + right) / 2;
+      let lane = 0;
+      while (lane < merged.length && center >= merged[lane].center) lane += 1;
+      return { ...line, left, right, column: `c${lane}` };
+    });
   }
 
   // 栏位用 "c0"/"c1"/"c2" 表示，跨过任意一条栏缝的块是 "wide"。
@@ -6591,10 +6726,19 @@
       return frontMatter.size ? [...body].sort((a, b) => b.y - a.y) : body;
     }
     const ordered = [];
+    const guttersFound = [];
+    const tableHeavy = pdfTableHeavyPage(body);
     for (const segment of splitPdfSegments(body)) {
-      ordered.push(...orderPdfSegment(segment, detectPdfGutters(segment)));
+      if (tableHeavy) {
+        // 表格页按老办法整页分栏，不再往栏里递归——表格要按行读，不是按栏读
+        const layout = detectPdfGutters(segment);
+        if (layout) for (const gutter of layout.gutters) guttersFound.push(gutter);
+        ordered.push(...orderPdfSegment(segment, layout));
+      } else {
+        ordered.push(...orderPdfRegion(segment, 0, guttersFound));
+      }
     }
-    return ordered;
+    return labelPdfColumns(ordered, guttersFound);
   }
 
   function pdfLayoutBounds(lines) {
@@ -7014,6 +7158,9 @@
       // 就成了一个正文中间冒出来的二级标题。判据：同一基线上同栏还有别的块，
       // 且这一行只有一个词 —— 那不是标题，是被切出来的词。
       if ((line.__pdfMates || 0) >= 2 && !/\s/.test(String(line.text || "").trim())) continue;
+      // 一个小写词还带句号（"…see Supplementary / materials."）：那是排版把正文切开
+      // 留下的半个词，不是章节名。真实标题不会是小写单词加句号。
+      if (/^[a-z]/.test(text) && !/\s/.test(text) && /[.]$/.test(text)) continue;
       if (line.__pdfRepeat >= 3 && !section && !depth) continue;
       // 比正文还小的「章节名」是版权页/补充材料里的栏目，不该进目录。
       // 字号小一大截的行（表格行、文献条目、图注）连编号都不作数。
@@ -7316,19 +7463,34 @@
           // 通栏标题折成三行、行间又混进正文时（双栏页的阅读顺序会这样），
           // 上一行不是标题，「接上一行」就接不上。这时沿 layout 往回找最近一个
           // 同字号、横向重叠的标题块，把它接上去——否则目录里是三条半截标题。
+          // 折行标题的下一行，未必「紧挨着上一行」：标题在几栏之间居中排，
+          // 末行会被分到另一栏，基线也可能和旁边的短标记重合。所以接不上时
+          // 沿 layout 回看最近同字号的标题块（含正在接的那一块）再接一次。
           let adopted = null;
-          if (!headingTail) {
+          {
             const ownSpan = { left: pdfLineSpan(line).left, right: pdfLineSpan(line).right };
             const ownSize = line.height || 0;
+            const pool = [];
+            if (headingTail && headingTail.block) pool.push(headingTail.block);
             for (let back = layout.length - 1; back >= 0 && back >= layout.length - 6; back -= 1) {
-              const block = layout[back];
-              if (block.type !== "heading" || block.page !== page) continue;
+              pool.push(layout[back]);
+            }
+            for (const block of pool) {
+              if (!block || block.type !== "heading" || block.page !== page) continue;
               if (!block.bounds || Math.abs((block.__headingSize || 0) - ownSize) > 1.6) continue;
               // 上一行标题得是「排满了才折行」的那种：Abstract、Introduction 这类
               // 短标题居左排一小截，后面的章节名不能被接上去。
               if (block.bounds.width < contentWidth * 0.3) continue;
-              if (pdfLineSpan(line).right - pdfLineSpan(line).left < contentWidth * 0.2) continue;
+              const ownWidth = ownSpan.right - ownSpan.left;
+              // 短行默认不接：短标题排一小截就结束了。唯一的例外是上文那一行本身
+              // 就是大字号论文标题（正文 1.5 倍以上）——标题折下来的末行常常只有
+              // 一两个词、还被排版挤到一边（"…Cannabinoid CB2 / Receptors"）。
+              if (ownWidth < contentWidth * 0.2 &&
+                (block.__headingSize || 0) < bodyHeight * 1.5) continue;
               if (/[.。!?！？]$/.test(block.text)) continue;
+              // 回看接续比「紧挨着上一行」宽得多，必须挡住真正的下一个章节：
+              // 「2.1 General information」不能接到「2 Materials and methods」后面。
+              if (/^\d+(?:\.\d+)*\.?\s/.test(String(line.text || "").trim())) continue;
               const blockSpan = { left: block.bounds.x, right: block.bounds.x + block.bounds.width };
               if (pdfSpanOverlap(blockSpan, ownSpan) < 0.6) continue;
               const blockTop = block.bounds.y + block.bounds.height;
@@ -7340,6 +7502,7 @@
           if (adopted) {
             adopted.text = `${adopted.text} ${line.text}`.replace(/\s+/g, " ").trim();
             adopted.bounds = pdfUnionBounds(adopted.bounds, pdfLayoutBounds([line]));
+            headingRun = { block: adopted, lines: [line] };
           } else {
             flush();
             push("heading", line.text, headingLevel, [line]);
