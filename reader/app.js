@@ -6373,15 +6373,37 @@
     return { gutters: kept, centers: bounds, count: kept.length + 1 };
   }
 
-  // 表格页不能按栏读：表格的行本来就是「几个短格子 + 点线」横在一行上，
-  // 递归分栏之后每格都成了独立一段（一页表切出上百块），也躲开了表格行标记。
-  // 判据是「同一基线上三块以上、每块都远窄于栏宽」的横排出现四次以上。
-  function pdfTableHeavyPage(lines) {
-    if (lines.length < 20) return false;
+  // 表格里的点线（"......"、"———"）是独立的一格，既不是字，也不该拼进行文本。
+  const PDF_DOTTED_CELL = /^[.·•…\-_—–]{2,}$/;
+
+  // 章节标题（尤其 "REFERENCES AND NOTES"）不能并进表格：一旦加了 " | "，
+  // 整块就匹配不上章节词，目录里会丢掉这一节。作者行常常和 Abstract 落在
+  // 同一基线上（首页作者信息被 PDF 拆成「名字 / 上标 / 逗号」几块），
+  // 所以这几类固定章节名要单独挡一下。
+  const PDF_TABLE_HEADING_LIKE = /^(?:\d+(?:\.\d+)*\.?\s+)?(?:abstract|introduction|background|objectives?|aims?|methods?|materials?(?:\s+and\s+methods)?|results?|discussion|conclusions?|references?(?:\s+and\s+notes)?|bibliography|literature cited|works cited|acknowledge?ments?|declarations?|additional information|funding|author contributions?|data availability(?:\s+statement)?|ethics(?:\s+statement)?|conflicts? of interest|competing interests|supporting information|supplementary material|generative ai statement)(?:[\s:(].*)?$/i;
+
+  // 一格内容是数字为主，还是像句子。表格的格子几乎都是数字、括号百分比，
+  // 正文句子不会——这是「点线表」和「无点线表」都能用的一条判据。
+  function pdfTableCellDensity(text) {
+    const chars = String(text || "").replace(/\s+/g, "");
+    if (!chars) return 0;
+    return chars.replace(/[^\d]/g, "").length / chars.length;
+  }
+
+  // 表格的行在 PDF 里本来就是「几个格子横排在同一基线上」。递归分栏会把这些
+  // 格子当成不同栏的正文，一张表被拆成左右两半（左半表全部行、右半表全部行），
+  // 或者一页表切出上百块。这里先把同一基线上的格子拼回一行（"a | b | c"），
+  // 再交给后面的流程——横跨栏缝的一行会被当成通栏行，表格区于是按 y 读，
+  // 不再按栏读。点线表和无点线表走的是同一条路：不看点线，只看并排与内容。
+  function mergePdfTableRows(lines) {
+    if (lines.length < 10) return lines;
     const bodySize = median(lines.map((line) => line.height || 0)) || 10;
-    const span = Math.max(...lines.map((line) => pdfLineSpan(line).right)) -
-      Math.min(...lines.map((line) => pdfLineSpan(line).left));
-    if (span < 120) return false;
+    const boxes = lines.map(pdfLineSpan);
+    const minX = Math.min(...boxes.map((box) => box.left));
+    const maxX = Math.max(...boxes.map((box) => box.right));
+    const span = Math.max(1, maxX - minX);
+    if (span < 120) return lines;
+
     const tolerance = Math.max(2.4, bodySize * 0.55);
     const bands = [];
     for (const line of [...lines].sort((left, right) => right.y - left.y)) {
@@ -6389,19 +6411,224 @@
       if (band && Math.abs(band.y - line.y) <= tolerance) band.items.push(line);
       else bands.push({ y: line.y, items: [line] });
     }
-    let rows = 0;
-    for (const band of bands) {
-      // 表格行旁边常常还有一栏正文并行（页面下半部分是表、上半部分是正文），
-      // 所以不要求整行都是窄块，只要求「三个以上的窄块、加起来仍不到半页宽」。
-      const narrows = band.items
-        .map((line) => pdfLineSpan(line))
-        .map((box) => box.right - box.left)
-        .filter((width) => width < span * 0.25);
-      if (narrows.length < 3) continue;
-      const total = narrows.reduce((sum, width) => sum + width, 0);
-      if (total < span * 0.45) rows += 1;
+
+    const rows = bands.map((band) => {
+      const cells = band.items
+        .filter((line) => !PDF_DOTTED_CELL.test(String(line.text || "").trim()))
+        .filter((line) => String(line.text || "").trim())
+        .sort((left, right) => pdfLineSpan(left).left - pdfLineSpan(right).left);
+      const text = cells.map((line) => String(line.text || "").trim()).join(" ");
+      const cellBoxes = cells.map(pdfLineSpan);
+      const widths = cellBoxes.map((box) => box.right - box.left);
+      const longCells = cells.filter((line) => String(line.text || "").trim().length > 40).length;
+      const headingLike = cells.some((line) => {
+        const cell = String(line.text || "").trim();
+        return cell.length <= 40 && PDF_TABLE_HEADING_LIKE.test(cell);
+      });
+      // 同一基线上字号差一大截：一边是标题（或正文），一边是表格小字。
+      // 那不是一行格子——标题被并进表格行就丢了（Lu 的 "Nonlinear target-volume…"）。
+      const cellHeights = cells.map((line) => line.height || 0);
+      const tall = cellHeights.length ? Math.max(...cellHeights) : 0;
+      const short = cellHeights.length ? Math.min(...cellHeights) : 0;
+      const bigCell = tall >= bodySize * 1.15 && short > 0 && tall / short >= 1.3;
+      const plainRow = headingLike || bigCell;
+      // 「像格子」：一行里数字密密麻麻；或者两格以上、每格都远窄于版心且都很短。
+      // 三栏正文也是三块并排，但每块都是一整句、字数远超 40，靠「每块都短」
+      // 就排除掉了。等宽的表格列（列宽一样）也算：三格以上就不用再要求列宽参差。
+      const variance = widths.length > 1 ? Math.max(...widths) / Math.max(1, Math.min(...widths)) : 1;
+      return {
+        band,
+        cells,
+        headingLike,
+        plainRow,
+        dense: !plainRow && pdfTableCellDensity(text) >= 0.18,
+        narrow: cells.length >= 2 &&
+          widths.every((width) => width < span * 0.45) &&
+          longCells === 0 &&
+          (variance >= 1.5 || cells.length >= 3 || cells.some((line) => pdfTableCellDensity(line.text) >= 0.18)),
+        width: cellBoxes.length
+          ? Math.max(...cellBoxes.map((box) => box.right)) -
+            Math.min(...cellBoxes.map((box) => box.left))
+          : 0
+      };
+    });
+    for (const row of rows) row.seed = row.cells.length > 0 && (row.dense || row.narrow);
+    // 只有「并排的格子」才算表格的种子。单格的行哪怕数字再多也不认：论文正文里
+    // 「62.3%（38/61）」这样的行到处都是，一行一块会把整段正文拆成一行一块。
+    // 双栏页左右两栏的正文行常常正好落在同一基线上，两块各占半页、中间是栏缝——
+    // 那不是并排的格子，不认。
+    // 再加一条：格子的左边界得在别的行里重复出现（真的成列）。作者行、单位行也会
+    // 被 PDF 拆成「名字 / 上标 / 逗号」几块，短、窄、参差，看着像表格，但它们只在
+    // 一行里出现，没有列。
+    const alignTolerance = Math.max(1.6, bodySize * 1.4);
+    const seedRows = rows.filter((row) => row.cells.length >= 2 && row.seed && !row.plainRow);
+    const leftsOf = (row) => row.cells.map((line) => pdfLineSpan(line).left);
+    // 真的「成列」的左边界：同一条 x 上至少两行都有窄格。宽格（整栏正文）不算，
+    // 否则右栏正文一堆行都是同一个左边，会被当成表格的一列。
+    const columnVotes = new Map();
+    const voteKey = (left) => Math.round(left / alignTolerance);
+    for (const row of seedRows) {
+      for (const cell of row.cells) {
+        const box = pdfLineSpan(cell);
+        if (box.right - box.left >= span * 0.35) continue;
+        const key = voteKey(box.left);
+        columnVotes.set(key, (columnVotes.get(key) || 0) + 1);
+      }
     }
-    return rows >= 4;
+    const columnKeys = new Set(
+      [...columnVotes.entries()].filter(([, count]) => count >= 2).map(([key]) => key)
+    );
+    const inColumn = (cell) => columnKeys.has(voteKey(pdfLineSpan(cell).left));
+    for (const row of rows) row.core = false;
+    for (const row of seedRows) {
+      const own = leftsOf(row);
+      const twoColumnText = row.cells.length === 2 && row.cells.some((line) => {
+        const box = pdfLineSpan(line);
+        return box.right - box.left >= span * 0.4;
+      });
+      if (twoColumnText) continue;
+      // 一行格子里只要有一格不在列上（旁边那一栏的正文正好同基线），这一带就不能
+      // 当表格行合并——否则那一栏的正文和标题会被拼进表格（Lu 第 4 页）。
+      if (!row.cells.every(inColumn)) continue;
+      // 格子里出现以句号收尾的长句，说明那是旁边一栏的正文被同基线带上来了
+      const sentenceCell = row.cells.some((cell) => {
+        const text = String(cell.text || "").trim();
+        return text.length > 25 && /[.;]$/.test(text);
+      });
+      if (sentenceCell) continue;
+      const aligned = seedRows.some((other) => {
+        if (other === row) return false;
+        const theirs = leftsOf(other);
+        return own.filter((x) => theirs.some((y) => Math.abs(x - y) <= alignTolerance)).length >= 2;
+      });
+      row.core = aligned;
+    }
+
+    // 表格区里还有几行不是「数字格」：表头、分组标题、总计行。它们紧挨着种子，
+    // 本身短、窄、不带句末标点——按这个认，不按距离往外扩：正文段落的第一行
+    // 也短也宽，一旦被吞成表格行，整页正文都会被拆成一行一块。
+    const rowSpan = (row) => {
+      const boxes = row.cells.map(pdfLineSpan);
+      return boxes.length
+        ? { left: Math.min(...boxes.map((box) => box.left)), right: Math.max(...boxes.map((box) => box.right)) }
+        : null;
+    };
+    const isCaption = (row) => {
+      if (row.plainRow) return false;
+      const text = row.cells.map((line) => String(line.text || "").trim()).join(" ").trim();
+      if (!text || text.length > 60) return false;
+      if (row.width > span * 0.55) return false;
+      return !/[.;:]$/.test(text);
+    };
+    const inTable = new Array(rows.length).fill(false);
+    for (let index = 0; index < rows.length; index += 1) inTable[index] = Boolean(rows[index].core);
+    // 两遍：第二遍才看得到第一遍刚认进来的那一行（"Age group" 要借 "(years)" 的外框）。
+    for (let pass = 0; pass < 2; pass += 1) {
+      let changed = false;
+      for (let index = 0; index < rows.length; index += 1) {
+        if (inTable[index] || !isCaption(rows[index])) continue;
+        const own = rowSpan(rows[index]);
+        const touches = (neighbor) => {
+          const other = neighbor && rowSpan(neighbor);
+          return Boolean(other) && own.right > other.left - 1 && own.left < other.right + 1;
+        };
+        // 还得和表格横向重叠：右栏正文、折行标题的 left 落在表格外面，
+        // 它们只是碰巧和表格某一行同基线，不能算表头（Lu 第 4 页）。
+        const above = index > 0 && inTable[index - 1] && rows[index - 1].core && touches(rows[index - 1]);
+        const below = index < rows.length - 1 && inTable[index + 1] && rows[index + 1].core &&
+          touches(rows[index + 1]);
+        // 一种例外：表头第一列的组名被单独抬高几像素（"Age group" 在 "(years)" 上方，
+        // 右边几格在下一行）。它和紧邻那一行横向不重叠，却正好落在表格区左边界上，
+        // 按「附近表格行的外框」再认一次。只对单格行网开一面：多格的图注/正文仍要求
+        // 与表格严格横向重叠（Lu 第 4 页的折行标题就是这么挡住的）。
+        const regionOf = (center) => {
+          let left = Infinity;
+          let right = -Infinity;
+          for (let k = -2; k <= 2; k += 1) {
+            const other = rows[center + k];
+            if (center + k === index || !other || !inTable[center + k] || !other.cells.length) continue;
+            if (Math.abs(other.band.y - rows[index].band.y) > bodySize * 2.2) continue;
+            const box = rowSpan(other);
+            if (!box) continue;
+            left = Math.min(left, box.left);
+            right = Math.max(right, box.right);
+          }
+          return left === Infinity ? null : { left, right };
+        };
+        const inRegion = (region) => Boolean(region) &&
+          own.right > region.left - 2 && own.left < region.right + 2;
+        const lone = rows[index].cells.length === 1;
+        const nearAbove = index > 0 && inTable[index - 1] ? regionOf(index - 1) : null;
+        const nearBelow = index < rows.length - 1 && inTable[index + 1] ? regionOf(index + 1) : null;
+        if (above || below || (lone && (inRegion(nearAbove) || inRegion(nearBelow)))) {
+          inTable[index] = true;
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+
+    if (!inTable.some(Boolean)) return lines;
+
+    // 表格区里按「行组」输出：连续的非数字带（跨两行的表头、分组标题）并成一组，
+    // 数字带各自一组。组内按「列」分桶、桶内自上而下拼接——表头折成两行时
+    // 「Age group」与「(years)」接成「Age group (years)」，不会被拆成两块。
+    const output = [];
+    let group = null;
+    const flushGroup = () => {
+      if (!group) return;
+      const cells = group.rows.flatMap((row) => row.cells);
+      const buckets = [];
+      for (const cell of [...cells].sort(
+        (left, right) => pdfLineSpan(left).left - pdfLineSpan(right).left
+      )) {
+        const left = pdfLineSpan(cell).left;
+        const bucket = buckets[buckets.length - 1];
+        if (bucket && Math.abs(bucket.left - left) <= bodySize * 1.2) {
+          bucket.cells.push(cell);
+        } else {
+          buckets.push({ left, cells: [cell] });
+        }
+      }
+      const columns = buckets
+        .map((bucket) => bucket.cells
+          .sort((left, right) => right.y - left.y)
+          .map((cell) => String(cell.text || "").trim())
+          .filter(Boolean)
+          .join(" "))
+        .filter(Boolean);
+      const text = columns.join(" | ");
+      if (text) {
+        const items = cells.flatMap((cell) => cell.items || []);
+        output.push({
+          ...cells[0],
+          y: Math.max(...group.rows.map((row) => row.band.y)),
+          height: median(cells.map((cell) => cell.height || 0)) || cells[0].height,
+          items,
+          text,
+          bold: cells.every((cell) => cell.bold),
+          __pdfTableRow: true
+        });
+      }
+      group = null;
+    };
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index];
+      if (!inTable[index] || !row.cells.length) {
+        // 没被并进表格的带原样返回（点线格子也留着，交给后面的噪声判断）
+        flushGroup();
+        output.push(...row.band.items);
+        continue;
+      }
+      if (group && !row.dense && !group.dense) {
+        group.rows.push(row);
+        continue;
+      }
+      flushGroup();
+      group = { dense: row.dense, rows: [row] };
+    }
+    flushGroup();
+    return output.sort((left, right) => right.y - left.y);
   }
 
   // 一页的阅读顺序：先按栏缝切栏，栏内再按大空白切段，最后逐段从上到下。
@@ -6727,16 +6954,12 @@
     }
     const ordered = [];
     const guttersFound = [];
-    const tableHeavy = pdfTableHeavyPage(body);
-    for (const segment of splitPdfSegments(body)) {
-      if (tableHeavy) {
-        // 表格页按老办法整页分栏，不再往栏里递归——表格要按行读，不是按栏读
-        const layout = detectPdfGutters(segment);
-        if (layout) for (const gutter of layout.gutters) guttersFound.push(gutter);
-        ordered.push(...orderPdfSegment(segment, layout));
-      } else {
-        ordered.push(...orderPdfRegion(segment, 0, guttersFound));
-      }
+    // 表格先按行拼回来，再分栏：格子不再被当成两栏正文拆成左右两半。
+    // 拼过的行横跨栏缝，递归分栏会把这一层当成「有跨栏行」而按 y 读，
+    // 表格区于是保持一行一行往下走。
+    const rows = mergePdfTableRows(body);
+    for (const segment of splitPdfSegments(rows)) {
+      ordered.push(...orderPdfRegion(segment, 0, guttersFound));
     }
     return labelPdfColumns(ordered, guttersFound);
   }
@@ -7271,6 +7494,8 @@
     for (let index = 0; index < layout.length; index += 1) {
       const head = layout[index];
       if (head.type !== "heading" && head.type !== "paragraph") continue;
+      // 表格行不是被图表切断的半句话，别拿它当上下半句的接头
+      if (head.table) continue;
       if (head.column === "wide") continue;
       if (PDF_SENTENCE_END.test(head.text)) continue;
       let target = -1;
@@ -7281,6 +7506,8 @@
           if (block.type === head.type) target = probe;
           break;
         }
+        // 表格行是硬边界：表上表下的两段正文不是同一句
+        if (block.table) break;
         // 只跨通栏、单行或两行、像图注/表格说明的块
         if (block.type !== "paragraph" || block.column !== "wide") break;
         if (block.bounds.height > bodyHeight * 2.6) break;
@@ -7413,6 +7640,17 @@
         // 记号和前后文一起当段落，但不切断标题的接续，也不算「上一行」
         current.push(line);
         headingRun = headingTail;
+        continue;
+      }
+      if (line.__pdfTableRow) {
+        // 表格的行本来就是「一行 = 一个块」：不再按行距和上下行合并，
+        // 否则表头会被并进上一段、几行数据被并成一块。格子已在这一行里
+        // 用 " | " 拼好，顺序是从左到右。
+        flush();
+        const before = layout.length;
+        push("paragraph", line.text, 0, [line]);
+        if (layout.length > before) layout[layout.length - 1].table = true;
+        previousLine = line;
         continue;
       }
       if (isPdfFormulaLine(line)) {
