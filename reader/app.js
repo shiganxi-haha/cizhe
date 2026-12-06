@@ -3562,6 +3562,18 @@
     if (mode === "paired") revealPairedTranslation(blockId, { term: text });
   }
 
+  // 译文容器：split 的右栏、paired 里紧跟在原文块后的译文块、PDF 对照的译文栏。
+  // 不能用「选区是否在原文根容器内」来判：paired 的译文块就住在 #documentBlocks 里，
+  // 和原文同根，在译文里划词会被当成原文选区（中文又过不了字母校验），最后静默无反应。
+  function selectionInTranslationPane(selection) {
+    const node = selection?.anchorNode;
+    const element = node && (node.nodeType === 1 ? node : node.parentElement);
+    if (!element?.closest) return false;
+    return Boolean(element.closest(
+      "#splitTranslationContent, .split-translation-block, .block-translation[data-translation-for], .pdf-synced-translation"
+    ));
+  }
+
   // 译文 → 原文：选区落在译文容器里，取它挂在哪个段落（以及哪一句）上
   function translationSideAnchor(selection) {
     const anchor = selection?.anchorNode;
@@ -3611,7 +3623,43 @@
     }
     if (sentence && Number.isInteger(sentence.start)) {
       setLinkedSentence(blockId, sentence.start, sentence.end);
+      const anchorBlock = isPdf ? null : getVisibleOriginalBlock(blockId);
+      if (anchorBlock) {
+        const range = rangeForCompactSpan(anchorBlock, sentence.start, sentence.end);
+        alignSentenceInView(
+          elements.splitReader.hidden ? null : elements.splitOriginalContent,
+          anchorBlock,
+          range
+        );
+      }
     }
+  }
+
+  // 段内定位：一块比视口还高时，「块顶对齐」只让人看到段首，句子在段尾就等于没定到。
+  // 这里按句子的真实位置再滚一次；块没超过视口就不动，交给块对齐那一套。
+  function alignSentenceInView(container, element, range, ratio = 0.45) {
+    if (!element || !range || !element.getBoundingClientRect) return;
+    if (element.getBoundingClientRect().height <= (container ? container.clientHeight : window.innerHeight)) {
+      return;
+    }
+    const rangeRect = range.getBoundingClientRect();
+    if (!rangeRect || !rangeRect.height) return;
+    if (container) {
+      const rect = container.getBoundingClientRect();
+      // 落在容器里会连带触发左右栏滚动同步，先把同步闸门拉上，免得它按块顶把句子又拽出去
+      state.splitSyncGuard = performance.now() + 650;
+      container.scrollTo({
+        top: Math.max(0, container.scrollTop + rangeRect.top - rect.top -
+          (container.clientHeight - rangeRect.height) * ratio),
+        behavior: "smooth"
+      });
+      return;
+    }
+    window.scrollTo({
+      top: Math.max(0, window.scrollY + rangeRect.top -
+        (window.innerHeight - rangeRect.height) * ratio),
+      behavior: "smooth"
+    });
   }
 
   function locateSelectionTranslation() {
@@ -9600,7 +9648,7 @@
       const selectionRoot = getVisibleOriginalRoot();
       // 译文侧划词不弹查词条（中文查词没有意义）：反过来把原文滚过去、标出对应句子，
       // 这才是「在译文里看到一句、想知道原文怎么写」时真正需要的动作。
-      if (!selectionRoot.contains(selection.anchorNode)) {
+      if (selectionInTranslationPane(selection) || !selectionRoot.contains(selection.anchorNode)) {
         elements.selectionToolbar.hidden = true;
         const side = translationSideAnchor(selection);
         if (side?.blockId) scheduleSourceLocate(side);
