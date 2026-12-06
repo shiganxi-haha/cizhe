@@ -1775,11 +1775,38 @@
     return next;
   }
 
+  // 表格行与表行标签不许被提成标题。Nhem 的「Health-related Factor」是表头组名，
+  // 同缩进的数据行都在它上下，几何上孤零零一块，模型读全文时爱把它当章节。
+  // 判据与候选行那套共用（tableRowIndexes / isTableLabel），只拦「0 → 标题」这个方向，
+  // 原有标题不受影响，用户手工提的标题也不走这里。
+  function dropTablePromotions(changes) {
+    const blocks = state.blocks;
+    const tableRows = tableRowIndexes(blocks);
+    let dropped = 0;
+    for (const [index, level] of [...changes]) {
+      if (level <= 0) continue;
+      const position = blocks.findIndex((block) => block.index === index);
+      if (position < 0) continue;
+      const block = blocks[position];
+      if (block.type === "heading") continue;
+      if (tableRows.has(index) || isTableLabel(block, blocks, position)) {
+        changes.delete(index);
+        dropped += 1;
+      }
+    }
+    return dropped;
+  }
+
   // 把结论落到文档上。cachedAt 为 null 表示刚问回来的，否则是复用上次存下的结果。
   async function applyOutlineChanges(changes, docId, cachedAt = null, label = "") {
     if (state.document?.id !== docId) return;
     const who = cachedAt ? `上次问模型的结果（${formatCacheTime(cachedAt)}）` : (label || "模型");
+    const droppedTable = dropTablePromotions(changes);
     if (!changes.size) {
+      if (droppedTable) {
+        setOutlineNote(`${who}把 ${droppedTable} 处表格行当成了标题，已忽略；目录没有改动`);
+        return;
+      }
       setOutlineNote(cachedAt
         ? `用的是 ${formatCacheTime(cachedAt)} 那次的结果：模型当时认为这份目录不需要改。`
         : `${who}看完了，认为这份目录不需要改`);
@@ -1847,9 +1874,10 @@
     if (state.document?.text === text) {
       saveOutlineApplied(docId, outlineFingerprint(outlineCandidates(state.blocks)), changes.size);
     }
+    const ignored = droppedTable ? `（另有 ${droppedTable} 处表格行被忽略）` : "";
     setOutlineNote(cachedAt
-      ? `按上次的结果（${formatCacheTime(cachedAt)}）改了 ${changes.size} 处层级`
-      : `${who}改了 ${changes.size} 处层级`);
+      ? `按上次的结果（${formatCacheTime(cachedAt)}）改了 ${changes.size} 处层级${ignored}`
+      : `${who}改了 ${changes.size} 处层级${ignored}`);
   }
 
   async function runOutlineModel({ reuseCache = true } = {}) {
@@ -4288,6 +4316,11 @@
     return source.length;
   }
 
+  // PDF 元数据的字段名常被抽进正文（Obermeyer 首页就是「Title Dissecting racial bias…」）。
+  // 从标题第一个词点「从这句起成为标题」后，切口前那截只剩一个标签词；它不是正文，
+  // 提标题时顺手丢掉，别让正文里多一行孤零零的 Title。
+  const PROMOTE_META_LABEL = /^(?:title|subtitle|author(?:'?s|\(s\)|s)?|source|subject|keywords?|journal|doi|running title)\s*[:：]?$/i;
+
   // 文档里标题用哪一级，就照着用哪一级：提上来的标题要和现有章节同级
   function promoteHeadingLevel(blocks) {
     const tally = new Map();
@@ -4331,12 +4364,14 @@
     const { start, end, title } = candidate;
     const before = source.slice(0, start).trim();
     const after = source.slice(end).trim();
+    // 切口前只剩元数据字段名（Title / Author / Keywords…）就不留它
+    const keptBefore = Boolean(before) && !PROMOTE_META_LABEL.test(before);
     const level = promoteHeadingLevel(blocks);
     const prefix = `${"#".repeat(level)} `;
     const chunks = [];
     const texts = [];
     const cuts = [];
-    if (before) {
+    if (keptBefore) {
       chunks.push(`${surgeryPrefix(block)}${before}`);
       texts.push(before);
       cuts.push(start);
@@ -4355,7 +4390,7 @@
       cuts,
       level,
       title,
-      before,
+      before: keptBefore ? before : "",
       after
     };
   }
