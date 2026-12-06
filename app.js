@@ -426,6 +426,11 @@
     candidates: [],
     candidateSource: "粘贴文本",
     archiveFilter: "known",
+    wordsStatus: "all",
+    wordsTag: "",
+    wordsQuery: "",
+    // 词库上限是一万多词，一次全铺进 DOM 会卡；每组先给 100 行，需要再点。
+    wordsLimits: { reading: 100, summary: 100, book: 100, other: 100 },
     books: {
       activeId: "",
       cache: new Map(),
@@ -519,6 +524,13 @@
     archiveBigCount: document.querySelector("#archiveBigCount"),
     archiveFilterControl: document.querySelector("#archiveFilterControl"),
     archiveList: document.querySelector("#archiveList"),
+    wordsStatusControl: document.querySelector("#wordsStatusControl"),
+    wordsGroups: document.querySelector("#wordsGroups"),
+    wordsEmpty: document.querySelector("#wordsEmpty"),
+    wordsBigCount: document.querySelector("#wordsBigCount"),
+    wordsSearch: document.querySelector("#wordsSearch"),
+    wordsTagFilter: document.querySelector("#wordsTagFilter"),
+    wordsTagOptions: document.querySelector("#wordsTagOptions"),
     archiveEmpty: document.querySelector("#archiveEmpty"),
     booksHeading: document.querySelector("#booksHeading"),
     bookShelf: document.querySelector("#bookShelf"),
@@ -1417,6 +1429,8 @@
       example: String(word.example || "").trim(),
       exampleZh: String(word.exampleZh || "").trim(),
       source: String(word.source || "未注明来源").trim(),
+      // 单层手动标签：一个词只挂一个，留空就是不分类。同步/导出都跟着走。
+      tag: String(word.tag || "").trim().slice(0, 24),
       status: ["active", "known", "deleted"].includes(word.status) ? word.status : "active",
       createdAt: word.createdAt || new Date().toISOString(),
       statusChangedAt: word.statusChangedAt || null
@@ -1664,6 +1678,7 @@
     updateCounts();
     renderStudy();
     renderArchive();
+    if (state.currentView === "words") renderWordsView();
     renderBookShelf();
     applyMaskModeToButtons();
     syncAutoNextUi();
@@ -1902,6 +1917,137 @@
     `;
   }
 
+  // ── 词汇视图：状态筛选 + 来源分组 + 单层标签 ─────────────────────
+  // 不做文件夹：分组是算出来的（来源前缀、词书名），用户只维护一个自由标签。
+  const WORDS_STATUS_LABELS = { active: "生词", known: "已掌握", deleted: "已移除" };
+  const WORDS_GROUP_ORDER = ["reading", "summary", "book", "other"];
+
+  function wordsSourceLabel(source) {
+    const text = String(source || "未注明来源");
+    const cut = text.indexOf(" · ");
+    return cut > 0 ? (text.slice(cut + 3).trim() || text) : text;
+  }
+
+  function wordsSourceGroup(word) {
+    const source = String(word.source || "");
+    if (source.startsWith("阅读器摘要 · ")) {
+      return { key: "summary", title: "文章摘要里的术语", hint: "概览页点「加入遮词」的术语" };
+    }
+    if (source.startsWith("阅读器 · ")) {
+      return { key: "reading", title: "阅读器攒的词", hint: "读文章时点的生词" };
+    }
+    if (WORD_BOOKS.some((book) => book.title === source)) {
+      return { key: "book", title: "从词书挑的", hint: "词书页勾选加入" };
+    }
+    return { key: "other", title: "手动添加或其他", hint: "粘贴、照片识别、演示词" };
+  }
+
+  function resetWordsLimits() {
+    state.wordsLimits = { reading: 100, summary: 100, book: 100, other: 100 };
+  }
+
+  function collectWordTags() {    const tags = new Set();
+    for (const word of state.words) {
+      const tag = String(word.tag || "").trim();
+      if (tag && word.status !== "deleted") tags.add(tag);
+    }
+    return [...tags].sort((left, right) => left.localeCompare(right, "zh-CN"));
+  }
+
+  function renderWordsTagOptions() {
+    const tags = collectWordTags();
+    if (elements.wordsTagOptions) {
+      elements.wordsTagOptions.innerHTML = tags
+        .map((tag) => `<option value="${escapeHtml(tag)}"></option>`)
+        .join("");
+    }
+    if (!elements.wordsTagFilter) return;
+    if (!tags.includes(state.wordsTag)) state.wordsTag = "";
+    elements.wordsTagFilter.innerHTML = ['<option value="">全部标签</option>']
+      .concat(tags.map((tag) => `<option value="${escapeHtml(tag)}">${escapeHtml(tag)}</option>`))
+      .join("");
+    elements.wordsTagFilter.value = state.wordsTag;
+  }
+
+  function renderWordsView() {
+    if (!elements.wordsGroups) return;
+    renderWordsTagOptions();
+    const query = state.wordsQuery.trim().toLowerCase();
+    const visible = state.words.filter((word) => {
+      if (state.wordsStatus !== "all" && word.status !== state.wordsStatus) return false;
+      if (state.wordsTag && String(word.tag || "").trim() !== state.wordsTag) return false;
+      if (query) {
+        const hay = `${word.term} ${word.meaning || ""} ${word.tag || ""}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+    elements.wordsBigCount.textContent = visible.length.toLocaleString("zh-CN");
+
+    const groups = new Map();
+    for (const word of visible) {
+      const group = wordsSourceGroup(word);
+      if (!groups.has(group.key)) groups.set(group.key, { ...group, words: [] });
+      groups.get(group.key).words.push(word);
+    }
+    const blocks = [...groups.values()]
+      .sort((left, right) => WORDS_GROUP_ORDER.indexOf(left.key) - WORDS_GROUP_ORDER.indexOf(right.key));
+    elements.wordsGroups.innerHTML = blocks.map((group) => {
+      const limit = Math.max(50, Number(state.wordsLimits[group.key]) || 100);
+      const ordered = group.words
+        .slice()
+        .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt));
+      const shown = ordered.slice(0, limit);
+      const rest = ordered.length - shown.length;
+      const rows = shown.map(renderWordsRow).join("");
+      const more = rest > 0
+        ? `<button class="words-more" type="button" data-words-more="${escapeHtml(group.key)}" data-words-more-step="${100}">再显示 ${Math.min(100, rest)} 个${rest > 100 ? `（还有 ${rest} 个）` : ""}</button>`
+        : "";
+      return `
+        <section class="words-group">
+          <div class="words-group-head">
+            <h2>${escapeHtml(group.title)}<span class="words-group-count">${group.words.length}</span></h2>
+            <p>${escapeHtml(group.hint)}</p>
+          </div>
+          <div class="words-rows">${rows}</div>
+          ${more}
+        </section>
+      `;
+    }).join("");
+    elements.wordsEmpty.hidden = blocks.length > 0;
+  }
+
+  function renderWordsRow(word) {
+    const status = WORDS_STATUS_LABELS[word.status] || "生词";
+    return `
+      <article class="words-row" data-word-id="${escapeHtml(word.id)}">
+        <div class="words-row-main">
+          <strong class="words-term">${escapeHtml(word.term)}</strong>
+          <span class="words-meaning">${escapeHtml(word.meaning || "释义未填写")}</span>
+        </div>
+        <div class="words-row-meta">
+          <span class="words-status is-${escapeHtml(word.status)}">${status}</span>
+          <span class="words-source" title="${escapeHtml(word.source || "")}">${escapeHtml(wordsSourceLabel(word.source))}</span>
+        </div>
+        <input class="words-tag-input" type="text" data-word-tag="${escapeHtml(word.id)}"
+          value="${escapeHtml(word.tag || "")}" maxlength="24" placeholder="+ 标签"
+          list="wordsTagOptions" aria-label="给 ${escapeHtml(word.term)} 打标签" autocomplete="off">
+      </article>
+    `;
+  }
+
+  // 标签只有一层，改完就地保存；不重排整页，免得输入框失焦。
+  function setWordTag(id, raw) {
+    const word = getWordById(id);
+    if (!word) return;
+    const tag = String(raw || "").trim().slice(0, 24);
+    if ((word.tag || "") === tag) return;
+    word.tag = tag;
+    saveWords();
+    renderWordsTagOptions();
+    if (state.wordsTag) renderWordsView();
+  }
+
   function canAnimateView() {
     return typeof document.startViewTransition === "function"
       && document.readyState !== "loading"
@@ -1927,6 +2073,7 @@
         renderArchive();
         renderAutoBackups().catch(() => {});
       }
+      if (viewName === "words") renderWordsView();
       if (viewName === "books") {
         renderBookShelf();
         if (getActiveBook() && !elements.bookPanel.hidden) renderBookList();
@@ -4889,6 +5036,45 @@
       if (action === "restore") restoreWord(word);
       if (action === "soft-delete") softDeleteArchiveWord(word);
       if (action === "permanent-delete") permanentlyDeleteWord(word);
+    });
+
+    elements.wordsStatusControl?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-words-status]");
+      if (!button) return;
+      state.wordsStatus = button.dataset.wordsStatus;
+      resetWordsLimits();
+      elements.wordsStatusControl.querySelectorAll("button").forEach((item) => {
+        item.classList.toggle("is-selected", item === button);
+      });
+      renderWordsView();
+    });
+
+    elements.wordsSearch?.addEventListener("input", () => {
+      state.wordsQuery = elements.wordsSearch.value;
+      resetWordsLimits();
+      renderWordsView();
+    });
+
+    elements.wordsTagFilter?.addEventListener("change", () => {
+      state.wordsTag = elements.wordsTagFilter.value;
+      resetWordsLimits();
+      renderWordsView();
+    });
+
+    elements.wordsGroups?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-words-more]");
+      if (!button) return;
+      const key = button.dataset.wordsMore;
+      const step = Number(button.dataset.wordsMoreStep) || 100;
+      state.wordsLimits[key] = (Number(state.wordsLimits[key]) || 100) + step;
+      renderWordsView();
+    });
+
+    // 标签输入在 blur / 回车时保存；不用 input 事件，免得每敲一个字都写一次 localStorage。
+    elements.wordsGroups?.addEventListener("change", (event) => {
+      const input = event.target.closest("[data-word-tag]");
+      if (!input) return;
+      setWordTag(input.dataset.wordTag, input.value);
     });
 
     elements.editForm.addEventListener("submit", (event) => {

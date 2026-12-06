@@ -1819,6 +1819,226 @@ main {
   color: var(--coral-deep);
 }
 
+/* ── 词汇视图：状态筛选 + 来源分组 + 单层标签 ───────────────── */
+.words-heading {
+  margin-bottom: 22px;
+}
+
+.words-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.words-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.compact-field {
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+#wordsSearch {
+  width: 220px;
+}
+
+#wordsTagFilter {
+  width: 148px;
+}
+
+.words-groups {
+  display: grid;
+  gap: 26px;
+}
+
+.words-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.words-group-head h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 400;
+}
+
+.words-group-count {
+  color: var(--faint);
+  font-family: var(--sans);
+  font-size: 11px;
+}
+
+.words-group-head p {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.words-rows {
+  display: grid;
+  gap: 8px;
+}
+
+.words-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 132px;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.words-row-main {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.words-term {
+  flex: 0 0 auto;
+  font-family: var(--serif);
+  font-size: 20px;
+}
+
+.words-meaning {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.words-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.words-status {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.words-status.is-known {
+  color: var(--green);
+}
+
+.words-status.is-deleted {
+  color: var(--coral-deep);
+}
+
+.words-source {
+  max-width: 180px;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.words-tag-input {
+  width: 132px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.words-tag-input::placeholder {
+  color: var(--faint);
+}
+
+.words-more {
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.words-more:hover {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.words-tag-input:focus {
+  border-color: var(--green);
+  outline: none;
+}
+
+@media (max-width: 760px) {
+  .words-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .words-filters {
+    justify-content: space-between;
+  }
+
+  #wordsSearch {
+    flex: 1;
+    width: auto;
+  }
+
+  .words-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "main tag" "meta tag";
+    row-gap: 6px;
+  }
+
+  .words-row-main {
+    grid-area: main;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .words-row-meta {
+    grid-area: meta;
+  }
+
+  .words-tag-input {
+    grid-area: tag;
+    width: 104px;
+  }
+
+  .words-source {
+    max-width: 120px;
+  }
+}
+
 .backup-note {
   display: flex;
   align-items: center;

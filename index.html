@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=36">
+  <link rel="stylesheet" href="./styles.css?v=37">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -188,6 +188,7 @@
           生词卡
           <span class="nav-count" id="activeNavCount">0</span>
         </button>
+        <button class="nav-button" data-view-target="words">词汇</button>
         <a class="nav-button reader-nav-link" href="./reader/">阅读</a>
         <button class="nav-button" data-view-target="books">词书</button>
         <button class="nav-button" data-view-target="import">导入单词</button>
@@ -619,6 +620,41 @@
         </section>
       </section>
 
+      <section class="view" id="wordsView" data-view="words" hidden>
+        <div class="page-heading words-heading">
+          <div>
+            <p class="eyebrow">YOUR WORD INDEX</p>
+            <h1>全部词汇。</h1>
+            <p>按状态筛、按来源分组，每个词只留一个标签——回头找词时不用翻文章。</p>
+          </div>
+          <div class="archive-count-card">
+            <strong id="wordsBigCount">0</strong>
+            <span>个词在筛选里</span>
+          </div>
+        </div>
+
+        <div class="words-toolbar">
+          <div class="segmented" id="wordsStatusControl">
+            <button class="is-selected" data-words-status="all">全部</button>
+            <button data-words-status="active">生词</button>
+            <button data-words-status="known">已掌握</button>
+            <button data-words-status="deleted">已移除</button>
+          </div>
+          <div class="words-filters">
+            <input class="text-field compact-field" id="wordsSearch" type="search" placeholder="搜词、释义或标签" autocomplete="off">
+            <select class="text-field compact-field" id="wordsTagFilter" aria-label="按标签筛选"></select>
+          </div>
+        </div>
+
+        <div class="words-groups" id="wordsGroups"></div>
+        <datalist id="wordsTagOptions"></datalist>
+        <div class="empty-state compact" id="wordsEmpty" hidden>
+          <h2>这个筛选下还没有词</h2>
+          <p>换个状态或标签，或者去阅读器里点几个生词。</p>
+          <button class="text-button" data-view-target="study">回到生词卡</button>
+        </div>
+      </section>
+
       <footer class="site-footer">
         <p>遮词 · 纯前端工具，词库和文档只存在本机。</p>
         <nav aria-label="项目链接">
@@ -637,6 +673,13 @@
           <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20"></path>
         </svg>
         生词卡
+      </button>
+      <button data-view-target="words">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 6h11M9 12h11M9 18h11"></path>
+          <path d="M4 6h.01M4 12h.01M4 18h.01"></path>
+        </svg>
+        词汇
       </button>
       <button data-view-target="books">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -658,13 +701,6 @@
         </svg>
         阅读
       </a>
-      <button data-view-target="archive">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 7h16v13H4zM3 4h18v3H3z"></path>
-          <path d="M9 11h6"></path>
-        </svg>
-        已掌握
-      </button>
     </footer>
   </div>
 
@@ -1211,10 +1247,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=36"></script>
-  <script src="./cloud.config.js?v=36"></script>
-  <script src="./vendor/cloud-adapter.js?v=36"></script>
-  <script src="./app.js?v=36"></script>
-  <script src="./vendor/onboard.js?v=36"></script>
+  <script src="./vendor/supabase.js?v=37"></script>
+  <script src="./cloud.config.js?v=37"></script>
+  <script src="./vendor/cloud-adapter.js?v=37"></script>
+  <script src="./app.js?v=37"></script>
+  <script src="./vendor/onboard.js?v=37"></script>
 </body>
 </html>
