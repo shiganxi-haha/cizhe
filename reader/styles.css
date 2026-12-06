@@ -4059,8 +4059,10 @@ select.text-field {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .translation-mode button[data-translation-mode="split"] {
-    display: none;
+  /* 「左右对照」不再因窗口变窄而消失：入口一直在，窄屏只是把两栏挤紧一点，
+     模式仍然由用户决定，不会被自动换成上下对照。 */
+  .split-scroll {
+    padding: 20px 18px 36px;
   }
 
   .reader-layout {
@@ -4110,6 +4112,20 @@ select.text-field {
 }
 
 @media (max-width: 980px) {
+  /* 手机宽度放不下两栏：这是排版层面的堆叠，仍然是「左右对照」这个模式 */
+  .split-reader {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pdf-synced-reader {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .split-scroll {
+    height: clamp(300px, 40vh, 460px);
+  }
+
   .reader-layout {
     display: block;
   }

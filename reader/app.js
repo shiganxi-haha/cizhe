@@ -187,7 +187,6 @@
     surgery: false,
     surgeryBusy: false,
     surgeryTarget: null,
-    surgeryPreviousMode: null,
     regionDraft: null,
     regionBusy: false,
     regionPageRender: 0,
@@ -2714,8 +2713,9 @@
   }
 
   function renderTranslations() {
-    const requestedMode = state.settings.translationMode || "original";
-    const mode = requestedMode === "split" && window.innerWidth < 1200 ? "paired" : requestedMode;
+    // 对照方式只听用户的：窗口变窄不再偷偷改成「上下对照」。
+    // 以前这里小于 1200 就降级，窄屏点左右对照会被立刻弹回上下，看起来像按钮失灵。
+    const mode = state.settings.translationMode || "original";
     const isPdf = state.document?.format === "pdf";
     elements.documentView.classList.toggle("is-split-mode", mode === "split");
     elements.documentBlocks.hidden = mode === "split";
@@ -3479,21 +3479,55 @@
     flashReaderBlock(base);
   }
 
+  // 左右对照里定位：滚动右栏到对应段，按句子高亮（和 PDF 那套行为对齐）
+  function revealSplitTranslation(blockId, selected) {
+    const target = elements.splitTranslationContent.querySelector(
+      `[data-split-block-id="${CSS.escape(blockId)}"]`
+    );
+    if (!target) return false;
+    elements.splitTranslationContent.querySelectorAll(".is-auto-located")
+      .forEach((element) => element.classList.remove("is-auto-located"));
+    const block = state.blocks.find((item) => item.blockId === blockId);
+    const entry = block ? getCachedTranslationEntry(block) : null;
+    let firstSentence = null;
+    if (entry?.sentences?.length) {
+      matchTranslationSentences(entry, selected).forEach((index) => {
+        const sentence = target.querySelector(
+          `.translation-sentence[data-translation-sentence="${index}"]`
+        );
+        if (!sentence) return;
+        sentence.classList.add("is-auto-located");
+        if (!firstSentence) firstSentence = sentence;
+      });
+    }
+    const anchor = firstSentence || target;
+    anchor.classList.add("is-auto-located");
+    scrollWithin(elements.splitTranslationContent, anchor, 0.4);
+    window.setTimeout(() => anchor.classList.remove("is-auto-located"), 2600);
+    return true;
+  }
+
   function locateSelectionTranslation() {
     const selected = state.selected;
     if (!selected?.blockId) {
       showToast("没能定位到段落，换个位置再选一次", 3000);
       return;
     }
+    const mode = state.settings.translationMode;
+    if (mode !== "split" && mode !== "paired") {
+      // 以前这里会顺手切到对照模式，现在只提醒，改不改由用户决定。
+      showToast("先点「上下对照」或「左右对照」，再选这句话定位译文", 4200);
+      return;
+    }
     const isPdf = state.document?.format === "pdf";
-    const targetMode = isPdf ? "split" : "paired";
     const block = state.blocks.find((item) => item.blockId === selected.blockId);
     const entry = block ? getCachedTranslationEntry(block) : null;
-    if (state.settings.translationMode !== targetMode) setTranslationMode(targetMode);
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
-        if (isPdf && state.settings.translationMode === "split" && !elements.pdfPairedView.hidden) {
+        if (isPdf && mode === "split" && !elements.pdfPairedView.hidden) {
           locatePdfSelectionTranslation(selected.blockId, selected.term);
+        } else if (mode === "split" && revealSplitTranslation(selected.blockId, selected)) {
+          // 左右对照：右栏直接滚到对应译文
         } else {
           revealPairedTranslation(selected.blockId, selected);
         }
@@ -3917,8 +3951,14 @@
       return;
     }
     if (!missing.length) {
-      setTranslationMode("paired");
-      showToast("全部段落已有缓存译文");
+      // 译文早在缓存里：不碰用户选好的对照方式，只告诉他去哪儿看。
+      const watching = ["paired", "split", "translated"].includes(state.settings.translationMode);
+      showToast(
+        watching
+          ? "全部段落已有缓存译文"
+          : "全部段落已有缓存译文，点「上下对照」或「左右对照」查看",
+        watching ? 3200 : 5200
+      );
       return;
     }
 
@@ -3994,8 +4034,14 @@
         syncTranslationControls();
       }
       if (completed) {
-        setTranslationMode("paired");
-        showToast(`已翻译 ${completed} 个段落并保存到本机`);
+        // 翻完不替用户换对照方式：他选的是左右就继续左右。
+        const watching = ["paired", "split", "translated"].includes(state.settings.translationMode);
+        showToast(
+          watching
+            ? `已翻译 ${completed} 个段落并保存到本机`
+            : `已翻译 ${completed} 个段落并保存到本机，点「上下对照」或「左右对照」查看`,
+          watching ? 3200 : 5200
+        );
       } else {
         throw lastBatchError || new Error("模型没有返回可用译文");
       }
@@ -5310,7 +5356,6 @@
     state.splitSyncGuard = 0;
     state.surgery = false;
     state.surgeryTarget = null;
-    state.surgeryPreviousMode = null;
     elements.documentView.classList.remove("is-surgery");
     closeSurgeryMenu();
     if (state.regionDraft) closeRegionEditor();
@@ -5412,7 +5457,6 @@
     document.documentElement.classList.remove("is-pdf-split");
     state.surgery = false;
     state.surgeryTarget = null;
-    state.surgeryPreviousMode = null;
     elements.documentView.classList.remove("is-surgery");
     elements.surgeryBar.hidden = true;
     closeSurgeryMenu();
@@ -10115,19 +10159,11 @@
     elements.surgeryButton.classList.toggle("is-selected", next);
     closeSurgeryMenu();
     if (next) {
-      state.surgeryPreviousMode = state.settings.translationMode;
-      // 手术只在「原文 + 译文」上下对照里做：切开后能立刻看到译文有没有跟上
-      if (state.settings.translationMode !== "paired") {
-        state.settings.translationMode = "paired";
-        renderTranslations();
+      // 手术不替用户换对照方式：切开后 renderTranslations 会重建左右两栏，
+      // 译文照样能对着看。只在「原文」模式下提醒一句去哪儿看译文。
+      if (state.settings.translationMode === "original") {
+        showToast("切开的段落会立刻重排；想看译文有没有跟上，点「上下对照」或「左右对照」", 4600);
       }
-    } else if (state.surgeryPreviousMode) {
-      // 只有在手术期间没手动换过模式时才还原，避免覆盖用户自己的选择
-      if (state.settings.translationMode === "paired") {
-        state.settings.translationMode = state.surgeryPreviousMode;
-        renderTranslations();
-      }
-      state.surgeryPreviousMode = null;
     }
     syncSurgeryBar();
   }
