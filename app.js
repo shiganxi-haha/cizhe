@@ -429,6 +429,11 @@
     wordsStatus: "all",
     wordsTag: "",
     wordsQuery: "",
+    // 导出卡组：范围沿用词汇页的筛选，格式二选一，牌组名给个默认值但可改。
+    deckFormat: "anki",
+    deckName: "",
+    // 空 = 沿用整个筛选；填来源分组 key = 只导这一组，两者相交。
+    deckScope: "",
     // 词库上限是一万多词，一次全铺进 DOM 会卡；每组先给 100 行，需要再点。
     wordsLimits: { reading: 100, summary: 100, book: 100, other: 100 },
     books: {
@@ -531,6 +536,18 @@
     wordsSearch: document.querySelector("#wordsSearch"),
     wordsTagFilter: document.querySelector("#wordsTagFilter"),
     wordsTagOptions: document.querySelector("#wordsTagOptions"),
+    deckButton: document.querySelector("#deckButton"),
+    deckDialog: document.querySelector("#deckDialog"),
+    deckClose: document.querySelector("#deckClose"),
+    deckCancel: document.querySelector("#deckCancel"),
+    deckExport: document.querySelector("#deckExport"),
+    deckName: document.querySelector("#deckName"),
+    deckCount: document.querySelector("#deckCount"),
+    deckScopes: document.querySelector("#deckScopes"),
+    deckHidden: document.querySelector("#deckHidden"),
+    deckSteps: document.querySelector("#deckSteps"),
+    deckFormatControl: document.querySelector("#deckFormatControl"),
+    deckLead: document.querySelector("#deckLead"),
     archiveEmpty: document.querySelector("#archiveEmpty"),
     booksHeading: document.querySelector("#booksHeading"),
     bookShelf: document.querySelector("#bookShelf"),
@@ -1921,6 +1938,13 @@
   // 不做文件夹：分组是算出来的（来源前缀、词书名），用户只维护一个自由标签。
   const WORDS_STATUS_LABELS = { active: "生词", known: "已掌握", deleted: "已移除" };
   const WORDS_GROUP_ORDER = ["reading", "summary", "book", "other"];
+  // 分组名只写一份：页面上显示、导出时取默认牌组名，都用这表。
+  const WORDS_GROUPS = {
+    reading: { title: "阅读器攒的词", hint: "读文章时点的生词" },
+    summary: { title: "文章摘要里的术语", hint: "概览页点「加入遮词」的术语" },
+    book: { title: "从词书挑的", hint: "词书页勾选加入" },
+    other: { title: "手动添加或其他", hint: "粘贴、照片识别、演示词" }
+  };
 
   function wordsSourceLabel(source) {
     const text = String(source || "未注明来源");
@@ -1930,16 +1954,11 @@
 
   function wordsSourceGroup(word) {
     const source = String(word.source || "");
-    if (source.startsWith("阅读器摘要 · ")) {
-      return { key: "summary", title: "文章摘要里的术语", hint: "概览页点「加入遮词」的术语" };
-    }
-    if (source.startsWith("阅读器 · ")) {
-      return { key: "reading", title: "阅读器攒的词", hint: "读文章时点的生词" };
-    }
-    if (WORD_BOOKS.some((book) => book.title === source)) {
-      return { key: "book", title: "从词书挑的", hint: "词书页勾选加入" };
-    }
-    return { key: "other", title: "手动添加或其他", hint: "粘贴、照片识别、演示词" };
+    let key = "other";
+    if (source.startsWith("阅读器摘要 · ")) key = "summary";
+    else if (source.startsWith("阅读器 · ")) key = "reading";
+    else if (WORD_BOOKS.some((book) => book.title === source)) key = "book";
+    return { key, ...WORDS_GROUPS[key] };
   }
 
   function resetWordsLimits() {
@@ -1969,19 +1988,24 @@
     elements.wordsTagFilter.value = state.wordsTag;
   }
 
-  function renderWordsView() {
-    if (!elements.wordsGroups) return;
-    renderWordsTagOptions();
+  // 筛选是词汇页的公共口径：屏幕上看到什么，导出就导出什么。
+  function visibleWords() {
     const query = state.wordsQuery.trim().toLowerCase();
-    const visible = state.words.filter((word) => {
+    return state.words.filter((word) => {
       if (state.wordsStatus !== "all" && word.status !== state.wordsStatus) return false;
       if (state.wordsTag && String(word.tag || "").trim() !== state.wordsTag) return false;
       if (query) {
-        const hay = `${word.term} ${word.meaning || ""} ${word.tag || ""}`.toLowerCase();
+        const hay = `${word.term} ${word.meaning || ""} ${word.tag || ""} ${word.source || ""}`.toLowerCase();
         if (!hay.includes(query)) return false;
       }
       return true;
     });
+  }
+
+  function renderWordsView() {
+    if (!elements.wordsGroups) return;
+    renderWordsTagOptions();
+    const visible = visibleWords();
     elements.wordsBigCount.textContent = visible.length.toLocaleString("zh-CN");
 
     const groups = new Map();
@@ -2008,6 +2032,7 @@
           <div class="words-group-head">
             <h2>${escapeHtml(group.title)}<span class="words-group-count">${group.words.length}</span></h2>
             <p>${escapeHtml(group.hint)}</p>
+            <button class="words-group-export" type="button" data-words-export="${escapeHtml(group.key)}">导出这组</button>
           </div>
           <div class="words-rows">${rows}</div>
           ${more}
@@ -2046,6 +2071,189 @@
     saveWords();
     renderWordsTagOptions();
     if (state.wordsTag) renderWordsView();
+  }
+
+  // ── 导出卡组（T12）──────────────────────────────────────────────
+  // Anki 和 Quizlet 都吃「一行一张卡、tab 分两列」的纯文本：两列正好是正面和背面。
+  // Anki 那一路写成 HTML，导入时勾上「允许字段内 HTML」就能保住加粗、换行和来源小字；
+  // Quizlet 只认纯文本，另走一套。不生成 .apkg：那要打包 SQLite，前端做不划算，
+  // 而 Anki 的文本导入只多两步、误差为零。
+  const DECK_MAX_NAME = 60;
+
+  // 已移除的词不该被顺手塞进卡组；只有用户明确筛「已移除」时才导。
+  // 从分组进来的那一路再和分组相交：点哪一组，就只导哪一组里当前筛出来的词。
+  function deckBaseWords() {
+    const base = visibleWords();
+    if (!state.deckScope) return base;
+    return base.filter((word) => wordsSourceGroup(word).key === state.deckScope);
+  }
+
+  function deckScopeWords() {
+    return deckBaseWords().filter((word) => word.status !== "deleted" || state.wordsStatus === "deleted");
+  }
+
+  function deckTitle(words) {
+    const scopes = new Set(words.map((word) => String(word.source || "").trim()));
+    if (scopes.size === 1) {
+      const only = [...scopes][0];
+      if (only && only !== "未注明来源") return wordsSourceLabel(only);
+    }
+    if (state.wordsTag) return `遮词 · ${state.wordsTag}`;
+    if (WORDS_GROUPS[state.deckScope]) return `遮词 · ${WORDS_GROUPS[state.deckScope].title}`;
+    const label = WORDS_STATUS_LABELS[state.wordsStatus] || "";
+    return `遮词 · ${label || "全部词汇"} ${new Date().toISOString().slice(0, 10)}`;
+  }
+
+  // 卡片里最值钱的是原句：词在句中标粗，背的时候有语境可挂。
+  // context 和 example 常常是同一句，重复两遍只会把释义挤下去，所以只留一次。
+  function deckHighlight(text, term) {
+    const raw = String(text || "");
+    const needle = String(term || "");
+    const at = needle ? raw.toLowerCase().indexOf(needle.toLowerCase()) : -1;
+    if (at < 0) return escapeHtml(raw);
+    return `${escapeHtml(raw.slice(0, at))}<b>${escapeHtml(raw.slice(at, at + needle.length))}</b>${escapeHtml(raw.slice(at + needle.length))}`;
+  }
+
+  function deckExtraExample(word) {
+    const context = String(word.context || "").trim();
+    const example = String(word.example || "").trim();
+    if (!example) return "";
+    if (context && (context === example || context.includes(example) || example.includes(context))) return "";
+    const zh = String(word.exampleZh || "").trim();
+    return `${deckHighlight(example, word.term)}${zh ? `<br>${escapeHtml(zh)}` : ""}`;
+  }
+
+  function deckAnkiCard(word) {
+    const front = [`<b>${escapeHtml(String(word.term || "").trim())}</b>`];
+    const phonetic = String(word.phonetic || "").trim();
+    if (phonetic) front.push(escapeHtml(phonetic));
+
+    const back = [];
+    const meaning = String(word.meaning || "").trim();
+    back.push(meaning ? escapeHtml(meaning) : "（释义未填写）");
+    const sentence = String(word.context || "").trim() || String(word.example || "").trim();
+    if (sentence) back.push(`<br><br>${deckHighlight(sentence, word.term)}`);
+    const extra = deckExtraExample(word);
+    if (extra) back.push(`<br><br>${extra}`);
+    const meta = [String(word.source || "").trim(), String(word.tag || "").trim()].filter(Boolean);
+    if (meta.length) back.push(`<br><br><span style="font-size:12px;color:#8a8071">${meta.map(escapeHtml).join(" · ")}</span>`);
+    return [front.join("<br>"), back.join("")];
+  }
+
+  function deckPlainText(value) {
+    return String(value || "")
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function deckQuizletCard(word) {
+    const parts = [];
+    const meaning = String(word.meaning || "").trim();
+    if (meaning) parts.push(meaning);
+    const sentence = String(word.context || "").trim() || String(word.example || "").trim();
+    if (sentence) parts.push(sentence);
+    const zh = String(word.exampleZh || "").trim();
+    if (zh) parts.push(zh);
+    const definition = deckPlainText(parts.join("；")) || "（释义未填写）";
+    return [String(word.term || "").replace(/\t/g, " ").trim(), definition];
+  }
+
+  // 字段里不许有 tab 和换行：一个换行就等于把一张卡劈成两行。
+  function deckAnkiCell(html) {
+    return String(html).replace(/\r?\n/g, "<br>").replace(/\t/g, " ");
+  }
+
+  function deckFileName(name) {
+    const safe = String(name || "遮词卡组")
+      .replace(/[\\/:*?"<>|\r\n\t]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, DECK_MAX_NAME) || "遮词卡组";
+    return `${safe}.txt`;
+  }
+
+  function downloadText(filename, text, mime = "text/plain;charset=utf-8") {
+    const blob = new Blob([text], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  const DECK_STEPS = {
+    anki: "Anki 里「文件 → 导入」选这个 .txt，字段分隔符选 Tab，勾上「允许字段内 HTML」，两列正好是正面和背面。",
+    quizlet: "Quizlet 里「创建 → 导入」选这个 .txt，每行是「词 + Tab + 释义」，两列会自动对应。"
+  };
+
+  function renderDeckDialog(words = deckScopeWords()) {
+    // 提示要和导出口径一致：只数这一范围内被排除的已移除词。
+    const skipped = state.wordsStatus === "deleted"
+      ? 0
+      : deckBaseWords().filter((word) => word.status === "deleted").length;
+    const group = WORDS_GROUPS[state.deckScope];
+    if (elements.deckLead) {
+      elements.deckLead.textContent = group
+        ? `只导「${group.title}」里当前筛出的词：每行一张卡，两列分别是正面和背面。`
+        : "按当前筛选导出：每行一张卡，两列分别是正面和背面。";
+    }
+    elements.deckCount.textContent = words.length.toLocaleString("zh-CN");
+    elements.deckName.value = state.deckName;
+    elements.deckHidden.hidden = skipped === 0;
+    elements.deckHidden.textContent = `已移除的 ${skipped} 个词不会导出。`;
+    elements.deckSteps.textContent = DECK_STEPS[state.deckFormat] || DECK_STEPS.anki;
+    elements.deckFormatControl.querySelectorAll("button").forEach((button) => {
+      button.classList.toggle("is-selected", button.dataset.deckFormat === state.deckFormat);
+    });
+
+    const byScope = new Map();
+    for (const word of words) {
+      const label = wordsSourceLabel(word.source);
+      byScope.set(label, (byScope.get(label) || 0) + 1);
+    }
+    const top = [...byScope.entries()].sort((left, right) => right[1] - left[1]).slice(0, 3);
+    elements.deckScopes.innerHTML = top
+      .map(([label, count]) => `<span title="${escapeHtml(label)}">${escapeHtml(label)}<strong>${count}</strong></span>`)
+      .join("");
+  }
+
+  function openDeckDialog(scopeKey = "") {
+    state.deckScope = WORDS_GROUPS[scopeKey] ? scopeKey : "";
+    const words = deckScopeWords();
+    if (!words.length) {
+      showToast(state.deckScope ? "这一组在当前筛选下没有可导出的词" : "当前筛选下没有可导出的词");
+      state.deckScope = "";
+      return;
+    }
+    state.deckName = deckTitle(words);
+    renderDeckDialog(words);
+    elements.deckDialog.showModal();
+    elements.deckName.focus();
+    elements.deckName.select();
+  }
+
+  function exportDeck() {
+    const words = deckScopeWords();
+    if (!words.length) {
+      showToast("当前筛选下没有可导出的词");
+      return;
+    }
+    const anki = state.deckFormat === "anki";
+    const name = String(elements.deckName.value || "").trim() || deckTitle(words);
+    const lines = words.map((word) => {
+      const [front, back] = anki ? deckAnkiCard(word) : deckQuizletCard(word);
+      return anki ? `${deckAnkiCell(front)}\t${deckAnkiCell(back)}` : `${front}\t${back}`;
+    });
+    downloadText(deckFileName(name), `${lines.join("\n")}\n`);
+    elements.deckDialog.close();
+    showToast(anki
+      ? `已导出 ${words.length} 张卡，导入 Anki 时选 Tab 分隔`
+      : `已导出 ${words.length} 张卡，导入 Quizlet 时选 Tab 分隔`);
   }
 
   function canAnimateView() {
@@ -4573,16 +4781,8 @@
       exportedAt: new Date().toISOString(),
       words: state.words
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
     const date = new Date().toISOString().slice(0, 10);
-    link.href = url;
-    link.download = `遮词备份-${date}.json`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    downloadText(`遮词备份-${date}.json`, JSON.stringify(payload, null, 2), "application/json");
     showToast("备份文件已导出");
   }
 
@@ -5059,6 +5259,28 @@
       state.wordsTag = elements.wordsTagFilter.value;
       resetWordsLimits();
       renderWordsView();
+    });
+
+    // 按钮直接传事件对象，得包一层，否则 scopeKey 会收到 MouseEvent。
+    elements.deckButton?.addEventListener("click", () => openDeckDialog());
+    elements.deckClose?.addEventListener("click", () => elements.deckDialog.close());
+    elements.deckCancel?.addEventListener("click", () => elements.deckDialog.close());
+    elements.deckExport?.addEventListener("click", exportDeck);
+    elements.deckName?.addEventListener("input", () => {
+      state.deckName = elements.deckName.value;
+    });
+    elements.deckFormatControl?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-deck-format]");
+      if (!button || button.dataset.deckFormat === state.deckFormat) return;
+      state.deckFormat = button.dataset.deckFormat;
+      renderDeckDialog();
+    });
+
+    // 每组头上的「导出这组」：筛选条件保留，范围收到这一组。
+    elements.wordsGroups?.addEventListener("click", (event) => {
+      const exportButton = event.target.closest("[data-words-export]");
+      if (!exportButton) return;
+      openDeckDialog(exportButton.dataset.wordsExport);
     });
 
     elements.wordsGroups?.addEventListener("click", (event) => {

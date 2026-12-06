@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=37">
+  <link rel="stylesheet" href="./styles.css?v=38">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -641,8 +641,9 @@
             <button data-words-status="deleted">已移除</button>
           </div>
           <div class="words-filters">
-            <input class="text-field compact-field" id="wordsSearch" type="search" placeholder="搜词、释义或标签" autocomplete="off">
+            <input class="text-field compact-field" id="wordsSearch" type="search" placeholder="搜词、释义、标签或来源" autocomplete="off">
             <select class="text-field compact-field" id="wordsTagFilter" aria-label="按标签筛选"></select>
+            <button class="secondary-button deck-button" type="button" id="deckButton">导出卡组</button>
           </div>
         </div>
 
@@ -762,6 +763,37 @@
       <button class="secondary-button" type="button" id="backupCancel">取消</button>
       <button class="secondary-button" type="button" id="backupReplace">全部替换</button>
       <button class="primary-button" type="button" id="backupMerge">合并导入</button>
+    </div>
+  </dialog>
+
+  <dialog class="edit-dialog deck-dialog" id="deckDialog">
+    <div class="dialog-heading">
+      <div>
+        <p class="eyebrow">EXPORT DECK</p>
+        <h2>导出成卡组</h2>
+      </div>
+      <button class="icon-button" type="button" id="deckClose" aria-label="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <p class="deck-lead" id="deckLead">按当前筛选导出：每行一张卡，两列分别是正面和背面。</p>
+    <div class="deck-summary">
+      <div class="deck-count"><strong id="deckCount">0</strong><span>张卡</span></div>
+      <div class="deck-scopes" id="deckScopes"></div>
+    </div>
+    <label class="field-label" for="deckName">牌组名 <span>Anki 会用文件名作默认牌组</span></label>
+    <input class="text-field" id="deckName" type="text" maxlength="60" autocomplete="off">
+    <div class="segmented deck-format" id="deckFormatControl" role="group" aria-label="导出格式">
+      <button class="is-selected" type="button" data-deck-format="anki">Anki</button>
+      <button type="button" data-deck-format="quizlet">Quizlet</button>
+    </div>
+    <p class="deck-steps" id="deckSteps"></p>
+    <p class="deck-hidden" id="deckHidden" hidden></p>
+    <div class="dialog-actions">
+      <button class="secondary-button" type="button" id="deckCancel">取消</button>
+      <button class="primary-button" type="button" id="deckExport">导出</button>
     </div>
   </dialog>
 
@@ -1247,10 +1279,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=37"></script>
-  <script src="./cloud.config.js?v=37"></script>
-  <script src="./vendor/cloud-adapter.js?v=37"></script>
-  <script src="./app.js?v=37"></script>
-  <script src="./vendor/onboard.js?v=37"></script>
+  <script src="./vendor/supabase.js?v=38"></script>
+  <script src="./cloud.config.js?v=38"></script>
+  <script src="./vendor/cloud-adapter.js?v=38"></script>
+  <script src="./app.js?v=38"></script>
+  <script src="./vendor/onboard.js?v=38"></script>
 </body>
 </html>
