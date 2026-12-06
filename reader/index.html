@@ -50,7 +50,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=97">
+  <link rel="stylesheet" href="./styles.css?v=98">
   <title>遮词阅读器</title>
   <style>
     /* 页面切换：生词卡 → 阅读器。
@@ -1089,14 +1089,37 @@
     </form>
   </dialog>
 
+  <dialog class="app-dialog pick-dialog" id="pickDialog">
+    <div class="dialog-heading">
+      <div>
+        <p class="eyebrow">PICK WORDS</p>
+        <h2>从这段挑词</h2>
+      </div>
+      <button class="icon-button" type="button" id="pickCloseButton" aria-label="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <p class="pick-source" id="pickSource"></p>
+    <p class="pick-status" id="pickStatus">正在挑…</p>
+    <div class="pick-list" id="pickList"></div>
+    <label class="field-label" for="pickTag">标签 <span>可选；下次在生词卡按它只背这一批</span></label>
+    <input class="text-field" id="pickTag" type="text" maxlength="24" autocomplete="off">
+    <div class="dialog-actions">
+      <button class="secondary-button" type="button" id="pickCancelButton">取消</button>
+      <button class="primary-button" type="button" id="pickAddButton">加入词库</button>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../vendor/supabase.js?v=97"></script>
-  <script src="../cloud.config.js?v=97"></script>
-  <script src="../vendor/cloud-adapter.js?v=97"></script>
-  <script src="./app.js?v=97"></script>
-  <script src="./sync.js?v=97"></script>
-  <script src="./onboard-steps.js?v=97"></script>
-  <script src="../vendor/onboard.js?v=97"></script>
+  <script src="../vendor/supabase.js?v=98"></script>
+  <script src="../cloud.config.js?v=98"></script>
+  <script src="../vendor/cloud-adapter.js?v=98"></script>
+  <script src="./app.js?v=98"></script>
+  <script src="./sync.js?v=98"></script>
+  <script src="./onboard-steps.js?v=98"></script>
+  <script src="../vendor/onboard.js?v=98"></script>
 </body>
 </html>

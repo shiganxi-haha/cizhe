@@ -3482,6 +3482,134 @@ html.is-pdf-split .document-end {
   width: min(720px, calc(100% - 30px));
 }
 
+/* 从一段里挑词：一段话 → 一排候选 → 勾选入库 */
+.pick-dialog {
+  width: min(560px, calc(100% - 30px));
+}
+
+.pick-dialog .dialog-heading {
+  margin: 0 26px;
+  padding-top: 25px;
+}
+
+.pick-source {
+  margin: 0 26px 10px;
+  padding: 10px 12px;
+  max-height: 88px;
+  overflow: auto;
+  border-left: 2px solid var(--line-strong);
+  background: var(--paper-deep);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.pick-status {
+  margin: 0 26px 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.pick-list {
+  display: grid;
+  gap: 6px;
+  margin: 0 26px;
+  max-height: 44vh;
+  overflow: auto;
+}
+
+.pick-item {
+  display: grid;
+  grid-template-columns: auto minmax(90px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.pick-item.is-existing {
+  opacity: 0.5;
+}
+
+.pick-item input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--green);
+}
+
+.pick-term {
+  font-family: var(--serif);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.pick-meaning {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.pick-meaning:disabled {
+  color: var(--muted);
+}
+
+.pick-dialog .field-label {
+  margin: 16px 26px 8px;
+}
+
+.pick-dialog .text-field {
+  width: calc(100% - 52px);
+  margin: 0 26px;
+}
+
+.pick-dialog .dialog-actions {
+  margin: 18px 26px 22px;
+}
+
+@media (max-width: 560px) {
+  .pick-dialog .dialog-heading,
+  .pick-source,
+  .pick-status,
+  .pick-list {
+    margin-left: 18px;
+    margin-right: 18px;
+  }
+
+  .pick-dialog .field-label {
+    margin-left: 18px;
+    margin-right: 18px;
+  }
+
+  .pick-dialog .text-field {
+    width: calc(100% - 36px);
+    margin: 0 18px;
+  }
+
+  .pick-dialog .dialog-actions {
+    margin: 18px 18px 20px;
+  }
+
+  .pick-item {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 6px;
+  }
+
+  .pick-term {
+    grid-column: 2;
+  }
+
+  .pick-meaning {
+    grid-column: 1 / -1;
+  }
+}
+
 .data-dialog-heading {
   margin: 0 26px;
   padding-top: 25px;

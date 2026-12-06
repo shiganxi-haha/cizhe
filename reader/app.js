@@ -142,6 +142,12 @@
     lookupBusy: false,
     lookupAbort: null,
     lookupRequestId: 0,
+    // 从选区批量挑词：一次模型调用 + 一份可勾选的候选表
+    pickBusy: false,
+    pickAbort: null,
+    pickCandidates: [],
+    pickText: "",
+    pickBlockId: "",
     dbPromise: null,
     saveTimer: 0,
     toastTimer: 0,
@@ -369,6 +375,14 @@
     askSelectionButton: document.querySelector("#askSelectionButton"),
     highlightSelectionButton: document.querySelector("#highlightSelectionButton"),
     noteSelectionButton: document.querySelector("#noteSelectionButton"),
+    pickDialog: document.querySelector("#pickDialog"),
+    pickCloseButton: document.querySelector("#pickCloseButton"),
+    pickCancelButton: document.querySelector("#pickCancelButton"),
+    pickAddButton: document.querySelector("#pickAddButton"),
+    pickSource: document.querySelector("#pickSource"),
+    pickStatus: document.querySelector("#pickStatus"),
+    pickList: document.querySelector("#pickList"),
+    pickTag: document.querySelector("#pickTag"),
     annotationDialog: document.querySelector("#annotationDialog"),
     annotationForm: document.querySelector("#annotationForm"),
     annotationDialogTitle: document.querySelector("#annotationDialogTitle"),
@@ -5952,6 +5966,251 @@
     showToast(`“${result.term}”已加入遮词词库`);
   }
 
+  // ---------- 从一段里挑词（T13）----------
+  // 一段话里有十来个生词时，一个个查太慢。长选区直接交给模型挑，
+  // 勾选后一次性入库并打同一个标签——回生词卡按标签就只背这一批。
+  const PICK_MAX_WORDS = 8;
+
+  function selectionLooksLikePassage(text) {
+    const clean = String(text || "").trim();
+    const words = clean.split(/\s+/).filter(Boolean);
+    return clean.length > 120 || words.length >= 6;
+  }
+
+  function pickTagDefault() {
+    const title = String(state.document?.title || "").trim();
+    if (title) return title.slice(0, 24);
+    const now = new Date();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    return `抽词 ${mm}-${dd}`;
+  }
+
+  function storedWordTerms() {
+    try {
+      const words = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
+      return new Set((Array.isArray(words) ? words : [])
+        .map((word) => String(word.term || "").toLowerCase())
+        .filter(Boolean));
+    } catch {
+      return new Set();
+    }
+  }
+
+  // 模型有时把原形给回来，而原文里是变形（cortex / cortices）。
+  // 精确找不到就按词首五字母定位：既能认出变形，也不会把编出来的词放进来。
+  function pickWordInText(text, term) {
+    const lower = String(text || "").toLowerCase();
+    const key = String(term || "").toLowerCase();
+    if (!key) return -1;
+    const direct = lower.indexOf(key);
+    if (direct >= 0) return direct;
+    const stem = key.slice(0, 5);
+    return stem.length >= 3 ? lower.indexOf(stem) : -1;
+  }
+
+  function pickSentenceFor(text, term) {
+    const at = pickWordInText(text, term);
+    if (at < 0) return String(text || "").slice(0, 280).trim();
+    let start = at;
+    let end = at + Math.max(1, String(term || "").length);
+    while (start > 0 && !/[.!?。！？]/.test(text[start - 1])) start -= 1;
+    while (end < text.length && !/[.!?。！？]/.test(text[end])) end += 1;
+    if (end < text.length) end += 1;
+    return text.slice(start, end).trim().slice(0, 360);
+  }
+
+  function normalizePickCandidates(parsed, text, existing) {
+    const list = Array.isArray(parsed)
+      ? parsed
+      : (Array.isArray(parsed?.words) ? parsed.words : Array.isArray(parsed?.items) ? parsed.items : []);
+    const seen = new Set();
+    const out = [];
+    for (const item of list) {
+      const term = String(item?.term || item?.word || "").trim();
+      if (!/^[A-Za-z][A-Za-z'-]{2,}$/.test(term)) continue;
+      const key = term.toLowerCase();
+      if (seen.has(key) || pickWordInText(text, term) < 0) continue;
+      seen.add(key);
+      const already = existing.has(key);
+      out.push({
+        term,
+        meaning: String(item?.meaning || item?.zh || "").trim().slice(0, 40),
+        existing: already,
+        checked: !already
+      });
+      if (out.length >= PICK_MAX_WORDS) break;
+    }
+    return out;
+  }
+
+  function renderPickList() {
+    if (!state.pickCandidates.length) {
+      elements.pickList.innerHTML = "";
+      return;
+    }
+    elements.pickList.innerHTML = state.pickCandidates.map((item, index) => `
+      <div class="pick-item ${item.existing ? "is-existing" : ""}">
+        <input type="checkbox" data-pick-index="${index}" ${item.checked ? "checked" : ""} ${item.existing ? "disabled" : ""}
+          aria-label="${escapeHtml(item.term)}">
+        <span class="pick-term">${escapeHtml(item.term)}</span>
+        <input class="pick-meaning" type="text" data-pick-meaning="${index}" value="${escapeHtml(item.meaning)}"
+          maxlength="40" placeholder="${item.existing ? "已在词库" : "补一句中文释义"}"
+          ${item.existing ? "disabled" : ""} aria-label="${escapeHtml(item.term)} 的释义">
+      </div>
+    `).join("");
+  }
+
+  function syncPickFromDom() {
+    elements.pickList.querySelectorAll("[data-pick-index]").forEach((box) => {
+      const item = state.pickCandidates[Number(box.dataset.pickIndex)];
+      if (item && !item.existing) item.checked = box.checked;
+    });
+    elements.pickList.querySelectorAll("[data-pick-meaning]").forEach((input) => {
+      const item = state.pickCandidates[Number(input.dataset.pickMeaning)];
+      if (item && !item.existing) item.meaning = input.value.trim().slice(0, 40);
+    });
+  }
+
+  function updatePickStatus() {
+    if (!state.pickCandidates.length) return;
+    const ready = state.pickCandidates.filter((item) => item.checked).length;
+    elements.pickStatus.hidden = false;
+    elements.pickStatus.textContent = `挑出 ${state.pickCandidates.length} 个，已选 ${ready} 个`;
+    elements.pickAddButton.disabled = ready === 0;
+  }
+
+  function closePickDialog() {
+    if (state.pickAbort) {
+      state.pickAbort.abort();
+      state.pickAbort = null;
+    }
+    state.pickBusy = false;
+    elements.pickDialog?.close();
+  }
+
+  function openPickDialog() {
+    const text = String(state.selected?.term || "").trim();
+    if (!text) return;
+    if (!isApiConfigured()) {
+      showToast("先配好接口，才能从整段里挑词");
+      openApiDialog();
+      return;
+    }
+    state.pickText = text;
+    state.pickBlockId = state.selected?.blockId || "";
+    state.pickCandidates = [];
+    elements.selectionToolbar.hidden = true;
+    window.getSelection()?.removeAllRanges();
+    elements.pickSource.textContent = `${text.slice(0, 220)}${text.length > 220 ? "…" : ""}`;
+    elements.pickList.innerHTML = "";
+    elements.pickStatus.hidden = false;
+    elements.pickStatus.textContent = "正在挑…";
+    elements.pickTag.value = pickTagDefault();
+    elements.pickAddButton.disabled = true;
+    elements.pickDialog.showModal();
+    runPickWords();
+  }
+
+  async function runPickWords() {
+    if (state.pickAbort) state.pickAbort.abort();
+    const controller = new AbortController();
+    state.pickAbort = controller;
+    state.pickBusy = true;
+    const system = [
+      "你是英语教学助手，读者是中国的基础医学与科研人员。",
+      "从给定段落里挑出最值得记住的词：专业术语、学术动词、低频形容词。",
+      "排除常见虚词、初高中基础词，以及段落里只作普通名词用的词。",
+      `最多 ${PICK_MAX_WORDS} 个。term 用原文里的拼写，meaning 用简体中文，不超过 20 字。`,
+      '只输出 JSON：{"words":[{"term":"...","meaning":"..."}]}'
+    ].join("\n");
+    try {
+      const content = await requestChatCompletion(
+        [
+          { role: "system", content: system },
+          { role: "user", content: state.pickText.slice(0, 1600) }
+        ],
+        700,
+        state.api,
+        controller.signal,
+        { timeoutMs: 60000 }
+      );
+      if (controller.signal.aborted) return;
+      const parsed = parseModelJson(content);
+      state.pickCandidates = normalizePickCandidates(parsed, state.pickText, storedWordTerms());
+      if (!state.pickCandidates.length) {
+        elements.pickStatus.hidden = false;
+        elements.pickStatus.textContent = "这段里没挑出值得背的新词";
+        elements.pickAddButton.disabled = true;
+        return;
+      }
+      renderPickList();
+      updatePickStatus();
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      elements.pickStatus.hidden = false;
+      elements.pickStatus.textContent = formatApiError(error);
+      elements.pickAddButton.disabled = true;
+    } finally {
+      if (state.pickAbort === controller) state.pickAbort = null;
+      state.pickBusy = false;
+    }
+  }
+
+  function addPickedWords() {
+    syncPickFromDom();
+    const chosen = state.pickCandidates.filter((item) => item.checked && !item.existing);
+    if (!chosen.length) {
+      showToast("先勾选要加入的词");
+      return;
+    }
+    let words;
+    try {
+      words = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
+      if (!Array.isArray(words)) words = [];
+    } catch {
+      words = [];
+    }
+    const existing = new Set(words.map((word) => String(word.term || "").toLowerCase()).filter(Boolean));
+    const tag = String(elements.pickTag.value || "").trim().slice(0, 24);
+    const source = `阅读器 · ${state.document?.title || "未命名文章"}`;
+    const now = new Date().toISOString();
+    let added = 0;
+    for (const item of chosen) {
+      const key = item.term.toLowerCase();
+      if (existing.has(key)) continue;
+      existing.add(key);
+      words.push({
+        id: makeId(),
+        term: item.term,
+        phonetic: "",
+        meaning: item.meaning || "",
+        context: pickSentenceFor(state.pickText, item.term),
+        example: "",
+        exampleZh: "",
+        source,
+        tag,
+        status: "active",
+        createdAt: now,
+        statusChangedAt: null
+      });
+      added += 1;
+    }
+    if (!added) {
+      showToast("这些词都已经在词库里了");
+      closePickDialog();
+      return;
+    }
+    try {
+      localStorage.setItem(WORDS_KEY, JSON.stringify(words));
+    } catch {
+      showToast("本机存储已满，这批词没有存进去");
+      return;
+    }
+    closePickDialog();
+    showToast(tag ? `已加入 ${added} 个词，标签「${tag}」` : `已加入 ${added} 个词`);
+  }
+
   function getChatEndpoint(baseUrl) {
     const trimmed = String(baseUrl || "").trim().replace(/\/+$/, "");
     if (!trimmed) return "";
@@ -9742,7 +10001,11 @@
       };
       // 对照模式下选中一句话，直接把另一侧滚到对应位置；只选一两个词是查词，不跳。
       if (blockId) scheduleAutoLocate(blockId, text);
-      elements.lookupSelectionButton.hidden = text.length > 120;
+      // 长选区拿去查词没有意义：同一个按钮改成「从这段挑词」，一次抓一把生词。
+      const passage = selectionLooksLikePassage(text) && Boolean(blockId);
+      const lookupLabel = elements.lookupSelectionButton.querySelector(".selection-label");
+      if (lookupLabel) lookupLabel.textContent = passage ? "从这段挑词" : "查这个词组";
+      elements.lookupSelectionButton.hidden = false;
       elements.askSelectionButton.hidden = false;
       elements.translateSelectionButton.hidden =
         !blockId || text.length > 120 || state.settings.translationMode === "original";
@@ -10770,9 +11033,23 @@
     elements.pdfPairedView.addEventListener("touchend", updateSelectionToolbar);
     elements.lookupSelectionButton.addEventListener("click", () => {
       if (!state.selected) return;
+      if (selectionLooksLikePassage(state.selected.term) && state.selected.blockId) {
+        openPickDialog();
+        return;
+      }
       elements.selectionToolbar.hidden = true;
       window.getSelection()?.removeAllRanges();
       openLookup(state.selected.term, state.selected.context);
+    });
+    elements.pickCloseButton.addEventListener("click", closePickDialog);
+    elements.pickCancelButton.addEventListener("click", closePickDialog);
+    elements.pickAddButton.addEventListener("click", addPickedWords);
+    elements.pickList.addEventListener("change", () => {
+      syncPickFromDom();
+      updatePickStatus();
+    });
+    elements.pickList.addEventListener("input", () => {
+      syncPickFromDom();
     });
     elements.translateSelectionButton.addEventListener("click", () => {
       if (!state.selected?.blockId) return;
