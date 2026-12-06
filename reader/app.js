@@ -6607,7 +6607,8 @@
           items,
           text,
           bold: cells.every((cell) => cell.bold),
-          __pdfTableRow: true
+          __pdfTableRow: true,
+          __nc: cells.length
         });
       }
       group = null;
@@ -6629,6 +6630,17 @@
     }
     flushGroup();
     return output.sort((left, right) => right.y - left.y);
+  }
+
+  // 一行到底该「单独成块」还是「可以跟上下行并段」：
+  // - mergePdfTableRows 产出的整行（__nc）是表格真行，一格都不能并；
+  // - 老的行级标记 markPdfTableRows 只用来保护文献序号（"8. T. Mai…"），
+  //   长句（图注、被图区糊住的正文）照常合并，否则图注会被拆成一行一块。
+  function isHardPdfTableRow(line) {
+    if (!line || !line.__pdfTableRow) return false;
+    if (line.__nc) return true;
+    const text = String(line.text || "").trim();
+    return text.length < 60 || /^\d+[.)]\s/.test(text);
   }
 
   // 一页的阅读顺序：先按栏缝切栏，栏内再按大空白切段，最后逐段从上到下。
@@ -6962,6 +6974,75 @@
       ordered.push(...orderPdfRegion(segment, 0, guttersFound));
     }
     return labelPdfColumns(ordered, guttersFound);
+  }
+
+  // 同一页上并排的两段文字（左右各一个图注、图区把栏缝糊住所以没分出栏）：
+  // 按 y 排会读成「左1 右1 左2 右2」，两段话被搅成一团（Sepers 第 3 页的
+  // Fig. 1 与 Fig. 2 图注）。这里把「同一基线上各自成列、左边界反复出现」的
+  // 连续几行按列重排：先读完左边一整段，再读右边一整段。
+  // 只认「左边界在别处也出现」的两段——一行折成左右两截时，右截的起点随
+  // 排版位置乱跑，不会成列，不会被误重排（Vassar 第 4 页的图注）。
+  function pdfRegroupParallelLanes(lines, bodySize) {
+    if (lines.length < 6) return lines;
+    const tolerance = Math.max(1.6, bodySize * 0.35);
+    const laneKey = (line) => Math.round(pdfLineSpan(line).left / Math.max(2, bodySize * 0.6));
+    const votes = new Map();
+    for (const line of lines) {
+      const key = laneKey(line);
+      votes.set(key, (votes.get(key) || 0) + 1);
+    }
+    const repeated = (line) => (votes.get(laneKey(line)) || 0) >= 3;
+    const readBand = (from) => {
+      const head = lines[from];
+      const band = [head];
+      let cursor = from + 1;
+      while (cursor < lines.length && !isHardPdfTableRow(lines[cursor]) &&
+        Math.abs(lines[cursor].y - head.y) <= tolerance) {
+        band.push(lines[cursor]);
+        cursor += 1;
+      }
+      return { band, next: cursor };
+    };
+    const out = [];
+    let index = 0;
+    while (index < lines.length) {
+      const head = lines[index];
+      if (isHardPdfTableRow(head)) {
+        out.push(head);
+        index += 1;
+        continue;
+      }
+      const first = readBand(index);
+      const band = first.band;
+      const disjoint = band.every((line, at) => at === 0 ||
+        pdfLineSpan(band[at - 1]).right <= pdfLineSpan(line).left + 2);
+      const lanes = band.length >= 2 && disjoint && band.every(repeated);
+      if (!lanes) {
+        out.push(...band);
+        index = first.next;
+        continue;
+      }
+      const signature = band.map(laneKey).join(",");
+      const groups = [band];
+      let next = first.next;
+      while (next < lines.length && !isHardPdfTableRow(lines[next])) {
+        const more = readBand(next);
+        if (more.band.length !== band.length) break;
+        if (more.band.map(laneKey).join(",") !== signature) break;
+        groups.push(more.band);
+        next = more.next;
+      }
+      if (groups.length < 2) {
+        out.push(...band);
+        index = first.next;
+        continue;
+      }
+      for (let lane = 0; lane < band.length; lane += 1) {
+        for (const group of groups) out.push(group[lane]);
+      }
+      index = next;
+    }
+    return out;
   }
 
   function pdfLayoutBounds(lines) {
@@ -7563,6 +7644,8 @@
     }
     lines = merged;
 
+    lines = pdfRegroupParallelLanes(lines, median(lines.map((line) => line.height)) || 10);
+
     // 同一基线上的碎片先拼回一行：中间夹着一个上标记号时，PDF 会把
     // 「…for CIN2 detection」拆成三段，基线却完全一样。
     const baseline = [];
@@ -7642,7 +7725,7 @@
         headingRun = headingTail;
         continue;
       }
-      if (line.__pdfTableRow) {
+      if (isHardPdfTableRow(line)) {
         // 表格的行本来就是「一行 = 一个块」：不再按行距和上下行合并，
         // 否则表头会被并进上一段、几行数据被并成一块。格子已在这一行里
         // 用 " | " 拼好，顺序是从左到右。
@@ -7751,7 +7834,10 @@
         previousLine = line;
         continue;
       }
-      if (isList || (previousLine && gap > paragraphThreshold && !continuesSentence)) {
+      // 按列重排后，换列时 y 会往回跳（上一段的末行在下、这一段的头行在上），
+      // 那不是同一段被拉开，而是另一列的开头——必须断段。
+      const laneSwitch = Boolean(previousLine) && gap < -Math.max(bodyHeight * 0.6, 4);
+      if (isList || laneSwitch || (previousLine && gap > paragraphThreshold && !continuesSentence)) {
         flush();
         if (isList) {
           push(
@@ -8465,14 +8551,24 @@
     for (const entry of pages) {
       const { pageNumber, pageWidth, pageHeight, lines } = entry;
       const page = await pdf.getPage(pageNumber);
-      const textLayout = pdfLinesToLayout(lines, pageNumber, model);
       const figures = await pdfImageLayouts(pdfjs, page, pageNumber);
+      // 图里画着的短标签（"Golgi"、"50 µm"、"A"）已经随插图一起显示，留着就是重复，
+      // 先按「行」丢掉。必须在合并成段之前丢：图注被拆成一行一块时按块判断会把
+      // 每一行都当成图内文字，合并成一段之后又整段被吞（Sepers 第 3、4 页丢 800 字）。
+      // 判据是「短」：图注每行都是一整句、正文更不用说，四十字以上的行一律保留。
+      const keptLines = lines.filter((line) => {
+        const text = String(line.text || "").trim();
+        const bounds = pdfLayoutBounds([line]);
+        if (!bounds || !figures.some((figure) => figureContainsBlock(figure, { bounds }))) return true;
+        // 图里的标签都很短（"Golgi"、"50 µm"、"A"、"CER"）；正文一行最短也有
+        // 四十来字，双栏页也一样。以连字符收尾的是被排版折断的续行（"In-"），
+        // 不能按短行丢掉。
+        const drop = text.length < 30 && !/-$/.test(text);
+        return !drop;
+      });
+      const textLayout = pdfLinesToLayout(keptLines, pageNumber, model);
       const pageLayout = orderPdfLayoutBlocks(
-        textLayout
-          .filter((block) =>
-            !figures.some((figure) => figureContainsBlock(figure, block))
-          )
-          .concat(figures),
+        textLayout.concat(figures),
         { width: pageWidth, height: pageHeight }
       );
       pageLayout.forEach((block, index) => {
