@@ -3321,7 +3321,12 @@
       .forEach((element) => element.classList.remove("sentence-source-fallback"));
     const link = state.linkedSentenceHighlight;
     if (!link || state.document?.format === "pdf") return;
-    const block = elements.splitOriginalContent.querySelector(
+    const root = elements.splitReader.hidden
+      ? elements.documentBlocks
+      : elements.splitOriginalContent;
+    const block = root.querySelector(
+      `[data-block-id="${CSS.escape(link.blockId)}"]`
+    ) || elements.splitOriginalContent.querySelector(
       `[data-block-id="${CSS.escape(link.blockId)}"]`
     );
     if (!block) return;
@@ -3397,7 +3402,8 @@
 
   function markPdfSyncPair(blockId) {
     clearPdfSyncHighlights();
-    clearAutoLocatedTranslation();
+    // 不要在这里清句级高亮：定位一次会连带触发滚动同步，同步又回头清掉刚点亮的句子，
+    // 用户只看到整块绿框、看不到是哪一句。句级高亮由它自己的定时器收尾。
     pdfSourceHit(blockId)?.classList.add("is-sync-anchor");
     pdfTranslationElement(blockId)?.classList.add("is-sync-anchor");
   }
@@ -3415,6 +3421,7 @@
     focusReaderBlock(blockId);
     const translated = pdfTranslationElement(blockId);
     if (!translated) return;
+    clearAutoLocatedTranslation();
     const needle = compactReaderText(selectedText);
     const indexes = translation?.sentences?.length && needle
       ? translation.sentences.flatMap((sentence, index) => {
@@ -3430,6 +3437,8 @@
         )).filter(Boolean)
       : [translated];
     targets.forEach((element) => element.classList.add("is-auto-located"));
+    window.clearTimeout(state.pdfLocateTimer);
+    state.pdfLocateTimer = window.setTimeout(() => clearAutoLocatedTranslation(), 2800);
     if (targets[0] && state.pdfTranslationScroll) {
       state.pdfProgrammatic = { side: "translation", until: performance.now() + 520 };
       scrollWithin(state.pdfTranslationScroll, targets[0], 0.45);
@@ -3447,7 +3456,23 @@
       if (!source) return;
       if (source.includes(needle) || needle.includes(source)) indexes.push(index);
     });
-    return indexes;
+    if (indexes.length) return indexes;
+    // 跨句选中（「第一句。 第二句的前半截」）时两句都「不包含」选区，整句判据会全部落空，
+    // 只能滚到段落、点不到句子。这里按词重叠挑最接近的一句，够长（≥3 个实词）才认。
+    const words = new Set(
+      (String(selected?.term || "").toLowerCase().match(/[a-z][a-z'-]{2,}/g) || [])
+    );
+    if (words.size < 3) return [];
+    const scored = [];
+    sentences.forEach((sentence, index) => {
+      if (!sentence?.target) return;
+      const own = (String(sentence.source || "").toLowerCase().match(/[a-z][a-z'-]{2,}/g) || []);
+      if (!own.length) return;
+      const shared = own.filter((word) => words.has(word)).length;
+      scored.push({ index, score: shared / own.length });
+    });
+    scored.sort((left, right) => right.score - left.score);
+    return scored.length && scored[0].score >= 0.3 ? [scored[0].index] : [];
   }
 
   function revealPairedTranslation(blockId, selected) {
@@ -3505,6 +3530,88 @@
     scrollWithin(elements.splitTranslationContent, anchor, 0.4);
     window.setTimeout(() => anchor.classList.remove("is-auto-located"), 2600);
     return true;
+  }
+
+  // ---------- 划词双向定位 ----------
+  // 原文 → 译文：对照模式下选一句就滚过去（T01f 之前这条路径根本没有入口）
+  function scheduleAutoLocate(blockId, text) {
+    const mode = state.settings.translationMode;
+    if (mode !== "split" && mode !== "paired") return;
+    const words = (String(text || "").match(/[A-Za-z][A-Za-z'-]*/g) || []).length;
+    if (words < 3) return;
+    const now = performance.now();
+    if (now - (state.autoLocateAt || 0) < 260) return;
+    state.autoLocateAt = now;
+    window.setTimeout(() => {
+      if (state.selected?.blockId !== blockId) return;
+      autoLocateTranslation(blockId, text);
+    }, 80);
+  }
+
+  function autoLocateTranslation(blockId, text) {
+    const mode = state.settings.translationMode;
+    const isPdf = state.document?.format === "pdf";
+    if (mode === "split") {
+      if (isPdf && !elements.pdfPairedView.hidden) {
+        locatePdfSelectionTranslation(blockId, text);
+      } else {
+        revealSplitTranslation(blockId, { term: text });
+      }
+      return;
+    }
+    if (mode === "paired") revealPairedTranslation(blockId, { term: text });
+  }
+
+  // 译文 → 原文：选区落在译文容器里，取它挂在哪个段落（以及哪一句）上
+  function translationSideAnchor(selection) {
+    const anchor = selection?.anchorNode;
+    const element = anchor && (anchor.nodeType === 1 ? anchor : anchor.parentElement);
+    if (!element?.closest) return null;
+    const block = element.closest("[data-split-block-id]") ||
+      element.closest("[data-translation-for]");
+    if (!block) return null;
+    const sentence = element.closest("[data-translation-sentence]");
+    const index = sentence ? Number(sentence.dataset.translationSentence) : null;
+    return {
+      blockId: block.dataset.splitBlockId || block.dataset.translationFor || "",
+      index: Number.isInteger(index) ? index : null
+    };
+  }
+
+  function scheduleSourceLocate(side) {
+    if (!side?.blockId) return;
+    const now = performance.now();
+    if (now - (state.sourceLocateAt || 0) < 260) return;
+    state.sourceLocateAt = now;
+    window.setTimeout(() => {
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed) return;
+      void locateSourceFromTranslation(side.blockId, side.index);
+    }, 130);
+  }
+
+  async function locateSourceFromTranslation(blockId, index) {
+    const block = state.blocks.find((item) => item.blockId === blockId);
+    if (!block) return;
+    const entry = getCachedTranslationEntry(block);
+    const sentence = Number.isInteger(index) ? entry?.sentences?.[index] : null;
+    const isPdf = state.document?.format === "pdf";
+    if (isPdf && !elements.pdfPairedView.hidden) {
+      await revealPdfSourceBlock(blockId);
+    } else {
+      const target = getVisibleOriginalBlock(blockId);
+      if (target) {
+        if (elements.splitReader.hidden) {
+          target.scrollIntoView({ block: "center", behavior: "smooth" });
+        } else {
+          scrollWithin(elements.splitOriginalContent, target, 0.32);
+        }
+        flashReaderBlock(target);
+      }
+    }
+    if (sentence && Number.isInteger(sentence.start)) {
+      setLinkedSentence(blockId, sentence.start, sentence.end);
+    }
   }
 
   function locateSelectionTranslation() {
@@ -3766,7 +3873,8 @@
         : target.querySelector(`[data-block-id="${CSS.escape(anchor.id)}"]`);
       if (!counterpart) return;
       state.splitSyncGuard = performance.now() + 650;
-      scrollWithin(target, counterpart);
+      // 锚点按 38% 高度取、落点也按 38% 放，来回滚才不会被自己拽得上下漂
+      scrollWithin(target, counterpart, 0.38);
     });
   }
 
@@ -5538,7 +5646,9 @@
 
   function getVisibleOriginalRoot() {
     if (!elements.pdfPairedView.hidden) {
-      return elements.pdfPairedView.querySelector(".pdf-pair-source") || elements.pdfPairedView;
+      // 容器是 .pdf-synced-source（.pdf-pair-source 是旧类名，早就没元素了）。
+      // 写错的话整个 pdfPairedView 都算「原文根」，在译文栏里选词会被当成原文选区。
+      return elements.pdfPairedView.querySelector(".pdf-synced-source") || elements.pdfPairedView;
     }
     return elements.splitReader.hidden
       ? elements.documentBlocks
@@ -9483,16 +9593,20 @@
     window.setTimeout(() => {
       const selection = window.getSelection();
       const text = selection?.toString().replace(/\s+/g, " ").trim() || "";
+      if (!selection || selection.isCollapsed || !text || !selection.rangeCount) {
+        elements.selectionToolbar.hidden = true;
+        return;
+      }
       const selectionRoot = getVisibleOriginalRoot();
-      if (
-        !selection ||
-        selection.isCollapsed ||
-        !text ||
-        text.length > 800 ||
-        !/[A-Za-z]/.test(text) ||
-        !selection.rangeCount ||
-        !selectionRoot.contains(selection.anchorNode)
-      ) {
+      // 译文侧划词不弹查词条（中文查词没有意义）：反过来把原文滚过去、标出对应句子，
+      // 这才是「在译文里看到一句、想知道原文怎么写」时真正需要的动作。
+      if (!selectionRoot.contains(selection.anchorNode)) {
+        elements.selectionToolbar.hidden = true;
+        const side = translationSideAnchor(selection);
+        if (side?.blockId) scheduleSourceLocate(side);
+        return;
+      }
+      if (text.length > 800 || !/[A-Za-z]/.test(text)) {
         elements.selectionToolbar.hidden = true;
         return;
       }
@@ -9543,11 +9657,12 @@
         context,
         blockId
       };
-      if (blockId) locatePdfSelectionTranslation(blockId, text);
+      // 对照模式下选中一句话，直接把另一侧滚到对应位置；只选一两个词是查词，不跳。
+      if (blockId) scheduleAutoLocate(blockId, text);
       elements.lookupSelectionButton.hidden = text.length > 120;
       elements.askSelectionButton.hidden = false;
       elements.translateSelectionButton.hidden =
-        !blockId || state.settings.translationMode !== "original";
+        !blockId || text.length > 120 || state.settings.translationMode === "original";
       elements.selectionToolbar.hidden = false;
       const toolbarWidth = elements.selectionToolbar.offsetWidth || 320;
       const top = Math.max(76, rect.top - 50);
@@ -10566,6 +10681,8 @@
     elements.documentBlocks.addEventListener("touchend", updateSelectionToolbar);
     elements.splitOriginalContent.addEventListener("mouseup", updateSelectionToolbar);
     elements.splitOriginalContent.addEventListener("touchend", updateSelectionToolbar);
+    elements.splitTranslationContent.addEventListener("mouseup", updateSelectionToolbar);
+    elements.splitTranslationContent.addEventListener("touchend", updateSelectionToolbar);
     elements.pdfPairedView.addEventListener("mouseup", updateSelectionToolbar);
     elements.pdfPairedView.addEventListener("touchend", updateSelectionToolbar);
     elements.lookupSelectionButton.addEventListener("click", () => {
