@@ -4201,6 +4201,12 @@ main {
   width: 240px;
 }
 
+.study-tag-select {
+  width: 150px;
+  min-height: 38px;
+  font-size: 12px;
+}
+
 .auto-next-control {
   display: flex;
   align-items: center;
@@ -4321,7 +4327,8 @@ main {
     width: 100%;
   }
 
-  .study-extras .search-box {
+  .study-extras .search-box,
+  .study-tag-select {
     width: 100%;
   }
 

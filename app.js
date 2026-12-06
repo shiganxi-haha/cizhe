@@ -426,6 +426,8 @@
     candidates: [],
     candidateSource: "粘贴文本",
     archiveFilter: "known",
+    // 生词卡按标签收窄：读文章时挑出来的那批词，回头只背这一批。
+    studyTag: "",
     wordsStatus: "all",
     wordsTag: "",
     wordsQuery: "",
@@ -529,6 +531,7 @@
     archiveBigCount: document.querySelector("#archiveBigCount"),
     archiveFilterControl: document.querySelector("#archiveFilterControl"),
     archiveList: document.querySelector("#archiveList"),
+    studyTagFilter: document.querySelector("#studyTagFilter"),
     wordsStatusControl: document.querySelector("#wordsStatusControl"),
     wordsGroups: document.querySelector("#wordsGroups"),
     wordsEmpty: document.querySelector("#wordsEmpty"),
@@ -1723,9 +1726,14 @@
       .filter((word) => word.status === "active")
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
+    // 标签是「这批」的唯一入口：阅读器一次挑出来的词共用一个标签。
+    const scoped = state.studyTag
+      ? active.filter((word) => String(word.tag || "").trim() === state.studyTag)
+      : active;
+
     const query = state.search.trim().toLowerCase();
     const visible = query
-      ? active.filter((word) => [
+      ? scoped.filter((word) => [
         word.term,
         word.phonetic,
         word.meaning,
@@ -1733,17 +1741,62 @@
         word.example,
         word.exampleZh
       ].join(" ").toLowerCase().includes(query))
-      : active;
+      : scoped;
 
-    return { active, visible, query };
+    return { active, scoped, visible, query };
+  }
+
+  // 只列还有待复习词的标签：这一批背完了，它就从下拉里消失，自动回到全部。
+  function studyTagList() {
+    const tags = new Set();
+    for (const word of state.words) {
+      if (word.status !== "active") continue;
+      const tag = String(word.tag || "").trim();
+      if (tag) tags.add(tag);
+    }
+    return [...tags].sort((left, right) => left.localeCompare(right, "zh-CN"));
+  }
+
+  // 切卡会重渲染整页，下拉不能每次都重建，否则正在用的选项会闪。
+  let studyTagSignature = null;
+
+  function renderStudyTagOptions() {
+    if (!elements.studyTagFilter) return;
+    const tags = studyTagList();
+    if (state.studyTag && !tags.includes(state.studyTag)) state.studyTag = "";
+    const signature = tags.join("\u0001");
+    if (signature !== studyTagSignature) {
+      studyTagSignature = signature;
+      elements.studyTagFilter.innerHTML = ['<option value="">全部标签</option>']
+        .concat(tags.map((tag) => `<option value="${escapeHtml(tag)}">${escapeHtml(tag)}</option>`))
+        .join("");
+    }
+    elements.studyTagFilter.value = state.studyTag;
+    elements.studyTagFilter.hidden = tags.length === 0;
   }
 
   function renderStudy() {
-    const { active, visible, query } = getStudyWords();
+    renderStudyTagOptions();
+    const { active, scoped, visible, query } = getStudyWords();
     const focus = Boolean(state.settings.autoNext) && visible.length > 0;
+    const narrowed = Boolean(query) || Boolean(state.studyTag);
 
-    elements.studyEmpty.hidden = active.length > 0 || Boolean(query);
-    elements.searchEmpty.hidden = active.length === 0 || !query || visible.length > 0;
+    elements.studyEmpty.hidden = active.length > 0 || narrowed;
+    elements.searchEmpty.hidden = active.length === 0 || !narrowed || visible.length > 0;
+    if (!elements.searchEmpty.hidden) {
+      const title = elements.searchEmpty.querySelector("h2");
+      const text = elements.searchEmpty.querySelector("p");
+      const clear = elements.searchEmpty.querySelector("button");
+      if (state.studyTag) {
+        if (title) title.textContent = `「${state.studyTag}」下还没有词`;
+        if (text) text.textContent = "换个标签，或者先把这批词背完。";
+        if (clear) clear.textContent = "清除筛选";
+      } else {
+        if (title) title.textContent = "没有找到这个词";
+        if (text) text.textContent = "换一个关键词试试。";
+        if (clear) clear.textContent = "清除搜索";
+      }
+    }
     elements.studyPager.hidden = !focus;
     elements.wordGrid.classList.toggle("is-focus", focus);
 
@@ -4867,8 +4920,15 @@
 
     elements.clearSearchButton.addEventListener("click", () => {
       state.search = "";
+      state.studyTag = "";
       state.studyIndex = 0;
       elements.searchInput.value = "";
+      renderStudy();
+    });
+
+    elements.studyTagFilter?.addEventListener("change", () => {
+      state.studyTag = elements.studyTagFilter.value;
+      state.studyIndex = 0;
       renderStudy();
     });
 
