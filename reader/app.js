@@ -7993,6 +7993,15 @@
           ) {
             continue;
           }
+          // 栏缝装饰线、页边框这类又细又长的路径不是图：混进聚类会把整页串成一个
+          // 「大图」，最后被「整页图不显示」那条规则整页丢掉，页面里的插图和图内标签
+          // 就全成了正文（Science 的 REVIEW SUMMARY 首页就是这样）。
+          if (
+            raw.width < viewport.width * 0.05 ||
+            raw.height < viewport.height * 0.03
+          ) {
+            continue;
+          }
           const x = Math.max(0, raw.x);
           const y = Math.max(0, raw.y);
           pathBoxes.push({
@@ -8600,15 +8609,24 @@
       // 先按「行」丢掉。必须在合并成段之前丢：图注被拆成一行一块时按块判断会把
       // 每一行都当成图内文字，合并成一段之后又整段被吞（Sepers 第 3、4 页丢 800 字）。
       // 判据是「短」：图注每行都是一整句、正文更不用说，四十字以上的行一律保留。
+      // 正文口径按本页行高中的中位数算：整页图、图注、页脚都不占多数。
+      const bodySize = median(lines.map((line) => line.height)) || 10;
       const keptLines = lines.filter((line) => {
         const text = String(line.text || "").trim();
         const bounds = pdfLayoutBounds([line]);
-        if (!bounds || !figures.some((figure) => figureContainsBlock(figure, { bounds }))) return true;
+        if (!bounds) return true;
+        const figure = figures.find((item) => figureContainsBlock(item, { bounds }));
+        if (!figure) return true;
         // 图里的标签都很短（"Golgi"、"50 µm"、"A"、"CER"）；正文一行最短也有
         // 四十来字，双栏页也一样。以连字符收尾的是被排版折断的续行（"In-"），
         // 不能按短行丢掉。
-        const drop = text.length < 30 && !/-$/.test(text);
-        return !drop;
+        if (text.length < 30 && !/-$/.test(text)) return false;
+        // 长一点的图内标签（"Mesoscale processes (~100 to 1000 km)"、"Electric systems
+        // dynamics"）按字数认不出来，但字号比正文小一截、行也窄：图注是整幅宽的长行，
+        // 不会掉进这条。Science 首页的图形摘要就是被这类标签插进正文的。
+        const tinyLabel = line.height <= bodySize * 0.88 &&
+          bounds.width < (figure.bounds.width || 1) * 0.55;
+        return !tinyLabel;
       });
       const textLayout = pdfLinesToLayout(keptLines, pageNumber, model);
       const pageLayout = orderPdfLayoutBlocks(
