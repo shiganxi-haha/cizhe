@@ -6932,12 +6932,20 @@
       // 三栏正文也是三块并排，但每块都是一整句、字数远超 40，靠「每块都短」
       // 就排除掉了。等宽的表格列（列宽一样）也算：三格以上就不用再要求列宽参差。
       const variance = widths.length > 1 ? Math.max(...widths) / Math.max(1, Math.min(...widths)) : 1;
+      // 表头的第二行没有数据：`(n=515) | (n=193) | (n=322)` 的样本量，
+      // 或者 `1 2` 这样的上标编号。按数字密度算它们会被当成数据行，
+      // 把上下两行表头切成两块（Walton 第 7 页、Yusuf 第 6 页）。
+      const headerFragment = cells.length > 0 && cells.every((line) => {
+        const cell = String(line.text || "").trim();
+        return /^\(\s*n\s*=\s*[\d,]+[^)]*\)$/i.test(cell) || /^\d{1,2}[\s*†‡§]*$/.test(cell);
+      });
       return {
         band,
         cells,
         headingLike,
         plainRow,
-        dense: !plainRow && pdfTableCellDensity(text) >= 0.18,
+        headerFragment,
+        dense: !plainRow && !headerFragment && pdfTableCellDensity(text) >= 0.18,
         narrow: cells.length >= 2 &&
           widths.every((width) => width < span * 0.45) &&
           longCells === 0 &&
@@ -7066,6 +7074,42 @@
 
     if (!inTable.some(Boolean)) return lines;
 
+    // 跨行格子：一个格子折成两三行时，多出来的那几行分居数字行上下、横向居中对齐。
+    // 它们是同一格，不是两条独立的行——不并回去，「B-cell NHL, DLBCL NOS, /
+    // 1 | 10.58 | … / BCL, PMBC…」会被拆成三块（Yusuf 第 6 页的 ICANS 表）。
+    // 只认「上下各一行、单格、中心对齐、短且不带句末标点」，分组标题（"CRS"）
+    // 没有成对的另一半，不会被误吞。
+    const consumedRows = new Set();
+    const cellCenter = (line) => {
+      const box = pdfLineSpan(line);
+      return (box.left + box.right) / 2;
+    };
+    const continuationLine = (line) => {
+      const text = String(line.text || "").trim();
+      return text.length > 0 && text.length < 40 && !/[.;:!?]$/.test(text);
+    };
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index];
+      if (!inTable[index] || row.cells.length < 2 || consumedRows.has(index)) continue;
+      const above = rows[index - 1];
+      const below = rows[index + 1];
+      if (!above || !below || above.cells.length !== 1 || below.cells.length !== 1) continue;
+      if (consumedRows.has(index - 1) || consumedRows.has(index + 1)) continue;
+      if (!continuationLine(above.cells[0]) || !continuationLine(below.cells[0])) continue;
+      if (Math.abs(cellCenter(above.cells[0]) - cellCenter(below.cells[0])) > bodySize * 0.5) continue;
+      // 折行那几行是同一格：给它们一个共同的桶（左边第一格的 x），
+      // 拼接时用空格而不是 " | "，读出来是 "B-cell NHL, DLBCL NOS, BCL, PMBC…"。
+      const anchor = Math.min(
+        pdfLineSpan(above.cells[0]).left,
+        pdfLineSpan(below.cells[0]).left
+      );
+      above.cells[0].__pdfCellAnchor = anchor;
+      below.cells[0].__pdfCellAnchor = anchor;
+      row.cells = [...row.cells, above.cells[0], below.cells[0]];
+      consumedRows.add(index - 1);
+      consumedRows.add(index + 1);
+    }
+
     // 表格区里按「行组」输出：连续的非数字带（跨两行的表头、分组标题）并成一组，
     // 数字带各自一组。组内按「列」分桶、桶内自上而下拼接——表头折成两行时
     // 「Age group」与「(years)」接成「Age group (years)」，不会被拆成两块。
@@ -7078,7 +7122,9 @@
       for (const cell of [...cells].sort(
         (left, right) => pdfLineSpan(left).left - pdfLineSpan(right).left
       )) {
-        const left = pdfLineSpan(cell).left;
+        const left = Number.isFinite(cell.__pdfCellAnchor)
+          ? cell.__pdfCellAnchor
+          : pdfLineSpan(cell).left;
         const bucket = buckets[buckets.length - 1];
         if (bucket && Math.abs(bucket.left - left) <= bodySize * 1.2) {
           bucket.cells.push(cell);
@@ -7111,6 +7157,7 @@
     };
     for (let index = 0; index < rows.length; index += 1) {
       const row = rows[index];
+      if (consumedRows.has(index)) continue;
       if (!inTable[index] || !row.cells.length) {
         // 没被并进表格的带原样返回（点线格子也留着，交给后面的噪声判断）
         flushGroup();
@@ -8427,11 +8474,21 @@
           const rect = args?.[2];
           if (!Array.isArray(rect) || rect.length !== 4) continue;
           const [x1, y1, x2, y2] = rect.map(Number);
+          // minMax 是路径在 PDF 用户坐标里的外框（y 向上）。先按当前变换矩阵落位，
+          // 再用 viewport 换成页面坐标（y 向下）。少了这一步，所有路径都挤在 (0,0)，
+          // 矢量插图永远认不出来——Science 的 Fig. 2 五联图就是这样漏成正文的。
+          const corners = [[x1, y1], [x2, y1], [x1, y2], [x2, y2]]
+            .map(([px, py]) => [
+              matrix[0] * px + matrix[2] * py + matrix[4],
+              matrix[1] * px + matrix[3] * py + matrix[5]
+            ]);
+          const xs = corners.map(([px]) => px);
+          const ys = corners.map(([, py]) => py);
           const raw = {
-            x: Math.min(x1, x2),
-            y: Math.min(y1, y2),
-            width: Math.abs(x2 - x1),
-            height: Math.abs(y2 - y1)
+            x: Math.min(...xs),
+            y: Math.min(...ys),
+            width: Math.max(...xs) - Math.min(...xs),
+            height: Math.max(...ys) - Math.min(...ys)
           };
           if (
             raw.width < 2 ||
@@ -8588,6 +8645,9 @@
           return {
             ...layout,
             assetKind: "figure",
+            // 展示框为了裁干净会往外扩到近乎整幅宽；判断「这一行是不是图里的字」
+            // 必须用没扩过的原始框，否则旁边栏里的正文也会被算进图里。
+            sourceBounds: { ...layout.bounds },
             bounds: {
               x: figureX,
               y,
@@ -9067,7 +9127,8 @@
         const text = String(line.text || "").trim();
         const bounds = pdfLayoutBounds([line]);
         if (!bounds) return true;
-        const figure = figures.find((item) => figureContainsBlock(item, { bounds }));
+        const figure = figures.find((item) =>
+          figureContainsBlock({ bounds: item.sourceBounds || item.bounds }, { bounds }));
         if (!figure) return true;
         // 图里的标签都很短（"Golgi"、"50 µm"、"A"、"CER"）；正文一行最短也有
         // 四十来字，双栏页也一样。以连字符收尾的是被排版折断的续行（"In-"），
@@ -9078,7 +9139,17 @@
         // 不会掉进这条。Science 首页的图形摘要就是被这类标签插进正文的。
         const tinyLabel = line.height <= bodySize * 0.88 &&
           bounds.width < (figure.bounds.width || 1) * 0.55;
-        return !tinyLabel;
+        if (tinyLabel) return false;
+        // 矢量图的轴标签与图例没有位图可截，只能按行认：
+        // 「A Hypertension: …」这种面板字母开头，或一行里三个以上独立数字
+        // （"0 10 20 30 40" 的刻度）。两者都不带句末标点——图注带。
+        const noStop = !/[.;:!?]$/.test(text);
+        if (noStop) {
+          const numerals = (text.match(/(?:^|\s)[−-]?\d+(?:\.\d+)?(?=\s|$|%)/g) || []).length;
+          const panelMark = /^[A-H]\s+[A-Z][a-z]/.test(text);
+          if (panelMark || numerals >= 3) return false;
+        }
+        return true;
       });
       const textLayout = pdfLinesToLayout(keptLines, pageNumber, model);
       const pageLayout = orderPdfLayoutBlocks(
