@@ -2,6 +2,10 @@
   "use strict";
 
   const WORDS_KEY = "cizhe.words.v1";
+  const WORD_CATEGORIES_KEY = "cizhe.words.categories.v1";
+  // 一个词最多挂几条标签。放在这里是因为 state 初始化时就会读词、归一标签，
+  // 常量写在下面会撞上暂时性死区，整个词库被 try/catch 吞成空数组。
+  const MAX_WORD_TAGS = 8;
   const SETTINGS_KEY = "cizhe.settings.v1";
   const API_CONFIG_KEY = "cizhe.deepseek.v1";
   const GUIDE_TIP_KEY = "cizhe.guide.tip.v1";
@@ -408,6 +412,8 @@
 
   const state = {
     words: loadWords(),
+    // 分类列表单独存：空分类要能留着。启动时会用词上的分类补齐（见 initWordCategories）。
+    wordCategories: [],
     settings: loadSettings(),
     api: loadApiConfig(),
     apiBalance: {
@@ -431,13 +437,18 @@
     wordsStatus: "all",
     wordsTag: "",
     wordsQuery: "",
+    // 分组默认按用户自己的分类；也可以切回按来源（哪篇文章、哪本词书）。
+    wordsGroupBy: "category",
+    // 分类名列表单独存：空分类要能留着，不能只从词上反推。
+    wordCategories: [],
     // 导出卡组：范围沿用词汇页的筛选，格式二选一，牌组名给个默认值但可改。
     deckFormat: "anki",
     deckName: "",
-    // 空 = 沿用整个筛选；填来源分组 key = 只导这一组，两者相交。
+    // 空 = 沿用整个筛选；type 决定 key 是分类名还是来源分组 key，两者相交。
     deckScope: "",
+    deckScopeType: "category",
     // 词库上限是一万多词，一次全铺进 DOM 会卡；每组先给 100 行，需要再点。
-    wordsLimits: { reading: 100, summary: 100, book: 100, other: 100 },
+    wordsLimits: {},
     books: {
       activeId: "",
       cache: new Map(),
@@ -533,12 +544,23 @@
     archiveList: document.querySelector("#archiveList"),
     studyTagFilter: document.querySelector("#studyTagFilter"),
     wordsStatusControl: document.querySelector("#wordsStatusControl"),
+    wordsGroupByControl: document.querySelector("#wordsGroupByControl"),
     wordsGroups: document.querySelector("#wordsGroups"),
     wordsEmpty: document.querySelector("#wordsEmpty"),
     wordsBigCount: document.querySelector("#wordsBigCount"),
     wordsSearch: document.querySelector("#wordsSearch"),
     wordsTagFilter: document.querySelector("#wordsTagFilter"),
     wordsTagOptions: document.querySelector("#wordsTagOptions"),
+    wordsNewCategory: document.querySelector("#wordsNewCategory"),
+    categoryDialog: document.querySelector("#categoryDialog"),
+    categoryDialogTitle: document.querySelector("#categoryDialogTitle"),
+    categoryDialogLead: document.querySelector("#categoryDialogLead"),
+    categoryDialogName: document.querySelector("#categoryDialogName"),
+    categoryDialogError: document.querySelector("#categoryDialogError"),
+    categoryDialogSave: document.querySelector("#categoryDialogSave"),
+    categoryDialogCancel: document.querySelector("#categoryDialogCancel"),
+    categoryDialogClose: document.querySelector("#categoryDialogClose"),
+    categoryDialogDelete: document.querySelector("#categoryDialogDelete"),
     deckButton: document.querySelector("#deckButton"),
     deckDialog: document.querySelector("#deckDialog"),
     deckClose: document.querySelector("#deckClose"),
@@ -992,6 +1014,7 @@
       v: 1,
       savedAt: new Date().toISOString(),
       words: state.words,
+      categories: state.wordCategories,
       settings: state.settings
     };
   }
@@ -1024,9 +1047,21 @@
   function applySnapshot(payload, { merge = false } = {}) {
     if (!payload || !Array.isArray(payload.words)) return 0;
     const remoteWords = payload.words.filter(isValidWord).map(normalizeWord);
+    const remoteCategories = Array.isArray(payload.categories)
+      ? payload.categories.map(cleanCategoryName).filter(Boolean)
+      : [];
     sync.suppress = true;
     try {
       state.words = merge ? mergeWordLists(state.words, remoteWords) : remoteWords;
+      if (merge) {
+        for (const name of remoteCategories) {
+          if (!categoryExists(name)) state.wordCategories.push(name);
+        }
+      } else {
+        state.wordCategories = [...new Set(remoteCategories)];
+      }
+      reconcileWordCategories();
+      saveWordCategories();
       if (payload.settings && typeof payload.settings === "object") {
         state.settings = { ...state.settings, ...payload.settings };
       }
@@ -1362,6 +1397,122 @@
     }
   }
 
+  // ── 用户自己的分类 ──────────────────────────────────────────────
+  // 分类不是文件夹路径，就是一层盒子：一个词归一处，名字用户自己起。
+  // 列表单独存一份，否则「新建了但还没放词」的盒子一刷新就没了。
+  function cleanCategoryName(raw) {
+    return String(raw || "").trim().replace(/\s+/g, " ").slice(0, 24);
+  }
+
+  function loadWordCategories() {
+    let stored = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem(WORD_CATEGORIES_KEY) || "[]");
+      if (Array.isArray(parsed)) stored = parsed.map(cleanCategoryName).filter(Boolean);
+    } catch {
+      stored = [];
+    }
+    // 词上出现过、列表里没有的，是旧数据或从云端/备份拉来的分类，也得认。
+    for (const word of state.words) {
+      const name = cleanCategoryName(word.category);
+      if (name) stored.push(name);
+    }
+    return [...new Set(stored)];
+  }
+
+  function saveWordCategories() {
+    // 空分类只在列表里，不跟着词库走，所以这里也得推一次云端，否则新建的盒子换台设备就没了。
+    if (writeLocal(WORD_CATEGORIES_KEY, JSON.stringify(state.wordCategories), "分类")) markLocalChange();
+  }
+
+  function wordCategoryLabel(word) {
+    return cleanCategoryName(word && word.category) || "未分类";
+  }
+
+  function initWordCategories() {
+    state.wordCategories = loadWordCategories();
+  }
+
+  function categoryExists(name) {
+    const needle = cleanCategoryName(name).toLowerCase();
+    return Boolean(needle) && state.wordCategories.some((item) => item.toLowerCase() === needle);
+  }
+
+  // 在词上发现新分类（同步合并、导入备份）时补齐列表，不改用户的顺序。
+  function reconcileWordCategories() {
+    let added = false;
+    for (const word of state.words) {
+      const name = cleanCategoryName(word.category);
+      if (name && !categoryExists(name)) {
+        state.wordCategories.push(name);
+        added = true;
+      }
+    }
+    if (added) saveWordCategories();
+    return added;
+  }
+
+  function createCategory(raw) {
+    const name = cleanCategoryName(raw);
+    if (!name) return { ok: false, error: "分类名不能为空" };
+    if (name === WORDS_UNCATEGORIZED_KEY) return { ok: false, error: "「未分类」是兜底盒子，不能当分类名" };
+    if (categoryExists(name)) return { ok: false, error: `已经有「${name}」这个分类了` };
+    state.wordCategories.push(name);
+    saveWordCategories();
+    return { ok: true, name };
+  }
+
+  function renameCategory(from, raw) {
+    const oldName = cleanCategoryName(from);
+    const name = cleanCategoryName(raw);
+    if (!oldName) return { ok: false, error: "没有找到要改名的分类" };
+    if (!name) return { ok: false, error: "分类名不能为空" };
+    if (name === oldName) return { ok: true, name, changed: false };
+    if (name === WORDS_UNCATEGORIZED_KEY) return { ok: false, error: "「未分类」是兜底盒子，不能当分类名" };
+    if (categoryExists(name)) return { ok: false, error: `已经有「${name}」这个分类了` };
+    const at = state.wordCategories.findIndex((item) => item.toLowerCase() === oldName.toLowerCase());
+    if (at < 0) return { ok: false, error: "没有找到要改名的分类" };
+    state.wordCategories.splice(at, 1, name);
+    let touched = 0;
+    for (const word of state.words) {
+      if (cleanCategoryName(word.category) !== oldName) continue;
+      word.category = name;
+      touched += 1;
+    }
+    saveWordCategories();
+    if (touched) saveWords();
+    return { ok: true, name, changed: true, touched };
+  }
+
+  function removeCategory(name) {
+    const target = cleanCategoryName(name);
+    if (!target) return 0;
+    state.wordCategories = state.wordCategories.filter((item) => item !== target);
+    let touched = 0;
+    for (const word of state.words) {
+      if (cleanCategoryName(word.category) !== target) continue;
+      word.category = "";
+      touched += 1;
+    }
+    saveWordCategories();
+    if (touched) saveWords();
+    return touched;
+  }
+
+  function setWordCategory(id, raw) {
+    const word = getWordById(id);
+    if (!word) return;
+    const name = cleanCategoryName(raw);
+    if ((word.category || "") === name) return;
+    if (name && !categoryExists(name)) {
+      state.wordCategories.push(name);
+      saveWordCategories();
+    }
+    word.category = name;
+    saveWords();
+    renderWordsView();
+  }
+
   function loadSettings() {
     const defaults = { maskMode: "hide-zh", ocrLang: "eng", autoNext: false, ...DISPLAY_DEFAULTS };
     try {
@@ -1439,7 +1590,30 @@
     return word && typeof word.term === "string" && word.term.trim();
   }
 
+  // 一个词可以挂多条标签（「方法」「统计」「待背」能同时挂着），
+  // 旧数据里只有一个 tag，读进来时补成数组；tag 继续等于第一条——
+  // 阅读器、云端快照和旧备份都还认这个字段，不回退。
+  function cleanWordTags(list) {
+    const tags = [];
+    for (const raw of list || []) {
+      const tag = String(raw || "").trim().replace(/\s+/g, " ").slice(0, 24);
+      if (!tag) continue;
+      if (tags.some((item) => item.toLowerCase() === tag.toLowerCase())) continue;
+      tags.push(tag);
+      if (tags.length >= MAX_WORD_TAGS) break;
+    }
+    return tags;
+  }
+
+  function wordTags(word) {
+    if (!word) return [];
+    if (Array.isArray(word.tags) && word.tags.length) return word.tags;
+    const legacy = String(word.tag || "").trim();
+    return legacy ? [legacy] : [];
+  }
+
   function normalizeWord(word) {
+    const tags = cleanWordTags(Array.isArray(word.tags) ? word.tags : [word.tag]);
     return {
       id: word.id || makeId(),
       term: String(word.term || "").trim(),
@@ -1449,8 +1623,10 @@
       example: String(word.example || "").trim(),
       exampleZh: String(word.exampleZh || "").trim(),
       source: String(word.source || "未注明来源").trim(),
-      // 单层手动标签：一个词只挂一个，留空就是不分类。同步/导出都跟着走。
-      tag: String(word.tag || "").trim().slice(0, 24),
+      // 标签最多 8 条；分类是用户自己建的盒子，一个词只归一处，留空就是未分类。
+      tags,
+      tag: tags[0] || "",
+      category: String(word.category || "").trim().slice(0, 24),
       status: ["active", "known", "deleted"].includes(word.status) ? word.status : "active",
       createdAt: word.createdAt || new Date().toISOString(),
       statusChangedAt: word.statusChangedAt || null
@@ -1726,9 +1902,10 @@
       .filter((word) => word.status === "active")
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
-    // 标签是「这批」的唯一入口：阅读器一次挑出来的词共用一个标签。
+    // 标签是「这批」的唯一入口：阅读器一次挑出来的词共用一个标签；
+    // 一个词挂了几条标签，就同时属于几批。
     const scoped = state.studyTag
-      ? active.filter((word) => String(word.tag || "").trim() === state.studyTag)
+      ? active.filter((word) => wordTags(word).includes(state.studyTag))
       : active;
 
     const query = state.search.trim().toLowerCase();
@@ -1751,8 +1928,7 @@
     const tags = new Set();
     for (const word of state.words) {
       if (word.status !== "active") continue;
-      const tag = String(word.tag || "").trim();
-      if (tag) tags.add(tag);
+      for (const tag of wordTags(word)) tags.add(tag);
     }
     return [...tags].sort((left, right) => left.localeCompare(right, "zh-CN"));
   }
@@ -1987,17 +2163,21 @@
     `;
   }
 
-  // ── 词汇视图：状态筛选 + 来源分组 + 单层标签 ─────────────────────
-  // 不做文件夹：分组是算出来的（来源前缀、词书名），用户只维护一个自由标签。
+  // ── 词汇视图：状态筛选 + 分类/来源分组 + 多标签 ──────────────────
+  // 分类是用户自己起的盒子，一层、一个词归一处；标签可以挂好几条，用来交叉找词。
+  // 来源分组仍保留：它能回答「这些词是哪篇文章里攒的」，分类回答不了。
   const WORDS_STATUS_LABELS = { active: "生词", known: "已掌握", deleted: "已移除" };
   const WORDS_GROUP_ORDER = ["reading", "summary", "book", "other"];
-  // 分组名只写一份：页面上显示、导出时取默认牌组名，都用这表。
+  // 来源分组名只写一份：页面上显示、导出时取默认牌组名，都用这表。
   const WORDS_GROUPS = {
     reading: { title: "阅读器攒的词", hint: "读文章时点的生词" },
     summary: { title: "文章摘要里的术语", hint: "概览页点「加入遮词」的术语" },
     book: { title: "从词书挑的", hint: "词书页勾选加入" },
     other: { title: "手动添加或其他", hint: "粘贴、照片识别、演示词" }
   };
+  const WORDS_GROUP_BY_LABELS = { category: "按分类", source: "按来源" };
+  // 「未分类」是兜底盒子：可以当范围导出，但不能改名、不能删，也不许用户建同名分类。
+  const WORDS_UNCATEGORIZED_KEY = "未分类";
 
   function wordsSourceLabel(source) {
     const text = String(source || "未注明来源");
@@ -2014,14 +2194,20 @@
     return { key, ...WORDS_GROUPS[key] };
   }
 
-  function resetWordsLimits() {
-    state.wordsLimits = { reading: 100, summary: 100, book: 100, other: 100 };
+  // 分页计数按「分组类型 + 组名」记，分类改了名也不串组。
+  function wordsGroupKey(groupType, key) {
+    return `${groupType === "source" ? "src" : "cat"}:${key}`;
   }
 
-  function collectWordTags() {    const tags = new Set();
+  function resetWordsLimits() {
+    state.wordsLimits = {};
+  }
+
+  function collectWordTags() {
+    const tags = new Set();
     for (const word of state.words) {
-      const tag = String(word.tag || "").trim();
-      if (tag && word.status !== "deleted") tags.add(tag);
+      if (word.status === "deleted") continue;
+      for (const tag of wordTags(word)) tags.add(tag);
     }
     return [...tags].sort((left, right) => left.localeCompare(right, "zh-CN"));
   }
@@ -2046,13 +2232,86 @@
     const query = state.wordsQuery.trim().toLowerCase();
     return state.words.filter((word) => {
       if (state.wordsStatus !== "all" && word.status !== state.wordsStatus) return false;
-      if (state.wordsTag && String(word.tag || "").trim() !== state.wordsTag) return false;
+      if (state.wordsTag && !wordTags(word).includes(state.wordsTag)) return false;
       if (query) {
-        const hay = `${word.term} ${word.meaning || ""} ${word.tag || ""} ${word.source || ""}`.toLowerCase();
+        const hay = [
+          word.term,
+          word.meaning || "",
+          wordTags(word).join(" "),
+          word.category || "",
+          word.source || ""
+        ].join(" ").toLowerCase();
         if (!hay.includes(query)) return false;
       }
       return true;
     });
+  }
+
+  function wordsGroupHint(words, name = "") {
+    if (!words.length) return name ? "空分类，行里的下拉能把词挪进来" : "";
+    if (!name) return "还没归到盒子里 · 行里的下拉能归类";
+    const sources = new Set(words.map((word) => wordsSourceLabel(word.source)));
+    if (sources.size === 1) return [...sources][0];
+    if (sources.size > 1) return `${sources.size} 个来源`;
+    return "";
+  }
+
+  // 分类分组：用户建的每个盒子都出现（空盒子也出现，否则建完看不见）；
+  // 「未分类」只在有词时垫底，没有词就不占位。
+  function wordsGroupBlocks(visible) {
+    if (state.wordsGroupBy === "source") {
+      const groups = new Map();
+      for (const word of visible) {
+        const group = wordsSourceGroup(word);
+        if (!groups.has(group.key)) groups.set(group.key, { ...group, words: [] });
+        groups.get(group.key).words.push(word);
+      }
+      return [...groups.values()]
+        .sort((left, right) => WORDS_GROUP_ORDER.indexOf(left.key) - WORDS_GROUP_ORDER.indexOf(right.key))
+        .map((group) => ({ ...group, groupType: "source" }));
+    }
+
+    const buckets = new Map();
+    for (const name of state.wordCategories) buckets.set(name, []);
+    for (const word of visible) {
+      const name = wordCategoryLabel(word);
+      const bucketKey = name === WORDS_UNCATEGORIZED_KEY ? "" : name;
+      if (!buckets.has(bucketKey)) buckets.set(bucketKey, []);
+      buckets.get(bucketKey).push(word);
+    }
+    return [...buckets.entries()].map(([name, words]) => ({
+      key: name || WORDS_UNCATEGORIZED_KEY,
+      groupType: "category",
+      title: name || WORDS_UNCATEGORIZED_KEY,
+      hint: wordsGroupHint(words, name),
+      words
+    }));
+  }
+
+  function wordsCategoryOptions(word) {
+    const current = cleanCategoryName(word.category);
+    const known = state.wordCategories.includes(current);
+    const options = [`<option value="">未分类</option>`];
+    for (const name of state.wordCategories) {
+      options.push(`<option value="${escapeHtml(name)}"${name === current ? " selected" : ""}>${escapeHtml(name)}</option>`);
+    }
+    // 云端或旧备份带进来的分类名，列表里可能还没来得及补，先挂在选项里。
+    if (current && !known) {
+      options.push(`<option value="${escapeHtml(current)}" selected>${escapeHtml(current)}</option>`);
+    }
+    options.push('<option value="__new__">＋ 新建分类…</option>');
+    return options.join("");
+  }
+
+  function renderWordTagChips(word) {
+    const chips = wordTags(word).map((tag) => `
+      <span class="words-tag">${escapeHtml(tag)}<button class="words-tag-remove" type="button"
+        data-tag-remove="${escapeHtml(word.id)}" data-tag-value="${escapeHtml(tag)}"
+        aria-label="移除标签 ${escapeHtml(tag)}">×</button></span>`).join("");
+    return `${chips}
+      <input class="words-tag-input" type="text" data-word-tag="${escapeHtml(word.id)}"
+        maxlength="24" placeholder="＋ 标签" list="wordsTagOptions"
+        aria-label="给 ${escapeHtml(word.term)} 加标签" autocomplete="off">`;
   }
 
   function renderWordsView() {
@@ -2060,17 +2319,12 @@
     renderWordsTagOptions();
     const visible = visibleWords();
     elements.wordsBigCount.textContent = visible.length.toLocaleString("zh-CN");
+    syncWordsGroupByControl();
 
-    const groups = new Map();
-    for (const word of visible) {
-      const group = wordsSourceGroup(word);
-      if (!groups.has(group.key)) groups.set(group.key, { ...group, words: [] });
-      groups.get(group.key).words.push(word);
-    }
-    const blocks = [...groups.values()]
-      .sort((left, right) => WORDS_GROUP_ORDER.indexOf(left.key) - WORDS_GROUP_ORDER.indexOf(right.key));
+    const blocks = wordsGroupBlocks(visible);
     elements.wordsGroups.innerHTML = blocks.map((group) => {
-      const limit = Math.max(50, Number(state.wordsLimits[group.key]) || 100);
+      const limitKey = wordsGroupKey(group.groupType, group.key);
+      const limit = Math.max(50, Number(state.wordsLimits[limitKey]) || 100);
       const ordered = group.words
         .slice()
         .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt));
@@ -2078,14 +2332,24 @@
       const rest = ordered.length - shown.length;
       const rows = shown.map(renderWordsRow).join("");
       const more = rest > 0
-        ? `<button class="words-more" type="button" data-words-more="${escapeHtml(group.key)}" data-words-more-step="${100}">再显示 ${Math.min(100, rest)} 个${rest > 100 ? `（还有 ${rest} 个）` : ""}</button>`
+        ? `<button class="words-more" type="button" data-words-more="${escapeHtml(limitKey)}" data-words-more-step="${100}">再显示 ${Math.min(100, rest)} 个${rest > 100 ? `（还有 ${rest} 个）` : ""}</button>`
+        : "";
+      // 未分类是兜底盒子，不给改名和删除；用户建的分类都能改、能删。
+      const editable = group.groupType === "category" && group.key && group.key !== WORDS_UNCATEGORIZED_KEY;
+      const manage = editable
+        ? `<button class="words-group-link" type="button" data-category-edit="${escapeHtml(group.key)}">改名</button>
+           <button class="words-group-link is-danger" type="button" data-category-delete="${escapeHtml(group.key)}">删除</button>`
+        : "";
+      const exportButton = group.words.length
+        ? `<button class="words-group-export" type="button" data-words-export="${escapeHtml(group.key)}"
+             data-words-export-type="${group.groupType}">导出这组</button>`
         : "";
       return `
         <section class="words-group">
           <div class="words-group-head">
             <h2>${escapeHtml(group.title)}<span class="words-group-count">${group.words.length}</span></h2>
-            <p>${escapeHtml(group.hint)}</p>
-            <button class="words-group-export" type="button" data-words-export="${escapeHtml(group.key)}">导出这组</button>
+            <p>${escapeHtml(group.hint || "")}</p>
+            <div class="words-group-actions">${manage}${exportButton}</div>
           </div>
           <div class="words-rows">${rows}</div>
           ${more}
@@ -2107,24 +2371,147 @@
           <span class="words-status is-${escapeHtml(word.status)}">${status}</span>
           <span class="words-source" title="${escapeHtml(word.source || "")}">${escapeHtml(wordsSourceLabel(word.source))}</span>
         </div>
-        <input class="words-tag-input" type="text" data-word-tag="${escapeHtml(word.id)}"
-          value="${escapeHtml(word.tag || "")}" maxlength="24" placeholder="+ 标签"
-          list="wordsTagOptions" aria-label="给 ${escapeHtml(word.term)} 打标签" autocomplete="off">
+        <div class="words-row-taxonomy">
+          <select class="words-category-select" data-word-category="${escapeHtml(word.id)}"
+            aria-label="给 ${escapeHtml(word.term)} 选分类">${wordsCategoryOptions(word)}</select>
+          <div class="words-tags" data-word-tags="${escapeHtml(word.id)}">${renderWordTagChips(word)}</div>
+        </div>
       </article>
     `;
   }
 
-  // 标签只有一层，改完就地保存；不重排整页，免得输入框失焦。
-  function setWordTag(id, raw) {
+  function refreshWordRowTags(word) {
+    const holder = elements.wordsGroups?.querySelector(`[data-word-tags="${word.id}"]`);
+    if (!holder) return;
+    holder.innerHTML = renderWordTagChips(word);
+    holder.querySelector("[data-word-tag]")?.focus();
+  }
+
+  // 加一条标签：去重、掐到 8 条，改完只重画这一行的标签区，输入框不丢焦点。
+  function addWordTag(id, raw) {
     const word = getWordById(id);
-    if (!word) return;
-    const tag = String(raw || "").trim().slice(0, 24);
-    if ((word.tag || "") === tag) return;
-    word.tag = tag;
+    if (!word) return false;
+    const tag = String(raw || "").trim().replace(/\s+/g, " ").slice(0, 24);
+    if (!tag) return false;
+    const current = wordTags(word);
+    if (current.some((item) => item.toLowerCase() === tag.toLowerCase())) {
+      showToast(`这个词已经挂着「${tag}」了`);
+      return false;
+    }
+    if (current.length >= MAX_WORD_TAGS) {
+      showToast(`一个词最多 ${MAX_WORD_TAGS} 个标签`);
+      return false;
+    }
+    word.tags = cleanWordTags([...current, tag]);
+    word.tag = word.tags[0] || "";
     saveWords();
     renderWordsTagOptions();
-    if (state.wordsTag) renderWordsView();
+    refreshWordRowTags(word);
+    return true;
   }
+
+  function removeWordTag(id, raw) {
+    const word = getWordById(id);
+    if (!word) return;
+    const tag = String(raw || "").trim();
+    const next = wordTags(word).filter((item) => item !== tag);
+    if (next.length === wordTags(word).length) return;
+    word.tags = next;
+    word.tag = next[0] || "";
+    saveWords();
+    renderWordsTagOptions();
+    // 正在按这条标签筛，删完它就该整页重排。
+    if (state.wordsTag === tag) renderWordsView();
+    else refreshWordRowTags(word);
+  }
+
+  // ── 分类管理：新建 / 改名 / 删除（可撤销）──────────────────────
+  let pendingCategory = null;
+
+  function syncWordsGroupByControl() {
+    const control = elements.wordsGroupByControl;
+    if (!control) return;
+    control.querySelectorAll("[data-words-groupby]").forEach((button) => {
+      const active = button.dataset.wordsGroupby === state.wordsGroupBy;
+      button.classList.toggle("is-selected", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  function openCategoryDialog(mode = "create", name = "", assignWordId = "") {
+    if (!elements.categoryDialog) return;
+    pendingCategory = { mode, name: cleanCategoryName(name), assignWordId };
+    elements.categoryDialogTitle.textContent = mode === "rename" ? "给分类改名" : "新建分类";
+    elements.categoryDialogLead.textContent = mode === "rename"
+      ? `「${pendingCategory.name}」里的词会跟着一起改名，一个都不会落下。`
+      : "分类是你自己的盒子：一个词归一处，名字随时能改，也能删。";
+    elements.categoryDialogName.value = mode === "rename" ? pendingCategory.name : "";
+    elements.categoryDialogError.textContent = "";
+    elements.categoryDialogDelete.hidden = mode !== "rename";
+    elements.categoryDialog.showModal();
+    elements.categoryDialogName.focus();
+    elements.categoryDialogName.select();
+  }
+
+  function closeCategoryDialog() {
+    pendingCategory = null;
+    elements.categoryDialog?.close();
+  }
+
+  function submitCategoryDialog() {
+    if (!pendingCategory) return;
+    const raw = elements.categoryDialogName.value;
+    const result = pendingCategory.mode === "rename"
+      ? renameCategory(pendingCategory.name, raw)
+      : createCategory(raw);
+    if (!result.ok) {
+      elements.categoryDialogError.textContent = result.error;
+      elements.categoryDialogName.focus();
+      return;
+    }
+    const { mode, assignWordId } = pendingCategory;
+    const name = result.name;
+    closeCategoryDialog();
+    if (mode === "create") {
+      // 从行里的下拉点「新建分类」进来的，建完直接把这个词放进去。
+      if (assignWordId) setWordCategory(assignWordId, name);
+      else renderWordsView();
+      showToast(`已新建分类「${name}」`);
+      return;
+    }
+    renderWordsView();
+    showToast(result.changed ? `已改名为「${name}」` : "分类名没有变化");
+  }
+
+  // 删除是「把词放回未分类」，不是删词；顺手给一次撤销，免得点错就没回头路。
+  function deleteCategory(name) {
+    const target = cleanCategoryName(name);
+    if (!target) return;
+    const at = state.wordCategories.indexOf(target);
+    const affected = state.words
+      .filter((word) => cleanCategoryName(word.category) === target)
+      .map((word) => word.id);
+    removeCategory(target);
+    renderWordsView();
+    showToast(
+      affected.length ? `已删除「${target}」，${affected.length} 个词回到未分类` : `已删除空分类「${target}」`,
+      "撤销",
+      () => {
+        if (categoryExists(target)) return;
+        state.wordCategories.splice(Math.min(Math.max(0, at), state.wordCategories.length), 0, target);
+        saveWordCategories();
+        for (const id of affected) {
+          const word = getWordById(id);
+          if (word) word.category = target;
+        }
+        if (affected.length) saveWords();
+        renderWordsView();
+        showToast(`已恢复「${target}」`);
+      },
+      9000
+    );
+  }
+
 
   // ── 导出卡组（T12）──────────────────────────────────────────────
   // Anki 和 Quizlet 都吃「一行一张卡、tab 分两列」的纯文本：两列正好是正面和背面。
@@ -2138,11 +2525,20 @@
   function deckBaseWords() {
     const base = visibleWords();
     if (!state.deckScope) return base;
-    return base.filter((word) => wordsSourceGroup(word).key === state.deckScope);
+    if (state.deckScopeType === "source") {
+      return base.filter((word) => wordsSourceGroup(word).key === state.deckScope);
+    }
+    return base.filter((word) => wordCategoryLabel(word) === state.deckScope);
   }
 
   function deckScopeWords() {
     return deckBaseWords().filter((word) => word.status !== "deleted" || state.wordsStatus === "deleted");
+  }
+
+  function deckScopeLabel() {
+    if (!state.deckScope) return "";
+    if (state.deckScopeType === "source") return WORDS_GROUPS[state.deckScope]?.title || "";
+    return state.deckScope;
   }
 
   function deckTitle(words) {
@@ -2152,7 +2548,8 @@
       if (only && only !== "未注明来源") return wordsSourceLabel(only);
     }
     if (state.wordsTag) return `遮词 · ${state.wordsTag}`;
-    if (WORDS_GROUPS[state.deckScope]) return `遮词 · ${WORDS_GROUPS[state.deckScope].title}`;
+    const scopeLabel = deckScopeLabel();
+    if (scopeLabel) return `遮词 · ${scopeLabel}`;
     const label = WORDS_STATUS_LABELS[state.wordsStatus] || "";
     return `遮词 · ${label || "全部词汇"} ${new Date().toISOString().slice(0, 10)}`;
   }
@@ -2188,7 +2585,8 @@
     if (sentence) back.push(`<br><br>${deckHighlight(sentence, word.term)}`);
     const extra = deckExtraExample(word);
     if (extra) back.push(`<br><br>${extra}`);
-    const meta = [String(word.source || "").trim(), String(word.tag || "").trim()].filter(Boolean);
+    const meta = [String(word.source || "").trim(), ...wordTags(word), wordCategoryLabel(word) === "未分类" ? "" : wordCategoryLabel(word)]
+      .filter(Boolean);
     if (meta.length) back.push(`<br><br><span style="font-size:12px;color:#8a8071">${meta.map(escapeHtml).join(" · ")}</span>`);
     return [front.join("<br>"), back.join("")];
   }
@@ -2249,10 +2647,12 @@
     const skipped = state.wordsStatus === "deleted"
       ? 0
       : deckBaseWords().filter((word) => word.status === "deleted").length;
-    const group = WORDS_GROUPS[state.deckScope];
+    const group = state.deckScopeType === "source" ? WORDS_GROUPS[state.deckScope] : null;
+    const category = state.deckScopeType === "category" ? state.deckScope : "";
     if (elements.deckLead) {
-      elements.deckLead.textContent = group
-        ? `只导「${group.title}」里当前筛出的词：每行一张卡，两列分别是正面和背面。`
+      const scopeName = group ? group.title : category;
+      elements.deckLead.textContent = scopeName
+        ? `只导「${scopeName}」里当前筛出的词：每行一张卡，两列分别是正面和背面。`
         : "按当前筛选导出：每行一张卡，两列分别是正面和背面。";
     }
     elements.deckCount.textContent = words.length.toLocaleString("zh-CN");
@@ -2275,8 +2675,10 @@
       .join("");
   }
 
-  function openDeckDialog(scopeKey = "") {
-    state.deckScope = WORDS_GROUPS[scopeKey] ? scopeKey : "";
+  function openDeckDialog(scopeType = "", scopeKey = "") {
+    // 空 scope = 沿用整个筛选；否则范围收到某一组（分类名或来源分组 key）。
+    state.deckScopeType = scopeType === "source" ? "source" : "category";
+    state.deckScope = scopeKey || "";
     const words = deckScopeWords();
     if (!words.length) {
       showToast(state.deckScope ? "这一组在当前筛选下没有可导出的词" : "当前筛选下没有可导出的词");
@@ -4678,7 +5080,13 @@
   async function writeAutoBackup() {
     if (!state.words.length) return null;
     const db = await openBackupDb();
-    const payload = { app: "遮词", version: 1, exportedAt: new Date().toISOString(), words: state.words };
+    const payload = {
+      app: "遮词",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      words: state.words,
+      categories: state.wordCategories
+    };
     const serialized = JSON.stringify(payload.words);
     const signature = `${state.words.length}:${serialized.length}:${smallHash(serialized)}`;
     const previous = (await readAutoBackups())[0];
@@ -4816,6 +5224,19 @@
     state.words = mode === "replace"
       ? incoming
       : mergeWordLists(state.words, incoming);
+    // 分类跟着备份走：替换时以备份里的为准，合并时两边并集。
+    const incomingCategories = Array.isArray(pendingBackup.meta?.categories)
+      ? pendingBackup.meta.categories.map(cleanCategoryName).filter(Boolean)
+      : [];
+    if (mode === "replace") {
+      state.wordCategories = [...new Set(incomingCategories)];
+    } else {
+      for (const name of incomingCategories) {
+        if (!categoryExists(name)) state.wordCategories.push(name);
+      }
+    }
+    reconcileWordCategories();
+    saveWordCategories();
     saveWords();
     renderAll();
     renderAutoBackups();
@@ -4832,7 +5253,8 @@
       app: "遮词",
       version: 1,
       exportedAt: new Date().toISOString(),
-      words: state.words
+      words: state.words,
+      categories: state.wordCategories
     };
     const date = new Date().toISOString().slice(0, 10);
     downloadText(`遮词备份-${date}.json`, JSON.stringify(payload, null, 2), "application/json");
@@ -4848,7 +5270,8 @@
       if (!Array.isArray(incoming)) throw new Error("备份文件格式不正确");
       const words = incoming.filter(isValidWord).map(normalizeWord);
       if (!words.length) throw new Error("这份备份里没有可导入的单词");
-      openBackupDialog(words, { from: "file", exportedAt: parsed.exportedAt });
+      const categories = Array.isArray(parsed.categories) ? parsed.categories : [];
+      openBackupDialog(words, { from: "file", exportedAt: parsed.exportedAt, categories });
     } catch (error) {
       showToast(error.message || "无法读取备份文件");
     } finally {
@@ -5336,11 +5759,38 @@
       renderDeckDialog();
     });
 
+    // 分组方式：分类（用户自己建的盒子）和来源（哪篇文章、哪本词书）随时切。
+    elements.wordsGroupByControl?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-words-groupby]");
+      if (!button || button.dataset.wordsGroupby === state.wordsGroupBy) return;
+      state.wordsGroupBy = button.dataset.wordsGroupby === "source" ? "source" : "category";
+      resetWordsLimits();
+      renderWordsView();
+    });
+
+    elements.wordsNewCategory?.addEventListener("click", () => openCategoryDialog("create"));
+
     // 每组头上的「导出这组」：筛选条件保留，范围收到这一组。
     elements.wordsGroups?.addEventListener("click", (event) => {
       const exportButton = event.target.closest("[data-words-export]");
       if (!exportButton) return;
-      openDeckDialog(exportButton.dataset.wordsExport);
+      openDeckDialog(exportButton.dataset.wordsExportType || "category", exportButton.dataset.wordsExport);
+    });
+
+    elements.wordsGroups?.addEventListener("click", (event) => {
+      const editButton = event.target.closest("[data-category-edit]");
+      if (editButton) {
+        openCategoryDialog("rename", editButton.dataset.categoryEdit);
+        return;
+      }
+      const deleteButton = event.target.closest("[data-category-delete]");
+      if (deleteButton) deleteCategory(deleteButton.dataset.categoryDelete);
+    });
+
+    elements.wordsGroups?.addEventListener("click", (event) => {
+      const removeButton = event.target.closest("[data-tag-remove]");
+      if (!removeButton) return;
+      removeWordTag(removeButton.dataset.tagRemove, removeButton.dataset.tagValue);
     });
 
     elements.wordsGroups?.addEventListener("click", (event) => {
@@ -5352,11 +5802,55 @@
       renderWordsView();
     });
 
-    // 标签输入在 blur / 回车时保存；不用 input 事件，免得每敲一个字都写一次 localStorage。
+    // 标签输入在 blur / 回车时落一条；不用 input 事件，免得每敲一个字都写一次 localStorage。
     elements.wordsGroups?.addEventListener("change", (event) => {
       const input = event.target.closest("[data-word-tag]");
       if (!input) return;
-      setWordTag(input.dataset.wordTag, input.value);
+      addWordTag(input.dataset.wordTag, input.value);
+      input.value = "";
+    });
+
+    elements.wordsGroups?.addEventListener("keydown", (event) => {
+      const input = event.target.closest("[data-word-tag]");
+      if (!input || event.key !== "Enter") return;
+      // 回车先落标签再挪焦点，别让它把值提交给别处。
+      event.preventDefault();
+      addWordTag(input.dataset.wordTag, input.value);
+      input.value = "";
+    });
+
+    // 行里的分类下拉：选「＋ 新建分类…」时开对话框，建完自动归到这个词。
+    elements.wordsGroups?.addEventListener("change", (event) => {
+      const select = event.target.closest("[data-word-category]");
+      if (!select) return;
+      const id = select.dataset.wordCategory;
+      if (select.value === "__new__") {
+        openCategoryDialog("create", "", id);
+        return;
+      }
+      setWordCategory(id, select.value);
+    });
+
+    // 分类对话框
+    elements.categoryDialogSave?.addEventListener("click", submitCategoryDialog);
+    elements.categoryDialogCancel?.addEventListener("click", closeCategoryDialog);
+    elements.categoryDialogClose?.addEventListener("click", closeCategoryDialog);
+    elements.categoryDialogDelete?.addEventListener("click", () => {
+      if (!pendingCategory || pendingCategory.mode !== "rename") return;
+      const name = pendingCategory.name;
+      closeCategoryDialog();
+      deleteCategory(name);
+    });
+    elements.categoryDialogName?.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      submitCategoryDialog();
+    });
+    elements.categoryDialog?.addEventListener("click", (event) => {
+      if (event.target === elements.categoryDialog) closeCategoryDialog();
+    });
+    elements.categoryDialog?.addEventListener("cancel", () => {
+      pendingCategory = null;
     });
 
     elements.editForm.addEventListener("submit", (event) => {
@@ -5413,7 +5907,7 @@
           }
           openBackupDialog(
             item.payload.words.map(normalizeWord),
-            { from: "auto", createdAt: item.createdAt }
+            { from: "auto", createdAt: item.createdAt, categories: item.payload.categories || [] }
           );
         })
         .catch(() => showToast("读取本机备份失败"));
@@ -5468,6 +5962,7 @@
     return params.get("view");
   }
 
+  initWordCategories();
   bindEvents();
   const apiDeepLink = new URLSearchParams(location.search).get("api") === "1";
   const requestedView = applyPreviewParameters();

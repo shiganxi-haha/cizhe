@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=39">
+  <link rel="stylesheet" href="./styles.css?v=40">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -627,7 +627,7 @@
           <div>
             <p class="eyebrow">YOUR WORD INDEX</p>
             <h1>全部词汇。</h1>
-            <p>按状态筛、按来源分组，每个词只留一个标签——回头找词时不用翻文章。</p>
+            <p>按状态筛、按自己的分类分组，一个词能挂好几条标签——回头找词时不用翻文章。</p>
           </div>
           <div class="archive-count-card">
             <strong id="wordsBigCount">0</strong>
@@ -636,15 +636,22 @@
         </div>
 
         <div class="words-toolbar">
-          <div class="segmented" id="wordsStatusControl">
-            <button class="is-selected" data-words-status="all">全部</button>
-            <button data-words-status="active">生词</button>
-            <button data-words-status="known">已掌握</button>
-            <button data-words-status="deleted">已移除</button>
+          <div class="words-toolbar-main">
+            <div class="segmented" id="wordsStatusControl">
+              <button class="is-selected" data-words-status="all">全部</button>
+              <button data-words-status="active">生词</button>
+              <button data-words-status="known">已掌握</button>
+              <button data-words-status="deleted">已移除</button>
+            </div>
+            <div class="segmented" id="wordsGroupByControl" role="group" aria-label="分组方式">
+              <button class="is-selected" type="button" data-words-groupby="category">按分类</button>
+              <button type="button" data-words-groupby="source">按来源</button>
+            </div>
           </div>
           <div class="words-filters">
             <input class="text-field compact-field" id="wordsSearch" type="search" placeholder="搜词、释义、标签或来源" autocomplete="off">
             <select class="text-field compact-field" id="wordsTagFilter" aria-label="按标签筛选"></select>
+            <button class="secondary-button words-new-category" type="button" id="wordsNewCategory">＋ 新分类</button>
             <button class="secondary-button deck-button" type="button" id="deckButton">导出卡组</button>
           </div>
         </div>
@@ -657,6 +664,29 @@
           <button class="text-button" data-view-target="study">回到生词卡</button>
         </div>
       </section>
+
+      <dialog class="edit-dialog category-dialog" id="categoryDialog">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">WORD CATEGORY</p>
+            <h2 id="categoryDialogTitle">新建分类</h2>
+          </div>
+          <button class="icon-button" type="button" id="categoryDialogClose" aria-label="关闭">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18"></path>
+            </svg>
+          </button>
+        </div>
+        <p class="category-dialog-lead" id="categoryDialogLead">分类是你自己的盒子：一个词归一处，名字随时能改，也能删。</p>
+        <label class="field-label" for="categoryDialogName">分类名 <span>最多 24 字</span></label>
+        <input class="text-field" id="categoryDialogName" type="text" maxlength="24" autocomplete="off">
+        <p class="category-dialog-error" id="categoryDialogError" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="category-dialog-delete" type="button" id="categoryDialogDelete" hidden>删除这个分类</button>
+          <button class="secondary-button" type="button" id="categoryDialogCancel">取消</button>
+          <button class="primary-button" type="button" id="categoryDialogSave">保存</button>
+        </div>
+      </dialog>
 
       <footer class="site-footer">
         <p>遮词 · 纯前端工具，词库和文档只存在本机。</p>
@@ -1281,10 +1311,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=39"></script>
-  <script src="./cloud.config.js?v=39"></script>
-  <script src="./vendor/cloud-adapter.js?v=39"></script>
-  <script src="./app.js?v=39"></script>
-  <script src="./vendor/onboard.js?v=39"></script>
+  <script src="./vendor/supabase.js?v=40"></script>
+  <script src="./cloud.config.js?v=40"></script>
+  <script src="./vendor/cloud-adapter.js?v=40"></script>
+  <script src="./app.js?v=40"></script>
+  <script src="./vendor/onboard.js?v=40"></script>
 </body>
 </html>
