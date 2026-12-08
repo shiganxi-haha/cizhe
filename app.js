@@ -1057,7 +1057,8 @@
         for (const name of remoteCategories) {
           if (!categoryExists(name)) state.wordCategories.push(name);
         }
-      } else {
+      } else if (Array.isArray(payload.categories)) {
+        // 旧版客户端推上来的快照没有 categories，这时别把本机的空分类清掉。
         state.wordCategories = [...new Set(remoteCategories)];
       }
       reconcileWordCategories();
@@ -5225,12 +5226,14 @@
       ? incoming
       : mergeWordLists(state.words, incoming);
     // 分类跟着备份走：替换时以备份里的为准，合并时两边并集。
-    const incomingCategories = Array.isArray(pendingBackup.meta?.categories)
+    // 旧备份里没有 categories 字段的，不动本机分类，只按词上的分类补齐。
+    const hasCategories = Array.isArray(pendingBackup.meta?.categories);
+    const incomingCategories = hasCategories
       ? pendingBackup.meta.categories.map(cleanCategoryName).filter(Boolean)
       : [];
-    if (mode === "replace") {
+    if (mode === "replace" && hasCategories) {
       state.wordCategories = [...new Set(incomingCategories)];
-    } else {
+    } else if (hasCategories) {
       for (const name of incomingCategories) {
         if (!categoryExists(name)) state.wordCategories.push(name);
       }
@@ -5270,7 +5273,7 @@
       if (!Array.isArray(incoming)) throw new Error("备份文件格式不正确");
       const words = incoming.filter(isValidWord).map(normalizeWord);
       if (!words.length) throw new Error("这份备份里没有可导入的单词");
-      const categories = Array.isArray(parsed.categories) ? parsed.categories : [];
+      const categories = Array.isArray(parsed.categories) ? parsed.categories : null;
       openBackupDialog(words, { from: "file", exportedAt: parsed.exportedAt, categories });
     } catch (error) {
       showToast(error.message || "无法读取备份文件");
@@ -5907,7 +5910,7 @@
           }
           openBackupDialog(
             item.payload.words.map(normalizeWord),
-            { from: "auto", createdAt: item.createdAt, categories: item.payload.categories || [] }
+            { from: "auto", createdAt: item.createdAt, categories: item.payload.categories }
           );
         })
         .catch(() => showToast("读取本机备份失败"));
