@@ -434,8 +434,11 @@
     archiveFilter: "known",
     // 生词卡按标签收窄：读文章时挑出来的那批词，回头只背这一批。
     studyTag: "",
+    // 只看重点：和标签是「与」的关系，两个都开就只留同时满足的。
+    studyStarred: false,
     wordsStatus: "all",
     wordsTag: "",
+    wordsStarred: false,
     wordsQuery: "",
     // 分组默认按用户自己的分类；也可以切回按来源（哪篇文章、哪本词书）。
     wordsGroupBy: "category",
@@ -543,6 +546,8 @@
     archiveFilterControl: document.querySelector("#archiveFilterControl"),
     archiveList: document.querySelector("#archiveList"),
     studyTagFilter: document.querySelector("#studyTagFilter"),
+    studyStarredFilter: document.querySelector("#studyStarredFilter"),
+    studyStarredCount: document.querySelector("#studyStarredCount"),
     wordsStatusControl: document.querySelector("#wordsStatusControl"),
     wordsGroupByControl: document.querySelector("#wordsGroupByControl"),
     wordsGroups: document.querySelector("#wordsGroups"),
@@ -551,6 +556,8 @@
     wordsSearch: document.querySelector("#wordsSearch"),
     wordsTagFilter: document.querySelector("#wordsTagFilter"),
     wordsTagOptions: document.querySelector("#wordsTagOptions"),
+    wordsStarredFilter: document.querySelector("#wordsStarredFilter"),
+    wordsStarredCount: document.querySelector("#wordsStarredCount"),
     wordsNewCategory: document.querySelector("#wordsNewCategory"),
     categoryDialog: document.querySelector("#categoryDialog"),
     categoryDialogTitle: document.querySelector("#categoryDialogTitle"),
@@ -1628,6 +1635,9 @@
       tags,
       tag: tags[0] || "",
       category: String(word.category || "").trim().slice(0, 24),
+      // 「重点」是一个跨分类、跨标签的全局标记：一个词标不标重点，与它归哪个盒子、
+      // 挂哪些标签互不影响。不占标签名额，也不单独存一张表——跟着词走，备份和同步都自动带上。
+      starred: word.starred === true,
       status: ["active", "known", "deleted"].includes(word.status) ? word.status : "active",
       createdAt: word.createdAt || new Date().toISOString(),
       statusChangedAt: word.statusChangedAt || null
@@ -1904,10 +1914,13 @@
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
     // 标签是「这批」的唯一入口：阅读器一次挑出来的词共用一个标签；
-    // 一个词挂了几条标签，就同时属于几批。
-    const scoped = state.studyTag
+    // 一个词挂了几条标签，就同时属于几批。重点再叠一层，两个条件都要满足。
+    const tagged = state.studyTag
       ? active.filter((word) => wordTags(word).includes(state.studyTag))
       : active;
+    const scoped = state.studyStarred
+      ? tagged.filter((word) => word.starred)
+      : tagged;
 
     const query = state.search.trim().toLowerCase();
     const visible = query
@@ -1922,6 +1935,61 @@
       : scoped;
 
     return { active, scoped, visible, query };
+  }
+
+  // 重点筛选按钮的计数与开合状态：生词卡只数待复习的，词汇页跟着状态筛选走。
+  function updateStarFilterCounts() {
+    const studyStarred = state.words.filter((word) => word.status === "active" && word.starred).length;
+    const listStarred = state.words.filter((word) => {
+      if (!word.starred) return false;
+      return state.wordsStatus === "all" ? word.status !== "deleted" : word.status === state.wordsStatus;
+    }).length;
+    syncStarFilterUi(elements.studyStarredFilter, elements.studyStarredCount, studyStarred, state.studyStarred);
+    syncStarFilterUi(elements.wordsStarredFilter, elements.wordsStarredCount, listStarred, state.wordsStarred);
+  }
+
+  function syncStarFilterUi(button, countEl, count, active) {
+    if (button) {
+      button.classList.toggle("is-on", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+    if (countEl) countEl.textContent = String(count);
+  }
+
+  // 标 / 取消重点：只改这一个词，再把屏幕上对应的卡片、行、按钮就地改掉，
+  // 不整页重画——重画会让正在看的那张卡跳走。只有词要从「只看重点」里消失时才重排。
+  function setWordStar(id, value) {
+    const word = getWordById(id);
+    if (!word) return false;
+    const next = typeof value === "boolean" ? value : !word.starred;
+    if (Boolean(word.starred) === next) return false;
+    word.starred = next;
+    saveWords();
+    reflectStar(word);
+    updateStarFilterCounts();
+    if (!next && state.currentView === "study" && state.studyStarred) renderStudy();
+    else if (!next && state.currentView === "words" && state.wordsStarred) renderWordsView();
+    showToast(next ? `已标为重点：${word.term}` : `取消重点：${word.term}`, "", null, 1800);
+    return true;
+  }
+
+  function reflectStar(word) {
+    const on = Boolean(word.starred);
+    const nodes = document.querySelectorAll(`[data-word-id="${cssEscape(word.id)}"]`);
+    nodes.forEach((node) => {
+      node.classList.toggle("is-starred", on);
+      node.querySelectorAll('[data-action="star"], [data-word-star]').forEach((button) => {
+        button.classList.toggle("is-on", on);
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+        button.title = on ? "取消重点" : "标为重点";
+        button.setAttribute("aria-label", `${on ? "取消" : "标为"}重点：${word.term}`);
+      });
+    });
+  }
+
+  function cssEscape(value) {
+    if (window.CSS && typeof CSS.escape === "function") return CSS.escape(String(value));
+    return String(value).replace(/["\\]/g, "\\$&");
   }
 
   // 只列还有待复习词的标签：这一批背完了，它就从下拉里消失，自动回到全部。
@@ -1954,9 +2022,10 @@
 
   function renderStudy() {
     renderStudyTagOptions();
+    updateStarFilterCounts();
     const { active, scoped, visible, query } = getStudyWords();
     const focus = Boolean(state.settings.autoNext) && visible.length > 0;
-    const narrowed = Boolean(query) || Boolean(state.studyTag);
+    const narrowed = Boolean(query) || Boolean(state.studyTag) || Boolean(state.studyStarred);
 
     elements.studyEmpty.hidden = active.length > 0 || narrowed;
     elements.searchEmpty.hidden = active.length === 0 || !narrowed || visible.length > 0;
@@ -1964,7 +2033,11 @@
       const title = elements.searchEmpty.querySelector("h2");
       const text = elements.searchEmpty.querySelector("p");
       const clear = elements.searchEmpty.querySelector("button");
-      if (state.studyTag) {
+      if (state.studyStarred && !state.studyTag && !query) {
+        if (title) title.textContent = "还没有标重点的词";
+        if (text) text.textContent = "在卡片右上角点一下星号，要紧的词就能单独收成一批。";
+        if (clear) clear.textContent = "看全部生词";
+      } else if (state.studyTag) {
         if (title) title.textContent = `「${state.studyTag}」下还没有词`;
         if (text) text.textContent = "换个标签，或者先把这批词背完。";
         if (clear) clear.textContent = "清除筛选";
@@ -2030,6 +2103,7 @@
       `
       : "";
     const aiLoading = state.generatingWordIds.has(word.id);
+    const starred = Boolean(word.starred);
     const sourceChip = show.source
       ? `<span class="source-chip">${escapeHtml(word.source || "未注明来源")}</span>`
       : "";
@@ -2047,10 +2121,18 @@
       : "";
 
     return `
-      <article class="word-card ${hiddenEnglish ? "is-en-hidden" : ""}" data-word-id="${escapeHtml(word.id)}">
+      <article class="word-card ${hiddenEnglish ? "is-en-hidden" : ""} ${starred ? "is-starred" : ""}" data-word-id="${escapeHtml(word.id)}">
         <div class="card-top">
           ${sourceChip}
           <div class="card-top-actions">
+            <button class="icon-button star-button ${starred ? "is-on" : ""}" data-action="star"
+              aria-pressed="${starred ? "true" : "false"}"
+              aria-label="${starred ? "取消" : "标为"}重点：${escapeHtml(word.term)}"
+              title="${starred ? "取消重点" : "标为重点"}">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m12 3.4 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.6l5.9-.9Z"></path>
+              </svg>
+            </button>
             <button class="icon-button ai-enrich-button ${aiLoading ? "is-loading" : ""}" data-action="ai-enrich" aria-label="用 AI 生成 ${escapeHtml(word.term)} 的释义和例句" title="AI 生成释义和例句" ${aiLoading ? "disabled" : ""}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
@@ -2233,6 +2315,7 @@
     const query = state.wordsQuery.trim().toLowerCase();
     return state.words.filter((word) => {
       if (state.wordsStatus !== "all" && word.status !== state.wordsStatus) return false;
+      if (state.wordsStarred && !word.starred) return false;
       if (state.wordsTag && !wordTags(word).includes(state.wordsTag)) return false;
       if (query) {
         const hay = [
@@ -2273,7 +2356,10 @@
     }
 
     const buckets = new Map();
-    for (const name of state.wordCategories) buckets.set(name, []);
+    // 「只看重点」是横切筛选：这时空分类不占位，屏幕只留真有重点词的盒子。
+    if (!state.wordsStarred) {
+      for (const name of state.wordCategories) buckets.set(name, []);
+    }
     for (const word of visible) {
       const name = wordCategoryLabel(word);
       const bucketKey = name === WORDS_UNCATEGORIZED_KEY ? "" : name;
@@ -2318,6 +2404,7 @@
   function renderWordsView() {
     if (!elements.wordsGroups) return;
     renderWordsTagOptions();
+    updateStarFilterCounts();
     const visible = visibleWords();
     elements.wordsBigCount.textContent = visible.length.toLocaleString("zh-CN");
     syncWordsGroupByControl();
@@ -2362,13 +2449,22 @@
 
   function renderWordsRow(word) {
     const status = WORDS_STATUS_LABELS[word.status] || "生词";
+    const starred = Boolean(word.starred);
     return `
-      <article class="words-row" data-word-id="${escapeHtml(word.id)}">
+      <article class="words-row ${starred ? "is-starred" : ""}" data-word-id="${escapeHtml(word.id)}">
         <div class="words-row-main">
           <strong class="words-term">${escapeHtml(word.term)}</strong>
           <span class="words-meaning">${escapeHtml(word.meaning || "释义未填写")}</span>
         </div>
         <div class="words-row-meta">
+          <button class="words-star-button ${starred ? "is-on" : ""}" type="button" data-word-star="${escapeHtml(word.id)}"
+            aria-pressed="${starred ? "true" : "false"}"
+            aria-label="${starred ? "取消" : "标为"}重点：${escapeHtml(word.term)}"
+            title="${starred ? "取消重点" : "标为重点"}">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m12 3.4 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.6l5.9-.9Z"></path>
+            </svg>
+          </button>
           <span class="words-status is-${escapeHtml(word.status)}">${status}</span>
           <span class="words-source" title="${escapeHtml(word.source || "")}">${escapeHtml(wordsSourceLabel(word.source))}</span>
         </div>
@@ -2543,6 +2639,10 @@
   }
 
   function deckTitle(words) {
+    // 只看重点时，牌组名先认「重点」——这批词的政治身份比它们来自哪篇文章更重要。
+    if (state.wordsStarred) {
+      return `遮词 · 重点${state.wordsTag ? ` · ${state.wordsTag}` : ""} ${new Date().toISOString().slice(0, 10)}`;
+    }
     const scopes = new Set(words.map((word) => String(word.source || "").trim()));
     if (scopes.size === 1) {
       const only = [...scopes][0];
@@ -2652,9 +2752,10 @@
     const category = state.deckScopeType === "category" ? state.deckScope : "";
     if (elements.deckLead) {
       const scopeName = group ? group.title : category;
+      const starNote = state.wordsStarred ? "只看重点、" : "";
       elements.deckLead.textContent = scopeName
-        ? `只导「${scopeName}」里当前筛出的词：每行一张卡，两列分别是正面和背面。`
-        : "按当前筛选导出：每行一张卡，两列分别是正面和背面。";
+        ? `只导「${scopeName}」里${starNote}当前筛出的词：每行一张卡，两列分别是正面和背面。`
+        : `按${starNote}当前筛选导出：每行一张卡，两列分别是正面和背面。`;
     }
     elements.deckCount.textContent = words.length.toLocaleString("zh-CN");
     elements.deckName.value = state.deckName;
@@ -5347,6 +5448,7 @@
     elements.clearSearchButton.addEventListener("click", () => {
       state.search = "";
       state.studyTag = "";
+      state.studyStarred = false;
       state.studyIndex = 0;
       elements.searchInput.value = "";
       renderStudy();
@@ -5354,6 +5456,12 @@
 
     elements.studyTagFilter?.addEventListener("change", () => {
       state.studyTag = elements.studyTagFilter.value;
+      state.studyIndex = 0;
+      renderStudy();
+    });
+
+    elements.studyStarredFilter?.addEventListener("click", () => {
+      state.studyStarred = !state.studyStarred;
       state.studyIndex = 0;
       renderStudy();
     });
@@ -5418,6 +5526,7 @@
       const word = getWordById(card?.dataset.wordId);
       if (!word) return;
       if (actionButton.dataset.action === "known") markKnown(word);
+      if (actionButton.dataset.action === "star") setWordStar(word.id);
       if (actionButton.dataset.action === "delete") removeWord(word);
       if (actionButton.dataset.action === "edit") openEditDialog(word);
       if (actionButton.dataset.action === "ai-enrich") aiEnrichWord(word);
@@ -5747,6 +5856,12 @@
       renderWordsView();
     });
 
+    elements.wordsStarredFilter?.addEventListener("click", () => {
+      state.wordsStarred = !state.wordsStarred;
+      resetWordsLimits();
+      renderWordsView();
+    });
+
     // 按钮直接传事件对象，得包一层，否则 scopeKey 会收到 MouseEvent。
     elements.deckButton?.addEventListener("click", () => openDeckDialog());
     elements.deckClose?.addEventListener("click", () => elements.deckDialog.close());
@@ -5788,6 +5903,11 @@
       }
       const deleteButton = event.target.closest("[data-category-delete]");
       if (deleteButton) deleteCategory(deleteButton.dataset.categoryDelete);
+    });
+
+    elements.wordsGroups?.addEventListener("click", (event) => {
+      const starButton = event.target.closest("[data-word-star]");
+      if (starButton) setWordStar(starButton.dataset.wordStar);
     });
 
     elements.wordsGroups?.addEventListener("click", (event) => {

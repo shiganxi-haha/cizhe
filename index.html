@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=41">
+  <link rel="stylesheet" href="./styles.css?v=42">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -275,6 +275,13 @@
                 <span class="toggle-thumb"></span>
               </button>
             </div>
+
+            <button class="star-filter-button" id="studyStarredFilter" type="button" aria-pressed="false" title="只背标了重点的词">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m12 3.4 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.6l5.9-.9Z"></path>
+              </svg>
+              只看重点<span class="star-filter-count" id="studyStarredCount">0</span>
+            </button>
 
             <select class="text-field compact-field study-tag-select" id="studyTagFilter" aria-label="按标签只背这一批"></select>
 
@@ -651,6 +658,12 @@
           <div class="words-filters">
             <input class="text-field compact-field" id="wordsSearch" type="search" placeholder="搜词、释义、标签或来源" autocomplete="off">
             <select class="text-field compact-field" id="wordsTagFilter" aria-label="按标签筛选"></select>
+            <button class="star-filter-button" id="wordsStarredFilter" type="button" aria-pressed="false" title="只看标了重点的词">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m12 3.4 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.6l5.9-.9Z"></path>
+              </svg>
+              只看重点<span class="star-filter-count" id="wordsStarredCount">0</span>
+            </button>
             <button class="secondary-button words-new-category" type="button" id="wordsNewCategory">＋ 新分类</button>
             <button class="secondary-button deck-button" type="button" id="deckButton">导出卡组</button>
           </div>
@@ -1311,10 +1324,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=41"></script>
-  <script src="./cloud.config.js?v=41"></script>
-  <script src="./vendor/cloud-adapter.js?v=41"></script>
-  <script src="./app.js?v=41"></script>
-  <script src="./vendor/onboard.js?v=41"></script>
+  <script src="./vendor/supabase.js?v=42"></script>
+  <script src="./cloud.config.js?v=42"></script>
+  <script src="./vendor/cloud-adapter.js?v=42"></script>
+  <script src="./app.js?v=42"></script>
+  <script src="./vendor/onboard.js?v=42"></script>
 </body>
 </html>

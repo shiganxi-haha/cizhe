@@ -601,6 +601,73 @@ main {
   color: var(--green);
 }
 
+/* 重点：星号是开关，点过之后填色；卡片上再给一道顶端暖色，扫一眼就知道这张要紧。 */
+.star-button:hover {
+  color: var(--coral-deep);
+}
+
+.star-button.is-on {
+  color: var(--coral-deep);
+}
+
+.star-button.is-on svg {
+  fill: currentColor;
+}
+
+.word-card.is-starred {
+  border-color: color-mix(in srgb, var(--coral) 40%, var(--line));
+}
+
+.word-card.is-starred::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--coral), transparent 68%);
+}
+
+/* 两处「只看重点」共用：筛选按钮上带计数，开着时整颗星填色。 */
+.star-filter-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.star-filter-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.star-filter-button:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.star-filter-button.is-on {
+  border-color: color-mix(in srgb, var(--coral) 46%, var(--line));
+  background: var(--coral-soft);
+  color: var(--coral-deep);
+}
+
+.star-filter-button.is-on svg {
+  fill: currentColor;
+}
+
+.star-filter-count {
+  font-size: 10.5px;
+  opacity: 0.65;
+}
+
 .ai-enrich-button:hover {
   border-color: rgba(46, 95, 77, 0.22);
   background: var(--green-soft);
@@ -1989,6 +2056,44 @@ main {
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+.words-row.is-starred {
+  border-color: color-mix(in srgb, var(--coral) 32%, var(--line));
+}
+
+.words-star-button {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.words-star-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.words-star-button:hover {
+  border-color: var(--line);
+  background: var(--surface-soft);
+  color: var(--coral-deep);
+}
+
+.words-star-button.is-on {
+  color: var(--coral-deep);
+}
+
+.words-star-button.is-on svg {
+  fill: currentColor;
 }
 
 .words-status {
@@ -4356,6 +4461,7 @@ main {
 
 .study-extras {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
 }
@@ -4493,6 +4599,10 @@ main {
   .study-extras .search-box,
   .study-tag-select {
     width: 100%;
+  }
+
+  .study-extras .star-filter-button {
+    justify-content: center;
   }
 
   .auto-next-control {
