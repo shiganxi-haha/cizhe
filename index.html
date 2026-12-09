@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=48">
+  <link rel="stylesheet" href="./styles.css?v=49">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -956,7 +956,7 @@
         </button>
       </div>
 
-      <p class="crop-hint">拖动四角调整范围，按住框内可以整体移动。只识别框内的文字；不框选就是整张识别。</p>
+      <p class="crop-hint" id="cropHint">拖动四角调整范围，按住框内可以整体移动。只识别框内的文字；不框选就是整张识别。</p>
 
       <div class="crop-stage" id="cropStage">
         <div class="crop-frame" id="cropFrame">
@@ -967,10 +967,26 @@
             <span class="crop-handle" data-handle="sw"></span>
             <span class="crop-handle" data-handle="se"></span>
           </div>
+          <svg class="crop-quad" id="cropQuad" aria-hidden="true">
+            <path class="crop-quad-shade" id="cropQuadShade" fill-rule="evenodd"></path>
+            <polygon class="crop-quad-edge" id="cropQuadEdge"></polygon>
+            <circle class="crop-quad-tap" data-qhandle="0" r="22"></circle>
+            <circle class="crop-quad-tap" data-qhandle="1" r="22"></circle>
+            <circle class="crop-quad-tap" data-qhandle="2" r="22"></circle>
+            <circle class="crop-quad-tap" data-qhandle="3" r="22"></circle>
+            <circle class="crop-quad-dot" data-qhandle="0" r="7"></circle>
+            <circle class="crop-quad-dot" data-qhandle="1" r="7"></circle>
+            <circle class="crop-quad-dot" data-qhandle="2" r="7"></circle>
+            <circle class="crop-quad-dot" data-qhandle="3" r="7"></circle>
+          </svg>
         </div>
       </div>
 
       <div class="crop-tools">
+        <div class="segmented crop-mode" id="cropModeControl" role="group" aria-label="框选方式">
+          <button type="button" data-crop-mode="rect" class="is-selected" aria-pressed="true">矩形</button>
+          <button type="button" data-crop-mode="quad" aria-pressed="false">四角拉正</button>
+        </div>
         <button class="text-button" type="button" id="cropRotateLeft">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 10a8 8 0 1 1 2.3 5.6"></path>
@@ -1437,10 +1453,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=48"></script>
-  <script src="./cloud.config.js?v=48"></script>
-  <script src="./vendor/cloud-adapter.js?v=48"></script>
-  <script src="./app.js?v=48"></script>
-  <script src="./vendor/onboard.js?v=48"></script>
+  <script src="./vendor/supabase.js?v=49"></script>
+  <script src="./cloud.config.js?v=49"></script>
+  <script src="./vendor/cloud-adapter.js?v=49"></script>
+  <script src="./app.js?v=49"></script>
+  <script src="./vendor/onboard.js?v=49"></script>
 </body>
 </html>

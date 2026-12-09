@@ -20,6 +20,16 @@
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
     {
+      v: 49,
+      date: "2026-12-10",
+      title: "斜着拍的页面能拉正了",
+      items: [
+        { kind: "new", module: "导入", text: "拍照裁切多了「四角拉正」：四个点拖到页面四角，斜拍、带透视的照片会被拉平成正面再识别" },
+        { kind: "improve", module: "导入", text: "四角拖成交叉或凹进去的形状会拦住并提示，不会把文字切成两半；转 90° 时四个点跟着一起转" },
+        { kind: "improve", module: "导入", text: "矩形框选照旧，两种方式随时切换，拖偏二三十像素也不影响识别" }
+      ]
+    },
+    {
       v: 48,
       date: "2026-12-09",
       title: "揭开后停几秒再翻",
@@ -619,6 +629,11 @@
     cropFrame: document.querySelector("#cropFrame"),
     cropCanvas: document.querySelector("#cropCanvas"),
     cropBox: document.querySelector("#cropBox"),
+    cropQuad: document.querySelector("#cropQuad"),
+    cropQuadShade: document.querySelector("#cropQuadShade"),
+    cropQuadEdge: document.querySelector("#cropQuadEdge"),
+    cropModeControl: document.querySelector("#cropModeControl"),
+    cropHint: document.querySelector("#cropHint"),
     cropSizeLabel: document.querySelector("#cropSizeLabel"),
     cropConfirmButton: document.querySelector("#cropConfirmButton"),
     manualWordForm: document.querySelector("#manualWordForm"),
@@ -5371,8 +5386,17 @@
       return;
     }
 
-    state.crop = { file, image, rotation: 0, rect: { x: 0, y: 0, w: 1, h: 1 }, work: null };
+    state.crop = {
+      file,
+      image,
+      rotation: 0,
+      mode: "rect",
+      quad: null,
+      rect: { x: 0, y: 0, w: 1, h: 1 },
+      work: null
+    };
     buildCropWorkCanvas();
+    syncCropMode();
     layoutCropBox();
     if (!elements.cropDialog.open) elements.cropDialog.showModal();
     requestAnimationFrame(() => {
@@ -5443,20 +5467,122 @@
     }
   }
 
+  // 四角模式的数据就是四个归一化点，顺序固定为 左上 / 右上 / 右下 / 左下。
+  // 打字顺序固定住，后面旋转、求单应矩阵、判凸都不用再猜顺序。
+  const QUAD_FULL = Object.freeze([
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 1, y: 1 },
+    { x: 0, y: 1 }
+  ]);
+
+  const CROP_HINTS = {
+    rect: "拖动四角调整范围，按住框内可以整体移动。只识别框内的文字；不框选就是整张识别。",
+    quad: "把四个圆点拖到页面的四个角，斜着拍、带透视的页面会被拉正。只识别四个点围出的部分。"
+  };
+
+  function quadFromRect(rect) {
+    return [
+      { x: rect.x, y: rect.y },
+      { x: rect.x + rect.w, y: rect.y },
+      { x: rect.x + rect.w, y: rect.y + rect.h },
+      { x: rect.x, y: rect.y + rect.h }
+    ].map((point) => ({ x: clampNumber(point.x, 0, 1), y: clampNumber(point.y, 0, 1) }));
+  }
+
+  function rectFromQuad(quad) {
+    const xs = quad.map((point) => point.x);
+    const ys = quad.map((point) => point.y);
+    const left = clampNumber(Math.min(...xs), 0, 1);
+    const right = clampNumber(Math.max(...xs), left + CROP_MIN_SIZE, 1);
+    const top = clampNumber(Math.min(...ys), 0, 1);
+    const bottom = clampNumber(Math.max(...ys), top + CROP_MIN_SIZE, 1);
+    return { x: left, y: top, w: right - left, h: bottom - top };
+  }
+
+  function syncCropMode() {
+    const mode = state.crop && state.crop.mode === "quad" ? "quad" : "rect";
+    elements.cropModeControl.querySelectorAll("[data-crop-mode]").forEach((button) => {
+      const active = button.dataset.cropMode === mode;
+      button.classList.toggle("is-selected", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    elements.cropQuad.classList.toggle("is-on", mode === "quad");
+    elements.cropBox.classList.toggle("is-off", mode === "quad");
+    elements.cropHint.textContent = CROP_HINTS[mode];
+  }
+
+  function setCropMode(mode) {
+    const crop = state.crop;
+    if (!crop || (mode !== "rect" && mode !== "quad") || crop.mode === mode) return;
+    if (mode === "quad") {
+      crop.quad = quadFromRect(crop.rect);
+    } else {
+      crop.rect = rectFromQuad(crop.quad || QUAD_FULL);
+      crop.quad = null;
+    }
+    crop.mode = mode;
+    syncCropMode();
+    layoutCropBox();
+  }
+
+  function layoutCropQuad() {
+    const crop = state.crop;
+    if (!crop || crop.mode !== "quad" || !crop.quad) return;
+    const frameRect = elements.cropFrame.getBoundingClientRect();
+    const width = Math.round(frameRect.width);
+    const height = Math.round(frameRect.height);
+    if (!width || !height) return;
+
+    const svg = elements.cropQuad;
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    const points = crop.quad.map((point) => ({ x: point.x * width, y: point.y * height }));
+    const line = (point) => `${point.x.toFixed(1)} ${point.y.toFixed(1)}`;
+    elements.cropQuadEdge.setAttribute("points", points.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" "));
+    elements.cropQuadShade.setAttribute(
+      "d",
+      `M0 0 H${width} V${height} H0 Z M${line(points[0])} L${line(points[1])} L${line(points[2])} L${line(points[3])} Z`
+    );
+    svg.querySelectorAll("[data-qhandle]").forEach((node) => {
+      const point = points[Number(node.dataset.qhandle)];
+      node.setAttribute("cx", point.x.toFixed(1));
+      node.setAttribute("cy", point.y.toFixed(1));
+    });
+    updateCropSize();
+  }
+
+  function updateCropSize() {
+    const crop = state.crop;
+    if (!crop || !crop.work) return;
+    const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    let width;
+    let height;
+    if (crop.mode === "quad" && crop.quad) {
+      const points = crop.quad.map((point) => ({ x: point.x * crop.work.width, y: point.y * crop.work.height }));
+      width = Math.round((distance(points[0], points[1]) + distance(points[3], points[2])) / 2);
+      height = Math.round((distance(points[0], points[3]) + distance(points[1], points[2])) / 2);
+    } else {
+      width = Math.round(crop.rect.w * crop.work.width);
+      height = Math.round(crop.rect.h * crop.work.height);
+    }
+    elements.cropSizeLabel.textContent = `${Math.max(1, width)} × ${Math.max(1, height)}`;
+  }
+
   function layoutCropBox() {
     const crop = state.crop;
     if (!crop) return;
+    if (crop.mode === "quad") {
+      // 四角模式下矩形框整块让位，只留 SVG 覆盖层
+      layoutCropQuad();
+      return;
+    }
     const { rect } = crop;
     const box = elements.cropBox;
     box.style.left = `${rect.x * 100}%`;
     box.style.top = `${rect.y * 100}%`;
     box.style.width = `${rect.w * 100}%`;
     box.style.height = `${rect.h * 100}%`;
-    if (crop.work) {
-      const width = Math.round(rect.w * crop.work.width);
-      const height = Math.round(rect.h * crop.work.height);
-      elements.cropSizeLabel.textContent = `${width} × ${height}`;
-    }
+    updateCropSize();
   }
 
   function rotateCrop(step) {
@@ -5468,6 +5594,16 @@
     } else {
       crop.rect = { x: rect.y, y: 1 - rect.x - rect.w, w: rect.h, h: rect.w };
     }
+    if (crop.quad) {
+      // 画布跟着转，四个点也得转；顺序还要整体挪一位，否则「左上」会跑到别的角上。
+      const turn = step === 90
+        ? (point) => ({ x: 1 - point.y, y: point.x })
+        : (point) => ({ x: point.y, y: 1 - point.x });
+      const turned = crop.quad.map(turn);
+      crop.quad = step === 90
+        ? [turned[3], turned[0], turned[1], turned[2]]
+        : [turned[1], turned[2], turned[3], turned[0]];
+    }
     crop.rotation = (((crop.rotation + step) % 360) + 360) % 360;
     buildCropWorkCanvas();
     fitCropCanvas();
@@ -5475,24 +5611,41 @@
   }
 
   function resetCropBox() {
-    if (!state.crop) return;
-    state.crop.rect = { x: 0, y: 0, w: 1, h: 1 };
+    const crop = state.crop;
+    if (!crop) return;
+    if (crop.mode === "quad") {
+      crop.quad = QUAD_FULL.map((point) => ({ ...point }));
+    } else {
+      crop.rect = { x: 0, y: 0, w: 1, h: 1 };
+    }
     layoutCropBox();
   }
 
-  const cropDrag = { mode: "", rect: null, x: 0, y: 0 };
+  const cropDrag = { mode: "", rect: null, quad: null, x: 0, y: 0 };
 
   function startCropDrag(event) {
     if (!state.crop || event.button > 0) return;
     const handle = event.target.closest("[data-handle]");
+    const quadHandle = event.target.closest("[data-qhandle]");
     const inBox = event.target.closest("#cropBox");
-    if (!handle && !inBox) return;
     const frameRect = elements.cropFrame.getBoundingClientRect();
     if (!frameRect.width || !frameRect.height) return;
-    cropDrag.mode = handle ? handle.dataset.handle : "move";
-    cropDrag.rect = { ...state.crop.rect };
-    cropDrag.x = (event.clientX - frameRect.left) / frameRect.width;
-    cropDrag.y = (event.clientY - frameRect.top) / frameRect.height;
+
+    if (state.crop.mode === "quad") {
+      // 四角模式只有圆点能拖，拖到别处不响应，免得整个框被误移走
+      if (!quadHandle) return;
+      cropDrag.mode = `q${quadHandle.dataset.qhandle}`;
+      cropDrag.quad = state.crop.quad.map((point) => ({ ...point }));
+      cropDrag.x = (event.clientX - frameRect.left) / frameRect.width;
+      cropDrag.y = (event.clientY - frameRect.top) / frameRect.height;
+      elements.cropFrame.classList.add("is-dragging");
+    } else {
+      if (!handle && !inBox) return;
+      cropDrag.mode = handle ? handle.dataset.handle : "move";
+      cropDrag.rect = { ...state.crop.rect };
+      cropDrag.x = (event.clientX - frameRect.left) / frameRect.width;
+      cropDrag.y = (event.clientY - frameRect.top) / frameRect.height;
+    }
     try {
       elements.cropFrame.setPointerCapture(event.pointerId);
     } catch {}
@@ -5505,6 +5658,19 @@
     if (!frameRect.width || !frameRect.height) return;
     const dx = (event.clientX - frameRect.left) / frameRect.width - cropDrag.x;
     const dy = (event.clientY - frameRect.top) / frameRect.height - cropDrag.y;
+
+    if (cropDrag.mode.startsWith("q")) {
+      const index = Number(cropDrag.mode.slice(1));
+      const start = cropDrag.quad[index];
+      state.crop.quad[index] = {
+        x: clampNumber(start.x + dx, 0, 1),
+        y: clampNumber(start.y + dy, 0, 1)
+      };
+      layoutCropQuad();
+      event.preventDefault();
+      return;
+    }
+
     const start = cropDrag.rect;
     let rect;
 
@@ -5536,6 +5702,8 @@
     if (!cropDrag.mode) return;
     cropDrag.mode = "";
     cropDrag.rect = null;
+    cropDrag.quad = null;
+    elements.cropFrame.classList.remove("is-dragging");
     try {
       elements.cropFrame.releasePointerCapture(event.pointerId);
     } catch {}
@@ -5545,6 +5713,10 @@
     state.crop = null;
     cropDrag.mode = "";
     cropDrag.rect = null;
+    cropDrag.quad = null;
+    elements.cropFrame.classList.remove("is-dragging");
+    elements.cropQuad.classList.remove("is-on");
+    elements.cropBox.classList.remove("is-off");
     if (elements.cropDialog.open) elements.cropDialog.close();
   }
 
@@ -5590,25 +5762,174 @@
     });
   }
 
+  // 四个点 → 单位正方形的单应矩阵（Heckbert 的老解法）。
+  // 矩阵直接把输出归一化坐标 (u,v) 映到源图像素，采样时用正映射就够，不必再求逆。
+  function quadHomography(quad, width, height) {
+    const [p0, p1, p2, p3] = quad.map((point) => ({ x: point.x * width, y: point.y * height }));
+    const dx1 = p1.x - p2.x;
+    const dx2 = p3.x - p2.x;
+    const dx3 = p0.x - p1.x + p2.x - p3.x;
+    const dy1 = p1.y - p2.y;
+    const dy2 = p3.y - p2.y;
+    const dy3 = p0.y - p1.y + p2.y - p3.y;
+    let g = 0;
+    let h = 0;
+    if (Math.abs(dx3) > 1e-9 || Math.abs(dy3) > 1e-9) {
+      const den = dx1 * dy2 - dx2 * dy1;
+      if (Math.abs(den) < 1e-9) return null;
+      g = (dx3 * dy2 - dx2 * dy3) / den;
+      h = (dx1 * dy3 - dx3 * dy1) / den;
+    }
+    return {
+      a: p1.x - p0.x + g * p1.x,
+      b: p3.x - p0.x + h * p3.x,
+      c: p0.x,
+      d: p1.y - p0.y + g * p1.y,
+      e: p3.y - p0.y + h * p3.y,
+      f: p0.y,
+      g,
+      h
+    };
+  }
+
+  // 凹进去或自交的四边形换算出来会把文字撕成两半，确认前先拦一下。
+  function quadIsUsable(quad) {
+    let sign = 0;
+    let area = 0;
+    for (let index = 0; index < 4; index += 1) {
+      const p0 = quad[index];
+      const p1 = quad[(index + 1) % 4];
+      const p2 = quad[(index + 2) % 4];
+      const cross = (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x);
+      if (Math.abs(cross) < 1e-8) return false;
+      const dir = cross > 0 ? 1 : -1;
+      if (sign && dir !== sign) return false;
+      sign = dir;
+      area += p0.x * p1.y - p1.x * p0.y;
+    }
+    return Math.abs(area) / 2 > 0.02;
+  }
+
+  // 四角拉正。用单应变换逐像素反算 + 双线性采样：
+  // 把四边形切成两个三角形做仿射会快一些，但接缝正好压到文字行时会掉字，对 OCR 不划算，
+  // 所以宁可慢一点。2400 边长的图实测在几百毫秒量级。
+  function warpQuadToCanvas(work, quad) {
+    const srcW = work.width;
+    const srcH = work.height;
+    const matrix = quadHomography(quad, srcW, srcH);
+    if (!matrix) return null;
+
+    const points = quad.map((point) => ({ x: point.x * srcW, y: point.y * srcH }));
+    const span = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    let outW = Math.round((span(points[0], points[1]) + span(points[3], points[2])) / 2);
+    let outH = Math.round((span(points[0], points[3]) + span(points[1], points[2])) / 2);
+    const shrink = Math.min(1, CROP_MAX_SIDE / Math.max(outW, outH, 1));
+    outW = Math.max(8, Math.round(outW * shrink));
+    outH = Math.max(8, Math.round(outH * shrink));
+
+    let src;
+    try {
+      src = work.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, srcW, srcH).data;
+    } catch (error) {
+      return null;
+    }
+
+    const out = document.createElement("canvas");
+    out.width = outW;
+    out.height = outH;
+    const ctx = out.getContext("2d");
+    const image = ctx.createImageData(outW, outH);
+    const data = image.data;
+    const { a, b, c, d, e, f, g, h } = matrix;
+    const maxX = srcW - 1;
+    const maxY = srcH - 1;
+
+    for (let y = 0; y < outH; y += 1) {
+      const v = (y + 0.5) / outH;
+      const shiftX = b * v + c;
+      const shiftY = e * v + f;
+      const weightBase = h * v + 1;
+      const rowBase = y * outW * 4;
+      for (let x = 0; x < outW; x += 1) {
+        const u = (x + 0.5) / outW;
+        const weight = g * u + weightBase;
+        let sx = (a * u + shiftX) / weight;
+        let sy = (d * u + shiftY) / weight;
+        sx = sx < 0 ? 0 : sx > maxX ? maxX : sx;
+        sy = sy < 0 ? 0 : sy > maxY ? maxY : sy;
+
+        const ix = sx | 0;
+        const iy = sy | 0;
+        const tx = sx - ix;
+        const ty = sy - iy;
+        const ix1 = ix < maxX ? ix + 1 : ix;
+        const iy1 = iy < maxY ? iy + 1 : iy;
+        const i00 = (iy * srcW + ix) * 4;
+        const i10 = (iy * srcW + ix1) * 4;
+        const i01 = (iy1 * srcW + ix) * 4;
+        const i11 = (iy1 * srcW + ix1) * 4;
+        const w00 = (1 - tx) * (1 - ty);
+        const w10 = tx * (1 - ty);
+        const w01 = (1 - tx) * ty;
+        const w11 = tx * ty;
+        const target = rowBase + x * 4;
+        data[target] = src[i00] * w00 + src[i10] * w10 + src[i01] * w01 + src[i11] * w11;
+        data[target + 1] = src[i00 + 1] * w00 + src[i10 + 1] * w10 + src[i01 + 1] * w01 + src[i11 + 1] * w11;
+        data[target + 2] = src[i00 + 2] * w00 + src[i10 + 2] * w10 + src[i01 + 2] * w01 + src[i11 + 2] * w11;
+        data[target + 3] = 255;
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+    return out;
+  }
+
   async function confirmCrop() {
     const crop = state.crop;
     if (!crop || !crop.work) return;
-    const { work, rect } = crop;
-    const cropped = rect.x > 0.002 || rect.y > 0.002 || rect.w < 0.995 || rect.h < 0.995;
+    let out = null;
+    let cropped = false;
 
-    const sx = clampNumber(Math.round(rect.x * work.width), 0, work.width - 1);
-    const sy = clampNumber(Math.round(rect.y * work.height), 0, work.height - 1);
-    const sw = clampNumber(Math.round(rect.w * work.width), 1, work.width - sx);
-    const sh = clampNumber(Math.round(rect.h * work.height), 1, work.height - sy);
+    if (crop.mode === "quad" && crop.quad) {
+      if (!quadIsUsable(crop.quad)) {
+        showToast("四个点要围成一个不交叉的四边形，再拖一下");
+        return;
+      }
+      cropped = crop.quad.some((point, index) => {
+        const full = QUAD_FULL[index];
+        return Math.abs(point.x - full.x) > 0.004 || Math.abs(point.y - full.y) > 0.004;
+      });
+      const label = elements.cropConfirmButton.textContent;
+      elements.cropConfirmButton.disabled = true;
+      elements.cropConfirmButton.textContent = "正在拉正…";
+      await new Promise((resolve) => window.setTimeout(resolve, 30));
+      try {
+        out = warpQuadToCanvas(crop.work, crop.quad);
+      } finally {
+        elements.cropConfirmButton.disabled = false;
+        elements.cropConfirmButton.textContent = label;
+      }
+      if (!out) {
+        showToast("图片处理失败，请换一张图片");
+        return;
+      }
+    } else {
+      const { work, rect } = crop;
+      cropped = rect.x > 0.002 || rect.y > 0.002 || rect.w < 0.995 || rect.h < 0.995;
 
-    const out = document.createElement("canvas");
-    out.width = sw;
-    out.height = sh;
-    const ctx = out.getContext("2d");
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, sw, sh);
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(work, sx, sy, sw, sh, 0, 0, sw, sh);
+      const sx = clampNumber(Math.round(rect.x * work.width), 0, work.width - 1);
+      const sy = clampNumber(Math.round(rect.y * work.height), 0, work.height - 1);
+      const sw = clampNumber(Math.round(rect.w * work.width), 1, work.width - sx);
+      const sh = clampNumber(Math.round(rect.h * work.height), 1, work.height - sy);
+
+      out = document.createElement("canvas");
+      out.width = sw;
+      out.height = sh;
+      const ctx = out.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, sw, sh);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(work, sx, sy, sw, sh, 0, 0, sw, sh);
+    }
 
     const blob = await canvasToJpegBlob(out);
     if (!blob) {
@@ -6567,6 +6888,10 @@
     elements.cropFrame.addEventListener("pointercancel", endCropDrag);
     document.querySelector("#cropRotateLeft").addEventListener("click", () => rotateCrop(-90));
     document.querySelector("#cropRotateRight").addEventListener("click", () => rotateCrop(90));
+    elements.cropModeControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-crop-mode]");
+      if (button) setCropMode(button.dataset.cropMode);
+    });
     document.querySelector("#cropResetButton").addEventListener("click", resetCropBox);
     document.querySelector("#cropConfirmButton").addEventListener("click", confirmCrop);
     document.querySelector("#cropCancelButton").addEventListener("click", closeCropDialog);

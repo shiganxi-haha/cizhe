@@ -3897,6 +3897,67 @@ main {
   cursor: nwse-resize;
 }
 
+/* 四角模式：外面压暗、四条边连线、四个圆点可拖。
+   SVG 默认 overflow:hidden，圆点贴住画布边角时会被切掉，这里放开（crop-stage 的 12px 内边距兜住）。
+   SVGElement 没有 HTMLElement 的 hidden 属性，显隐只能用 class。 */
+.crop-box.is-off {
+  display: none;
+}
+
+.crop-quad {
+  position: absolute;
+  inset: 0;
+  display: none;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.crop-quad.is-on {
+  display: block;
+}
+
+.crop-quad-shade {
+  fill: rgba(16, 14, 11, 0.52);
+}
+
+.crop-quad-edge {
+  fill: none;
+  stroke: rgba(255, 253, 248, 0.95);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+/* 22px 半径的透明圆专管命中，视觉上的小圆点不接事件 */
+.crop-quad-tap {
+  fill: transparent;
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.crop-frame.is-dragging .crop-quad-tap {
+  cursor: grabbing;
+}
+
+.crop-quad-dot {
+  fill: var(--surface);
+  stroke: var(--green);
+  stroke-width: 2;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+}
+
+.crop-mode {
+  margin-right: 2px;
+}
+
+.crop-mode button {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
 .crop-tools {
   display: flex;
   flex-wrap: wrap;
