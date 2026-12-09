@@ -12,10 +12,23 @@
   const OCR_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
   const CROP_MAX_SIDE = 2400;
   const CROP_MIN_SIZE = 0.05;
+  // 自动揭开的秒数上限。预设是 2 秒 / 5 秒，自定义落在这个区间里。
+  // 同样要写在 state 之前：loadSettings 初始化时就要用它做清洗。
+  const REVEAL_MAX_SECONDS = 60;
 
   // 更新日志的唯一数据源：发新版本时只在这张表最前面加一条，APP_VERSION 自动跟着走。
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
+    {
+      v: 46,
+      date: "2026-12-09",
+      title: "遮住的部分会自己露出来",
+      items: [
+        { kind: "new", module: "背诵", text: "遮住中文或英文后，2 秒 / 5 秒 / 自定义秒数到点自动显示，先自己回想一遍再对答案" },
+        { kind: "new", module: "背诵", text: "遮罩上会倒数，底下一条细线走完就揭开；点一下也能立刻看" },
+        { kind: "new", module: "背诵", text: "可开「揭开后自动下一张」，默认关，揭开后停在当前这张由你翻" }
+      ]
+    },
     {
       v: 45,
       date: "2026-12-09",
@@ -523,7 +536,10 @@
       queued: false,
       issues: []
     },
-    generatingWordIds: new Set()
+    generatingWordIds: new Set(),
+    // 自动揭开的计时器：换卡、切页、手动点开都要清，不然会对着旧卡片揭一次。
+    revealTimer: null,
+    revealTicker: null
   };
 
   const elements = {
@@ -541,6 +557,12 @@
     clearSearchButton: document.querySelector("#clearSearchButton"),
     maskModeControl: document.querySelector("#maskModeControl"),
     autoNextToggle: document.querySelector("#autoNextToggle"),
+    revealToggle: document.querySelector("#revealToggle"),
+    revealLabel: document.querySelector("#revealLabel"),
+    revealDelayControl: document.querySelector("#revealDelayControl"),
+    revealCustomRow: document.querySelector("#revealCustomRow"),
+    revealCustomInput: document.querySelector("#revealCustomInput"),
+    revealAutoNextToggle: document.querySelector("#revealAutoNextToggle"),
     studyPager: document.querySelector("#studyPager"),
     pagerCount: document.querySelector("#pagerCount"),
     pagerPrev: document.querySelector("#pagerPrev"),
@@ -1139,6 +1161,9 @@
       saveWordCategories();
       if (payload.settings && typeof payload.settings === "object") {
         state.settings = { ...state.settings, ...payload.settings };
+        // 云端可能是旧客户端推上来的，缺字段或写了坏值，这里统一再洗一次。
+        state.settings.revealDelay = clampRevealSeconds(state.settings.revealDelay);
+        state.settings.revealAutoNext = Boolean(state.settings.revealAutoNext);
       }
       saveWords();
       saveSettings();
@@ -1596,10 +1621,21 @@
   }
 
   function loadSettings() {
-    const defaults = { maskMode: "hide-zh", ocrLang: "eng", autoNext: false, ...DISPLAY_DEFAULTS };
+    const defaults = {
+      maskMode: "hide-zh",
+      ocrLang: "eng",
+      autoNext: false,
+      // 遮住的部分等几秒自动露出来：0 = 关，其余是秒数。
+      revealDelay: 0,
+      // 自动揭开后再停一下，用户没要求就翻到下一张。
+      revealAutoNext: false,
+      ...DISPLAY_DEFAULTS
+    };
     try {
       const stored = { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
       if (!OCR_LANGS[stored.ocrLang]) stored.ocrLang = defaults.ocrLang;
+      stored.revealDelay = clampRevealSeconds(stored.revealDelay);
+      stored.revealAutoNext = Boolean(stored.revealAutoNext);
       if (!THEMES.includes(stored.theme) && stored.theme !== "system") stored.theme = defaults.theme;
       if (!["paper", "plain"].includes(stored.systemLight)) stored.systemLight = defaults.systemLight;
       if (!["night", "black"].includes(stored.systemDark)) stored.systemDark = defaults.systemDark;
@@ -1887,6 +1923,8 @@
     elements.displayChecks.forEach((input) => {
       input.checked = settings[input.dataset.displayToggle] !== false;
     });
+
+    updateRevealControls();
   }
 
   function setDisplaySetting(key, value, { rerender = false } = {}) {
@@ -1901,10 +1939,14 @@
     Object.assign(state.settings, DISPLAY_DEFAULTS);
     // 遮挡方式不属于纯显示项，但恢复默认时一起回到「遮中文」。
     state.settings.maskMode = "hide-zh";
+    // 自动揭开也一起关掉，否则「恢复默认」还会自己倒数。
+    state.settings.revealDelay = 0;
+    state.settings.revealAutoNext = false;
     saveSettings();
     applyDisplayPreferences();
     syncDisplayControls();
     applyMaskModeToButtons();
+    updateRevealControls();
     setMaskGroup("en", false);
     setMaskGroup("zh", true);
     renderStudy();
@@ -2164,7 +2206,8 @@
     renderStudyStatusCounts();
     updateStarFilterCounts();
     const { visible, query } = getStudyWords();
-    const focus = Boolean(state.settings.autoNext) && visible.length > 0;
+    // 开了自动揭开也进单张卡视图：一次只背一张，倒数才有意义。
+    const focus = (Boolean(state.settings.autoNext) || revealDelaySeconds() > 0) && visible.length > 0;
     const narrowed = Boolean(query) || Boolean(state.studyTag) || Boolean(state.studyStarred)
       || state.studyCategory !== "all" || state.studyStatus === "known";
     const hasAnyWord = state.words.length > 0;
@@ -2208,7 +2251,9 @@
 
     if (!focus) {
       state.studyIndex = 0;
+      clearRevealTimer();
       elements.wordGrid.innerHTML = visible.map(renderWordCard).join("");
+      updateRevealControls();
       return;
     }
 
@@ -2217,6 +2262,8 @@
     elements.pagerCount.textContent = `${state.studyIndex + 1} / ${visible.length}`;
     elements.pagerPrev.disabled = state.studyIndex === 0;
     elements.pagerNext.disabled = state.studyIndex >= visible.length - 1;
+    restartReveal();
+    updateRevealControls();
   }
 
   function moveStudy(step) {
@@ -2311,11 +2358,14 @@
               ${speakTool}
             </span>
             <span class="mask-placeholder">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path>
-                <circle cx="12" cy="12" r="2.5"></circle>
-              </svg>
-              点按显示英文
+              <span class="mask-hint">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path>
+                  <circle cx="12" cy="12" r="2.5"></circle>
+                </svg>
+                <span data-mask-hint>点按显示英文</span>
+              </span>
+              <span class="reveal-bar" aria-hidden="true"></span>
             </span>
           </button>
 
@@ -2324,11 +2374,14 @@
               <span class="meaning-text ${word.meaning ? "" : "missing-meaning"}">${escapeHtml(meaning)}</span>
             </span>
             <span class="mask-placeholder">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path>
-                <circle cx="12" cy="12" r="2.5"></circle>
-              </svg>
-              点按显示中文
+              <span class="mask-hint">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path>
+                  <circle cx="12" cy="12" r="2.5"></circle>
+                </svg>
+                <span data-mask-hint>点按显示中文</span>
+              </span>
+              <span class="reveal-bar" aria-hidden="true"></span>
             </span>
           </div>
         </div>
@@ -3019,6 +3072,8 @@
   function setView(viewName) {
     const apply = () => {
       state.currentView = viewName;
+      // 离开生词卡就把倒数停掉：留到下次进来时由 renderStudy 重新开始。
+      clearRevealTimer();
       elements.views.forEach((view) => {
         const active = view.dataset.view === viewName;
         view.hidden = !active;
@@ -3125,6 +3180,94 @@
     }, 6000);
   }
 
+  // 0 = 关；1～60 秒之间的整数。写坏的存档（负数、"abc"）一律当 0。
+  function clampRevealSeconds(value) {
+    const seconds = Math.round(Number(value));
+    if (!Number.isFinite(seconds) || seconds <= 0) return 0;
+    return Math.min(REVEAL_MAX_SECONDS, seconds);
+  }
+
+  function revealDelaySeconds() {
+    return clampRevealSeconds(state.settings.revealDelay);
+  }
+
+  function clearRevealTimer() {
+    if (state.revealTimer) {
+      window.clearTimeout(state.revealTimer);
+      state.revealTimer = null;
+    }
+    if (state.revealTicker) {
+      window.clearInterval(state.revealTicker);
+      state.revealTicker = null;
+    }
+  }
+
+  function currentStudyCard() {
+    return elements.wordGrid.querySelector(".word-card");
+  }
+
+  function resetMaskHint(node) {
+    const hint = node.querySelector("[data-mask-hint]");
+    if (hint) hint.textContent = `点按显示${node.dataset.maskGroup === "en" ? "英文" : "中文"}`;
+  }
+
+  function dropCountingState(scope) {
+    const root = scope || elements.wordGrid;
+    root.querySelectorAll(".maskable.is-counting").forEach((node) => {
+      node.classList.remove("is-counting");
+      node.style.removeProperty("--reveal-duration");
+      resetMaskHint(node);
+    });
+  }
+
+  // 遮住的部分等 N 秒自己露出来。只在单张卡视图里跑：
+  // 列表视图一次铺十几张，各自倒数只会让人眼花，那里不启动计时。
+  function scheduleReveal(card) {
+    clearRevealTimer();
+    const seconds = revealDelaySeconds();
+    if (!card || !seconds || !card.isConnected) return;
+
+    const masked = Array.from(card.querySelectorAll("[data-mask-group].is-hidden"));
+    if (!masked.length) return;
+
+    masked.forEach((node) => {
+      node.classList.add("is-counting");
+      node.style.setProperty("--reveal-duration", `${seconds}s`);
+      const hint = node.querySelector("[data-mask-hint]");
+      if (hint) hint.textContent = `${seconds} 秒后显示`;
+    });
+
+    const startedAt = Date.now();
+    state.revealTicker = window.setInterval(() => {
+      const left = Math.ceil((seconds * 1000 - (Date.now() - startedAt)) / 1000);
+      masked.forEach((node) => {
+        const hint = node.querySelector("[data-mask-hint]");
+        if (hint && node.isConnected) hint.textContent = left > 0 ? `${left} 秒后显示` : "正在显示…";
+      });
+    }, 400);
+
+    state.revealTimer = window.setTimeout(() => {
+      clearRevealTimer();
+      if (!card.isConnected) return;
+      dropCountingState(card);
+      masked.forEach((node) => setMaskGroup(node.dataset.maskGroup, false, card));
+      if (!state.settings.revealAutoNext) return;
+      // 给眼睛留一点时间看完答案再翻页；中途换过卡就不要再翻。
+      window.setTimeout(() => {
+        if (card.isConnected && state.currentView === "study") moveStudy(1);
+      }, 650);
+    }, seconds * 1000);
+  }
+
+  // 换卡、换遮挡方式、退出背诵都要重来一次；没有单卡视图就只清不掉。
+  function restartReveal() {
+    clearRevealTimer();
+    dropCountingState();
+    if (state.currentView !== "study") return;
+    if (!state.settings.autoNext && !revealDelaySeconds()) return;
+    scheduleReveal(currentStudyCard());
+  }
+
   function setMaskGroup(group, hidden, scope) {
     // scope 传单张卡片时只影响它自己；不传则作用于整个列表（切换遮挡方式用）
     const root = scope || elements.wordGrid;
@@ -3148,6 +3291,73 @@
     applyMaskModeToButtons();
     setMaskGroup("en", mode === "hide-en" || mode === "hide-both");
     setMaskGroup("zh", mode === "hide-zh" || mode === "hide-both");
+    restartReveal();
+    updateRevealControls();
+  }
+
+  // 工具栏的小开关、设置里的分段和自定义框共用这一份值，改完统一刷一遍。
+  function setRevealDelay(seconds) {
+    const next = clampRevealSeconds(seconds);
+    state.settings.revealDelay = next;
+    saveSettings();
+    renderStudy();
+    updateRevealControls();
+  }
+
+  function toggleReveal() {
+    // 打开时给个能想完一个词的默认档；关掉只动延时，保留「揭开后下一张」的偏好。
+    setRevealDelay(revealDelaySeconds() ? 0 : 5);
+    showToast(revealDelaySeconds()
+      ? `遮住的部分会在 ${revealDelaySeconds()} 秒后自动显示`
+      : "已关闭自动揭开，改为点按显示");
+  }
+
+  function toggleRevealAutoNext() {
+    state.settings.revealAutoNext = !state.settings.revealAutoNext;
+    // 没设延时就没有「揭开」这个动作，顺手把延时打开，免得开关点了没反应。
+    if (state.settings.revealAutoNext && !revealDelaySeconds()) {
+      state.settings.revealDelay = 5;
+    }
+    saveSettings();
+    renderStudy();
+    updateRevealControls();
+    showToast(state.settings.revealAutoNext
+      ? "揭开后会停半秒，然后翻到下一张"
+      : "揭开后停在当前这张，由你自己翻");
+  }
+
+  function updateRevealControls() {
+    const seconds = revealDelaySeconds();
+    const custom = seconds !== 0 && seconds !== 2 && seconds !== 5;
+
+    if (elements.revealDelayControl) {
+      elements.revealDelayControl.querySelectorAll("[data-reveal-delay]").forEach((button) => {
+        const key = button.dataset.revealDelay;
+        const on = key === "custom" ? custom : Number(key) === seconds;
+        button.classList.toggle("is-selected", on);
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    }
+    if (elements.revealCustomRow) elements.revealCustomRow.hidden = !custom;
+    if (elements.revealCustomInput && custom) {
+      elements.revealCustomInput.value = String(seconds);
+    }
+    if (elements.revealAutoNextToggle) {
+      const on = Boolean(state.settings.revealAutoNext);
+      elements.revealAutoNextToggle.classList.toggle("is-on", on);
+      elements.revealAutoNextToggle.setAttribute("aria-checked", on ? "true" : "false");
+    }
+    if (elements.revealToggle) {
+      const on = seconds > 0;
+      elements.revealToggle.classList.toggle("is-on", on);
+      elements.revealToggle.setAttribute("aria-checked", on ? "true" : "false");
+      elements.revealToggle.title = on
+        ? `已开启：遮住的部分 ${seconds} 秒后自动显示，点一下关掉`
+        : "遮住的部分等几秒自己显示";
+    }
+    if (elements.revealLabel) {
+      elements.revealLabel.textContent = seconds > 0 ? `自动揭开 · ${seconds} 秒` : "自动揭开";
+    }
   }
 
   function syncAutoNextUi() {
@@ -5973,6 +6183,9 @@
 
       const maskBlock = event.target.closest("[data-mask-group]");
       if (maskBlock) {
+        // 手动点开了就别再倒数，免得几秒后又自动「揭开」一次看着像抽风。
+        clearRevealTimer();
+        dropCountingState(maskBlock.closest(".word-card"));
         setMaskGroup(
           maskBlock.dataset.maskGroup,
           !maskBlock.classList.contains("is-hidden"),
@@ -6004,6 +6217,8 @@
       const maskBlock = event.target.closest("[data-mask-group]");
       if (maskBlock && (event.key === "Enter" || event.key === " ")) {
         event.preventDefault();
+        clearRevealTimer();
+        dropCountingState(maskBlock.closest(".word-card"));
         setMaskGroup(
           maskBlock.dataset.maskGroup,
           !maskBlock.classList.contains("is-hidden"),
@@ -6013,6 +6228,27 @@
     });
 
     elements.autoNextToggle.addEventListener("click", toggleAutoNext);
+    elements.revealToggle.addEventListener("click", toggleReveal);
+    elements.revealAutoNextToggle.addEventListener("click", toggleRevealAutoNext);
+    elements.revealDelayControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-reveal-delay]");
+      if (!button) return;
+      const key = button.dataset.revealDelay;
+      if (key !== "custom") {
+        setRevealDelay(Number(key));
+        return;
+      }
+      // 从预设切到自定义：先给个能改的数，再把人引到输入框。
+      const current = revealDelaySeconds();
+      setRevealDelay(current && current !== 2 && current !== 5 ? current : 8);
+      elements.revealCustomInput.focus();
+      elements.revealCustomInput.select();
+    });
+    elements.revealCustomInput.addEventListener("change", () => {
+      const value = clampRevealSeconds(elements.revealCustomInput.value);
+      setRevealDelay(value || 5);
+      elements.revealCustomInput.value = String(revealDelaySeconds());
+    });
     elements.pagerPrev.addEventListener("click", () => moveStudy(-1));
     elements.pagerNext.addEventListener("click", () => moveStudy(1));
 

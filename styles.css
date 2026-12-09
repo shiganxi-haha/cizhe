@@ -868,6 +868,51 @@ main {
   background: transparent;
 }
 
+/* 自动揭开：遮罩上显示「N 秒后显示」，底部一条细线走完就露出来。 */
+.mask-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.mask-hint svg {
+  margin-right: 0;
+}
+
+.reveal-bar {
+  position: absolute;
+  right: 14px;
+  bottom: 8px;
+  left: 14px;
+  display: none;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(46, 95, 77, 0.14);
+}
+
+.maskable.is-counting .reveal-bar {
+  display: block;
+}
+
+.reveal-bar::after {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: reveal-countdown var(--reveal-duration, 5s) linear forwards;
+}
+
+@keyframes reveal-countdown {
+  to {
+    transform: scaleX(1);
+  }
+}
+
 .context-row {
   display: flex;
   align-items: flex-start;
@@ -4566,6 +4611,44 @@ main {
   gap: 10px;
 }
 
+/* 两个开关并排：手机上也不多占一行。 */
+.study-switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.reveal-control .switch-label {
+  font-variant-numeric: tabular-nums;
+}
+
+.reveal-custom-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.reveal-custom-field .compact-field {
+  width: 74px;
+  text-align: center;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* 自带的上下箭头挤在中间很难看，手机上也不需要：直接去掉。 */
+.reveal-custom-field input::-webkit-outer-spin-button,
+.reveal-custom-field input::-webkit-inner-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.reveal-custom-unit {
+  color: var(--faint);
+  font-size: 12px;
+}
+
 .switch-label {
   color: var(--muted);
   font-size: 12px;
@@ -4691,6 +4774,15 @@ main {
 
   .auto-next-control {
     justify-content: space-between;
+  }
+
+  .study-switch-row {
+    gap: 12px;
+  }
+
+  .study-switch-row .auto-next-control {
+    flex: 1 1 0;
+    min-width: 0;
   }
 }
 
