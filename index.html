@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=43">
+  <link rel="stylesheet" href="./styles.css?v=44">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -217,6 +217,14 @@
             <path d="M19.4 13.5a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H4a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H10a1.7 1.7 0 0 0 1-1.5V4a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V10a1.7 1.7 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1Z"></path>
           </svg>
           <span>设置</span>
+        </button>
+        <button class="topbar-settings topbar-changelog" id="changelogButton" aria-label="更新日志" title="更新日志">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7 4h10a2 2 0 0 1 2 2v14l-3.5-2-3.5 2-3.5-2L5 20V6a2 2 0 0 1 2-2Z"></path>
+            <path d="M9 9h6M9 13h4"></path>
+          </svg>
+          <span>更新</span>
+          <i class="changelog-dot" id="changelogDot" aria-hidden="true" hidden></i>
         </button>
         <button class="topbar-api" id="apiSettingsButton" aria-label="配置 AI 接口" title="配置 AI 接口">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -716,6 +724,42 @@
           <button class="secondary-button" type="button" id="categoryDialogCancel">取消</button>
           <button class="primary-button" type="button" id="categoryDialogSave">保存</button>
         </div>
+      </dialog>
+
+      <dialog class="edit-dialog release-dialog" id="releaseDialog">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">WHAT'S NEW</p>
+            <h2 id="releaseTitle">12 月更新</h2>
+            <p class="release-meta" id="releaseMeta">v44 · 12 月 9 日</p>
+          </div>
+          <button class="icon-button" type="button" id="releaseClose" aria-label="关闭">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18"></path>
+            </svg>
+          </button>
+        </div>
+        <div class="release-body" id="releaseBody"></div>
+        <div class="dialog-actions">
+          <button class="secondary-button" type="button" id="releaseLogButton">看完整日志</button>
+          <button class="primary-button" type="button" id="releaseConfirm">知道了</button>
+        </div>
+      </dialog>
+
+      <dialog class="edit-dialog changelog-dialog" id="changelogDialog">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">CHANGELOG</p>
+            <h2>更新日志</h2>
+            <p class="changelog-meta">当前版本 <strong id="changelogVersion">v44</strong></p>
+          </div>
+          <button class="icon-button" type="button" id="changelogClose" aria-label="关闭">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18"></path>
+            </svg>
+          </button>
+        </div>
+        <div class="changelog-list" id="changelogList"></div>
       </dialog>
 
       <footer class="site-footer">
@@ -1341,10 +1385,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=43"></script>
-  <script src="./cloud.config.js?v=43"></script>
-  <script src="./vendor/cloud-adapter.js?v=43"></script>
-  <script src="./app.js?v=43"></script>
-  <script src="./vendor/onboard.js?v=43"></script>
+  <script src="./vendor/supabase.js?v=44"></script>
+  <script src="./cloud.config.js?v=44"></script>
+  <script src="./vendor/cloud-adapter.js?v=44"></script>
+  <script src="./app.js?v=44"></script>
+  <script src="./vendor/onboard.js?v=44"></script>
 </body>
 </html>

@@ -5908,3 +5908,225 @@ main {
     justify-content: flex-end;
   }
 }
+
+/* 更新日志：顶栏红点、首访弹窗、完整日志 */
+.changelog-dot {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--coral);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.topbar-changelog.has-unread {
+  border-color: color-mix(in srgb, var(--coral) 55%, var(--line));
+  color: var(--coral-deep);
+}
+
+.release-dialog,
+.changelog-dialog {
+  width: min(520px, calc(100% - 32px));
+  padding: 26px 26px 22px;
+}
+
+.release-meta,
+.changelog-meta {
+  margin: 7px 0 0;
+  color: var(--faint);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+}
+
+.changelog-meta strong {
+  color: var(--green-deep);
+  font-weight: 700;
+}
+
+.release-body {
+  min-height: 0;
+}
+
+.release-group + .release-group {
+  margin-top: 15px;
+}
+
+.release-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.release-group-head::before {
+  content: "";
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+
+.release-group[data-kind="new"] .release-group-head::before {
+  background: var(--green);
+}
+
+.release-group[data-kind="improve"] .release-group-head::before {
+  background: var(--teal);
+}
+
+.release-group[data-kind="fix"] .release-group-head::before {
+  background: var(--coral);
+}
+
+.release-group-head span {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.release-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.release-item {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--line);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.release-item:last-child {
+  border-bottom: 0;
+}
+
+.release-module {
+  flex: 0 0 auto;
+  min-width: 36px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--green-soft);
+  color: var(--green-deep);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.release-text {
+  color: var(--ink);
+}
+
+.release-fold {
+  margin: 13px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.release-dialog .dialog-actions {
+  margin-top: 16px;
+}
+
+.changelog-entry {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.changelog-entry:first-child {
+  padding-top: 2px;
+}
+
+.changelog-entry:last-of-type {
+  border-bottom: 0;
+}
+
+.changelog-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.changelog-head p {
+  margin: 4px 0 0;
+  color: var(--faint);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+}
+
+.changelog-head + .release-group {
+  margin-top: 12px;
+}
+
+.changelog-note {
+  margin: 10px 0 0;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+@media (max-width: 680px) {
+  .release-dialog,
+  .changelog-dialog {
+    padding: 20px 18px 16px;
+  }
+
+  .release-dialog .dialog-heading h2,
+  .changelog-dialog .dialog-heading h2 {
+    font-size: 24px;
+  }
+
+  .release-item {
+    gap: 7px;
+    font-size: 12px;
+  }
+
+  .release-module {
+    min-width: 32px;
+    padding: 1px 5px;
+  }
+
+  .release-dialog .dialog-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}
+
+/* 381–480px：顶栏六个按钮挤在一条里，缩一格才放得下；≤380 有自己的规则，别盖住。 */
+@media (min-width: 381px) and (max-width: 480px) {
+  .topbar {
+    padding: 0 10px;
+  }
+
+  .topbar-actions {
+    gap: 5px;
+  }
+
+  .topbar-guide,
+  .topbar-account,
+  .topbar-api,
+  .topbar-settings {
+    width: 36px;
+    min-height: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .topbar-add {
+    width: 40px;
+    min-height: 40px;
+  }
+}

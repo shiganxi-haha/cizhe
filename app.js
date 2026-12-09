@@ -13,6 +13,36 @@
   const CROP_MAX_SIDE = 2400;
   const CROP_MIN_SIZE = 0.05;
 
+  // 更新日志的唯一数据源：发新版本时只在这张表最前面加一条，APP_VERSION 自动跟着走。
+  // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
+  const CHANGELOG = [
+    {
+      v: 44,
+      date: "2026-12-09",
+      title: "12 月更新",
+      items: [
+        { kind: "new", module: "词库", text: "自建分类，一个词可挂多个标签" },
+        { kind: "new", module: "词库", text: "单词可标重点，能只背重点" },
+        { kind: "new", module: "导入", text: "导入时直接选分类" },
+        { kind: "new", module: "背诵", text: "按「分类 + 掌握状态」筛着背，已掌握可放回" },
+        { kind: "new", module: "词库", text: "词库索引按来源分组，可从文章框选挑词" },
+        { kind: "new", module: "词库", text: "可导出 Anki / Quizlet 词表" },
+        { kind: "new", module: "设置", text: "更新后首次打开会提示改了什么，设置旁可查完整日志" },
+        { kind: "improve", module: "阅读器", text: "版面解析重写，表格、多栏、标题不再串行" },
+        { kind: "fix", module: "导入", text: "空导入不再谎报成功" },
+        { kind: "fix", module: "词库", text: "旧备份缺分类字段时不再清空本机分类" }
+      ]
+    }
+  ];
+  const APP_VERSION = CHANGELOG.length ? String(CHANGELOG[0].v) : "1";
+  const RELEASE_KINDS = [
+    { key: "new", label: "新增" },
+    { key: "improve", label: "改进" },
+    { key: "fix", label: "修复" }
+  ];
+  const RELEASE_SEEN_KEY = "cizhe.release.seen.v1";
+  const RELEASE_POP_KEY = "cizhe.release.pop.v1";
+
   const OCR_LANGS = {
     eng: {
       label: "英文",
@@ -643,6 +673,19 @@
     apiSettingsButton: document.querySelector("#apiSettingsButton"),
     apiStatusDot: document.querySelector("#apiStatusDot"),
     settingsButton: document.querySelector("#settingsButton"),
+    changelogButton: document.querySelector("#changelogButton"),
+    changelogDot: document.querySelector("#changelogDot"),
+    changelogDialog: document.querySelector("#changelogDialog"),
+    changelogClose: document.querySelector("#changelogClose"),
+    changelogVersion: document.querySelector("#changelogVersion"),
+    changelogList: document.querySelector("#changelogList"),
+    releaseDialog: document.querySelector("#releaseDialog"),
+    releaseClose: document.querySelector("#releaseClose"),
+    releaseTitle: document.querySelector("#releaseTitle"),
+    releaseMeta: document.querySelector("#releaseMeta"),
+    releaseBody: document.querySelector("#releaseBody"),
+    releaseLogButton: document.querySelector("#releaseLogButton"),
+    releaseConfirm: document.querySelector("#releaseConfirm"),
     settingsDialog: document.querySelector("#settingsDialog"),
     closeSettingsButton: document.querySelector("#closeSettingsButton"),
     settingsTabs: [...document.querySelectorAll("[data-settings-tab]")],
@@ -4149,6 +4192,115 @@
     openSettingsDialog("ai");
   }
 
+  function readStorage(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeStorage(key, value) {
+    try {
+      localStorage.setItem(key, value);
+    } catch (error) {
+      // 隐私模式下写不进去也没关系，本次会话里按钮上的红点先按已读处理
+    }
+  }
+
+  function todayStamp() {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  }
+
+  function formatReleaseDate(iso) {
+    const date = new Date(`${iso}T00:00:00`);
+    if (Number.isNaN(date.getTime())) return "";
+    return `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
+  }
+
+  // 按 new → improve → fix 固定顺序分组；首访弹窗不列修复，全部折进一行。
+  function releaseGroups(entry, { includeFixes = true } = {}) {
+    return RELEASE_KINDS
+      .filter((kind) => includeFixes || kind.key !== "fix")
+      .map((kind) => ({ ...kind, items: entry.items.filter((item) => item.kind === kind.key) }))
+      .filter((group) => group.items.length);
+  }
+
+  function releaseGroupHtml(group) {
+    return `
+      <section class="release-group" data-kind="${group.key}">
+        <h3 class="release-group-head">${group.label}<span>${group.items.length}</span></h3>
+        <ul class="release-list">
+          ${group.items.map((item) => `
+            <li class="release-item">
+              <span class="release-module">${escapeHtml(item.module)}</span>
+              <span class="release-text">${escapeHtml(item.text)}</span>
+            </li>`).join("")}
+        </ul>
+      </section>`;
+  }
+
+  function updateChangelogDot() {
+    const seen = readStorage(RELEASE_SEEN_KEY);
+    const unseen = Boolean(seen) && seen !== APP_VERSION;
+    elements.changelogDot.hidden = !unseen;
+    elements.changelogButton.classList.toggle("has-unread", unseen);
+  }
+
+  function markReleaseSeen() {
+    writeStorage(RELEASE_SEEN_KEY, APP_VERSION);
+    writeStorage(RELEASE_POP_KEY, todayStamp());
+    updateChangelogDot();
+  }
+
+  function openReleaseDialog() {
+    const entry = CHANGELOG[0];
+    if (!entry) return;
+    const fixCount = entry.items.filter((item) => item.kind === "fix").length;
+    elements.releaseTitle.textContent = entry.title;
+    elements.releaseMeta.textContent = `v${entry.v} · ${formatReleaseDate(entry.date)}`;
+    elements.releaseBody.innerHTML = releaseGroups(entry, { includeFixes: false })
+      .map(releaseGroupHtml)
+      .join("") + (fixCount ? `<p class="release-fold">另有 ${fixCount} 项修复，在完整日志里。</p>` : "");
+    if (!elements.releaseDialog.open) elements.releaseDialog.showModal();
+  }
+
+  function openChangelogDialog() {
+    if (elements.releaseDialog.open) elements.releaseDialog.close();
+    elements.changelogVersion.textContent = `v${APP_VERSION}`;
+    elements.changelogList.innerHTML = CHANGELOG.map((entry) => `
+      <article class="changelog-entry">
+        <header class="changelog-head">
+          <h3>${escapeHtml(entry.title)}</h3>
+          <p>v${entry.v} · ${formatReleaseDate(entry.date)}</p>
+        </header>
+        ${releaseGroups(entry).map(releaseGroupHtml).join("")}
+      </article>
+    `).join("") + `<p class="changelog-note">12 月之前的版本没有逐条记录。</p>`;
+    if (!elements.changelogDialog.open) elements.changelogDialog.showModal();
+    markReleaseSeen();
+  }
+
+  function maybeShowRelease() {
+    const seen = readStorage(RELEASE_SEEN_KEY);
+    // 第一次来的人没有「上次看到哪版」可对照，不弹也不亮红点，只把当前版本记成基线。
+    if (!seen) {
+      writeStorage(RELEASE_SEEN_KEY, APP_VERSION);
+      updateChangelogDot();
+      return;
+    }
+    updateChangelogDot();
+    if (seen === APP_VERSION) return;
+    // 同一天只弹一次：一天里连发几版，合并成一条，不连着打扰。
+    if (readStorage(RELEASE_POP_KEY) === todayStamp()) return;
+    if (document.querySelector("dialog[open]")) return;
+    // 新手引导正挡在页面上时先让路，下次进来再提示（红点还在）。
+    const tour = document.querySelector(".cz-tour");
+    if (tour && !tour.hidden && !tour.classList.contains("is-suppressed")) return;
+    openReleaseDialog();
+  }
+
   function applyApiPreset(presetName) {
     const provider = providerInfo(presetName);
     elements.apiBaseUrl.value = provider.baseUrl;
@@ -5857,6 +6009,16 @@
     elements.settingsDialog.addEventListener("click", (event) => {
       if (event.target === elements.settingsDialog) elements.settingsDialog.close();
     });
+    elements.changelogButton.addEventListener("click", openChangelogDialog);
+    elements.changelogClose.addEventListener("click", () => elements.changelogDialog.close());
+    elements.changelogDialog.addEventListener("click", (event) => {
+      if (event.target === elements.changelogDialog) elements.changelogDialog.close();
+    });
+    elements.releaseConfirm.addEventListener("click", () => elements.releaseDialog.close());
+    elements.releaseClose.addEventListener("click", () => elements.releaseDialog.close());
+    elements.releaseLogButton.addEventListener("click", openChangelogDialog);
+    // 关掉弹窗（点 ×、按 Esc、点遮罩）都算看过了，别再重复弹。
+    elements.releaseDialog.addEventListener("close", markReleaseSeen);
     elements.settingsTabs.forEach((button, index) => {
       button.addEventListener("click", () => setSettingsTab(button.dataset.settingsTab));
       button.addEventListener("keydown", (event) => {
@@ -6294,6 +6456,8 @@
   if (apiDeepLink) {
     window.setTimeout(openApiDialog, 100);
   }
+  // 等首屏铺完再看更新：刚进来就叠一个弹窗，会跟首页的过场动画抢同一帧。
+  window.setTimeout(maybeShowRelease, 700);
   registerServiceWorker();
   ensurePersistentStorage().then(() => reportStorageUsage());
   runAutoBackupIfDue().catch(() => {});
