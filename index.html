@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=42">
+  <link rel="stylesheet" href="./styles.css?v=43">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -276,15 +276,6 @@
               </button>
             </div>
 
-            <button class="star-filter-button" id="studyStarredFilter" type="button" aria-pressed="false" title="只背标了重点的词">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="m12 3.4 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.6l5.9-.9Z"></path>
-              </svg>
-              只看重点<span class="star-filter-count" id="studyStarredCount">0</span>
-            </button>
-
-            <select class="text-field compact-field study-tag-select" id="studyTagFilter" aria-label="按标签只背这一批"></select>
-
             <label class="search-box">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="11" cy="11" r="6.5"></circle>
@@ -294,6 +285,24 @@
             </label>
           </div>
         </section>
+
+        <div class="study-filterbar" aria-label="筛选词库">
+          <select class="text-field compact-field study-filter-select" id="studyCategoryFilter" aria-label="按分类筛选"></select>
+
+          <div class="segmented study-status-control" id="studyStatusControl" role="group" aria-label="按掌握状态筛选">
+            <button type="button" class="is-selected" data-study-status="active" aria-pressed="true">未掌握<span id="studyActiveInCategory">0</span></button>
+            <button type="button" data-study-status="known" aria-pressed="false">已掌握<span id="studyKnownInCategory">0</span></button>
+          </div>
+
+          <select class="text-field compact-field study-tag-select" id="studyTagFilter" aria-label="按标签只背这一批"></select>
+
+          <button class="star-filter-button" id="studyStarredFilter" type="button" aria-pressed="false" title="只背标了重点的词">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m12 3.4 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.6l5.9-.9Z"></path>
+            </svg>
+            只看重点<span class="star-filter-count" id="studyStarredCount">0</span>
+          </button>
+        </div>
 
         <div class="summary-row">
           <div class="summary-item">
@@ -386,6 +395,7 @@
               <button data-book-filter="added" type="button">已在词库</button>
             </div>
             <div class="book-bulk">
+              <select class="text-field compact-field book-category-select" id="bookCategory" aria-label="加入后归到哪个分类" title="加入后归到这个分类"></select>
               <button class="small-text-button" id="bookSelectPageButton" type="button">选中本页</button>
               <button class="primary-button" id="bookAddButton" type="button" disabled>加入生词卡</button>
             </div>
@@ -512,6 +522,9 @@
                 <label class="field-label" for="manualContext">原句 <span>可选</span></label>
                 <textarea class="text-area compact" id="manualContext" rows="3" placeholder="你是在哪句话里遇到它的？"></textarea>
 
+                <label class="field-label" for="manualCategory">分类 <span>可选</span></label>
+                <select class="text-field" id="manualCategory"></select>
+
                 <button class="primary-button wide" type="submit">加入生词卡</button>
               </form>
             </div>
@@ -536,6 +549,10 @@
               <p id="candidateSummary">已发现 0 个词</p>
             </div>
             <div class="candidate-heading-actions">
+              <label class="candidate-category-field">
+                <span>这批判到</span>
+                <select class="text-field compact-field" id="candidateCategory" aria-label="这批词归到哪个分类"></select>
+              </label>
               <button class="small-text-button" id="toggleAllCandidatesButton">全不选</button>
               <button class="primary-button" id="addCandidatesButton" disabled>加入词库</button>
             </div>
@@ -1324,10 +1341,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=42"></script>
-  <script src="./cloud.config.js?v=42"></script>
-  <script src="./vendor/cloud-adapter.js?v=42"></script>
-  <script src="./app.js?v=42"></script>
-  <script src="./vendor/onboard.js?v=42"></script>
+  <script src="./vendor/supabase.js?v=43"></script>
+  <script src="./cloud.config.js?v=43"></script>
+  <script src="./vendor/cloud-adapter.js?v=43"></script>
+  <script src="./app.js?v=43"></script>
+  <script src="./vendor/onboard.js?v=43"></script>
 </body>
 </html>

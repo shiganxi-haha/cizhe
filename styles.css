@@ -2322,6 +2322,74 @@ main {
   color: var(--coral-deep);
 }
 
+/* 生词卡的筛选条：分类 / 掌握状态 / 标签 / 重点，四条各管一件事，可以叠加。 */
+.study-filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 0 4px;
+}
+
+.study-filter-select {
+  width: 168px;
+}
+
+.study-status-control button span {
+  margin-left: 5px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.study-status-control button.is-selected span {
+  color: var(--green);
+}
+
+/* 导入面板里的「这批归到」下拉：跟着选择框走，不抢标题的注意力。 */
+.candidate-category-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--faint);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.candidate-category-field select {
+  width: 150px;
+  min-height: 36px;
+}
+
+.book-category-select {
+  width: 132px;
+  min-height: 36px;
+}
+
+.known-button.is-restore {
+  color: var(--green);
+  border-color: rgba(46, 95, 77, 0.28);
+  background: var(--green-soft);
+}
+
+@media (max-width: 760px) {
+  .study-filterbar {
+    gap: 8px;
+  }
+
+  .study-filter-select,
+  .book-category-select {
+    flex: 1 1 100%;
+    width: auto;
+  }
+
+  /* 全局 .segmented 在窄屏会摊成四列；状态只有两个，单独收成两列。 */
+  .segmented.study-status-control {
+    grid-template-columns: repeat(2, 1fr);
+    width: 100%;
+  }
+}
+
 /* ── 导出卡组（T12）──────────────────────────────────────────── */
 .deck-button {
   min-height: 38px;
@@ -3495,8 +3563,24 @@ main {
   }
 
   .candidate-heading-actions {
-    justify-content: space-between;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
     width: 100%;
+  }
+
+  /* 分类占一整行，两个按钮在下一行：左边全不选，右边加入，别把字挤成竖排。 */
+  .candidate-category-field {
+    flex: 1 1 100%;
+  }
+
+  .candidate-category-field select {
+    flex: 1;
+    width: auto;
+  }
+
+  .candidate-heading-actions .primary-button {
+    margin-left: auto;
   }
 
   .ai-generate-bar {

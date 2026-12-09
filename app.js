@@ -431,9 +431,15 @@
     studyIndex: 0,
     candidates: [],
     candidateSource: "粘贴文本",
+    // 导入时选的分类：这批词一起归到这个盒子里，"" = 未分类。
+    candidateCategory: "",
     archiveFilter: "known",
     // 生词卡按标签收窄：读文章时挑出来的那批词，回头只背这一批。
     studyTag: "",
+    // 分类筛选："all" 全部 / "__uncat__" 未分类 / 其他是分类名。
+    studyCategory: "all",
+    // 看哪一批：active = 未掌握，known = 已掌握（同一个分类里两边都能看）。
+    studyStatus: "active",
     // 只看重点：和标签是「与」的关系，两个都开就只留同时满足的。
     studyStarred: false,
     wordsStatus: "all",
@@ -546,8 +552,15 @@
     archiveFilterControl: document.querySelector("#archiveFilterControl"),
     archiveList: document.querySelector("#archiveList"),
     studyTagFilter: document.querySelector("#studyTagFilter"),
+    studyCategoryFilter: document.querySelector("#studyCategoryFilter"),
+    studyStatusControl: document.querySelector("#studyStatusControl"),
+    studyActiveInCategory: document.querySelector("#studyActiveInCategory"),
+    studyKnownInCategory: document.querySelector("#studyKnownInCategory"),
     studyStarredFilter: document.querySelector("#studyStarredFilter"),
     studyStarredCount: document.querySelector("#studyStarredCount"),
+    candidateCategory: document.querySelector("#candidateCategory"),
+    manualCategory: document.querySelector("#manualCategory"),
+    bookCategory: document.querySelector("#bookCategory"),
     wordsStatusControl: document.querySelector("#wordsStatusControl"),
     wordsGroupByControl: document.querySelector("#wordsGroupByControl"),
     wordsGroups: document.querySelector("#wordsGroups"),
@@ -1510,15 +1523,22 @@
   function setWordCategory(id, raw) {
     const word = getWordById(id);
     if (!word) return;
-    const name = cleanCategoryName(raw);
+    const name = ensureCategory(raw);
     if ((word.category || "") === name) return;
+    word.category = name;
+    saveWords();
+    renderWordsView();
+  }
+
+  // 导入时也可能选到列表里还没有的分类（云端带回来的、或刚建没来得及刷新）：
+  // 先把它登记进列表，免得词上有分类、盒子里却没有。
+  function ensureCategory(raw) {
+    const name = cleanCategoryName(raw);
     if (name && !categoryExists(name)) {
       state.wordCategories.push(name);
       saveWordCategories();
     }
-    word.category = name;
-    saveWords();
-    renderWordsView();
+    return name;
   }
 
   function loadSettings() {
@@ -1908,16 +1928,29 @@
     elements.heroCount.textContent = active.length ? `${active.length} 个词。` : "这几个词。";
   }
 
+  // 分类筛选对生词卡和统计用同一张嘴：屏幕上怎么算，按钮上的数就怎么算。
+  function studyCategoryMatches(word) {
+    if (state.studyCategory === "all") return true;
+    const name = cleanCategoryName(word.category);
+    if (state.studyCategory === STUDY_UNCATEGORIZED) return !name;
+    return name === state.studyCategory;
+  }
+
   function getStudyWords() {
-    const active = state.words
-      .filter((word) => word.status === "active")
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    const base = state.words
+      .filter((word) => word.status === state.studyStatus && studyCategoryMatches(word))
+      .sort((a, b) => {
+        // 已掌握按「什么时候会的」排，未掌握按「什么时候加的」排，都是新的在前。
+        const left = state.studyStatus === "known" ? (a.statusChangedAt || a.createdAt) : a.createdAt;
+        const right = state.studyStatus === "known" ? (b.statusChangedAt || b.createdAt) : b.createdAt;
+        return new Date(right) - new Date(left);
+      });
 
     // 标签是「这批」的唯一入口：阅读器一次挑出来的词共用一个标签；
     // 一个词挂了几条标签，就同时属于几批。重点再叠一层，两个条件都要满足。
     const tagged = state.studyTag
-      ? active.filter((word) => wordTags(word).includes(state.studyTag))
-      : active;
+      ? base.filter((word) => wordTags(word).includes(state.studyTag))
+      : base;
     const scoped = state.studyStarred
       ? tagged.filter((word) => word.starred)
       : tagged;
@@ -1934,12 +1967,15 @@
       ].join(" ").toLowerCase().includes(query))
       : scoped;
 
-    return { active, scoped, visible, query };
+    return { base, scoped, visible, query };
   }
 
-  // 重点筛选按钮的计数与开合状态：生词卡只数待复习的，词汇页跟着状态筛选走。
+  // 重点筛选按钮的计数与开合状态：生词卡只数当前分类、当前状态下待复习的，
+  // 词汇页跟着状态筛选走。
   function updateStarFilterCounts() {
-    const studyStarred = state.words.filter((word) => word.status === "active" && word.starred).length;
+    const studyStarred = state.words.filter((word) => (
+      word.status === state.studyStatus && word.starred && studyCategoryMatches(word)
+    )).length;
     const listStarred = state.words.filter((word) => {
       if (!word.starred) return false;
       return state.wordsStatus === "all" ? word.status !== "deleted" : word.status === state.wordsStatus;
@@ -1992,11 +2028,11 @@
     return String(value).replace(/["\\]/g, "\\$&");
   }
 
-  // 只列还有待复习词的标签：这一批背完了，它就从下拉里消失，自动回到全部。
+  // 只列当前状态下还有词的标签：这一批背完了，它就从下拉里消失，自动回到全部。
   function studyTagList() {
     const tags = new Set();
     for (const word of state.words) {
-      if (word.status !== "active") continue;
+      if (word.status !== state.studyStatus) continue;
       for (const tag of wordTags(word)) tags.add(tag);
     }
     return [...tags].sort((left, right) => left.localeCompare(right, "zh-CN"));
@@ -2020,20 +2056,86 @@
     elements.studyTagFilter.hidden = tags.length === 0;
   }
 
-  function renderStudy() {
-    renderStudyTagOptions();
-    updateStarFilterCounts();
-    const { active, scoped, visible, query } = getStudyWords();
-    const focus = Boolean(state.settings.autoNext) && visible.length > 0;
-    const narrowed = Boolean(query) || Boolean(state.studyTag) || Boolean(state.studyStarred);
+  // 分类下拉在生词卡上方：默认「全部分类」，末项是兜底的「未分类」。
+  // 分类名列表变了才重建，否则切卡刷新时下拉会闪。
+  const STUDY_UNCATEGORIZED = "__uncat__";
+  const STUDY_STATUS_LABELS = { active: "未掌握", known: "已掌握" };
+  let studyCategorySignature = null;
 
-    elements.studyEmpty.hidden = active.length > 0 || narrowed;
-    elements.searchEmpty.hidden = active.length === 0 || !narrowed || visible.length > 0;
+  function renderStudyCategoryOptions() {
+    const select = elements.studyCategoryFilter;
+    if (!select) return;
+    const names = state.wordCategories.slice();
+    const signature = names.join("\u0001");
+    if (signature !== studyCategorySignature) {
+      studyCategorySignature = signature;
+      select.innerHTML = ['<option value="all">全部分类</option>']
+        .concat(names.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`))
+        .concat([`<option value="${STUDY_UNCATEGORIZED}">未分类</option>`])
+        .join("");
+    }
+    // 分类被删掉后，筛选不该卡在一个不存在的名字上。
+    if (state.studyCategory !== "all"
+      && state.studyCategory !== STUDY_UNCATEGORIZED
+      && !names.includes(state.studyCategory)) {
+      state.studyCategory = "all";
+    }
+    select.value = state.studyCategory;
+  }
+
+  // 两个状态按钮上的数字：只按分类算，不受标签/搜索影响——它回答的是
+  // 「这个分类里还有多少没背、多少已经会了」。
+  function renderStudyStatusCounts() {
+    let active = 0;
+    let known = 0;
+    for (const word of state.words) {
+      if (!studyCategoryMatches(word)) continue;
+      if (word.status === "active") active += 1;
+      else if (word.status === "known") known += 1;
+    }
+    if (elements.studyActiveInCategory) elements.studyActiveInCategory.textContent = String(active);
+    if (elements.studyKnownInCategory) elements.studyKnownInCategory.textContent = String(known);
+    if (elements.studyStatusControl) {
+      elements.studyStatusControl.querySelectorAll("[data-study-status]").forEach((button) => {
+        const on = button.dataset.studyStatus === state.studyStatus;
+        button.classList.toggle("is-selected", on);
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    }
+  }
+
+  function renderStudy() {
+    renderStudyCategoryOptions();
+    renderStudyTagOptions();
+    renderStudyStatusCounts();
+    updateStarFilterCounts();
+    const { visible, query } = getStudyWords();
+    const focus = Boolean(state.settings.autoNext) && visible.length > 0;
+    const narrowed = Boolean(query) || Boolean(state.studyTag) || Boolean(state.studyStarred)
+      || state.studyCategory !== "all" || state.studyStatus === "known";
+    const hasAnyWord = state.words.length > 0;
+
+    elements.studyEmpty.hidden = hasAnyWord || narrowed;
+    elements.searchEmpty.hidden = !hasAnyWord || !narrowed || visible.length > 0;
     if (!elements.searchEmpty.hidden) {
       const title = elements.searchEmpty.querySelector("h2");
       const text = elements.searchEmpty.querySelector("p");
       const clear = elements.searchEmpty.querySelector("button");
-      if (state.studyStarred && !state.studyTag && !query) {
+      const statusLabel = STUDY_STATUS_LABELS[state.studyStatus] || "待复习";
+      const categoryLabel = state.studyCategory === "all"
+        ? ""
+        : (state.studyCategory === STUDY_UNCATEGORIZED ? "未分类" : state.studyCategory);
+      if (categoryLabel) {
+        if (title) title.textContent = `「${categoryLabel}」里还没有${statusLabel}的词`;
+        if (text) text.textContent = state.studyStatus === "known"
+          ? "这个分类的词都还在待复习里，先去背几张。"
+          : "换个分类或状态看看，也可以在词汇页把词归进来。";
+        if (clear) clear.textContent = "清除筛选";
+      } else if (state.studyStatus === "known") {
+        if (title) title.textContent = "还没有已掌握的词";
+        if (text) text.textContent = "在生词卡上点「已会，移走」，词就会来这里。";
+        if (clear) clear.textContent = "回未掌握";
+      } else if (state.studyStarred && !state.studyTag && !query) {
         if (title) title.textContent = "还没有标重点的词";
         if (text) text.textContent = "在卡片右上角点一下星号，要紧的词就能单独收成一批。";
         if (clear) clear.textContent = "看全部生词";
@@ -2187,12 +2289,20 @@
         ${example}
 
         <div class="card-actions">
+          ${word.status === "known" ? `
+          <button class="known-button is-restore" data-action="restore">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 5h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9"></path>
+              <path d="M4 12h10M11 9l3 3-3 3"></path>
+            </svg>
+            放回生词卡
+          </button>` : `
           <button class="known-button" data-action="known">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="m5 12 4.2 4.2L19 6.5"></path>
             </svg>
             已会，移走
-          </button>
+          </button>`}
           <button class="remove-button" data-action="delete">移除</button>
         </div>
       </article>
@@ -2375,19 +2485,42 @@
     }));
   }
 
-  function wordsCategoryOptions(word) {
-    const current = cleanCategoryName(word.category);
-    const known = state.wordCategories.includes(current);
+  // 分类下拉的选项只写一份：词汇页每行、导入时的「这批词」、手动添加、词书加入都用它。
+  // 「未分类」是空值；末尾保留「＋ 新建分类…」，由各处的 change 处理去开对话框。
+  function categoryOptionHtml(current) {
+    const value = cleanCategoryName(current);
+    const known = state.wordCategories.includes(value);
     const options = [`<option value="">未分类</option>`];
     for (const name of state.wordCategories) {
-      options.push(`<option value="${escapeHtml(name)}"${name === current ? " selected" : ""}>${escapeHtml(name)}</option>`);
+      options.push(`<option value="${escapeHtml(name)}"${name === value ? " selected" : ""}>${escapeHtml(name)}</option>`);
     }
     // 云端或旧备份带进来的分类名，列表里可能还没来得及补，先挂在选项里。
-    if (current && !known) {
-      options.push(`<option value="${escapeHtml(current)}" selected>${escapeHtml(current)}</option>`);
+    if (value && !known) {
+      options.push(`<option value="${escapeHtml(value)}" selected>${escapeHtml(value)}</option>`);
     }
     options.push('<option value="__new__">＋ 新建分类…</option>');
     return options.join("");
+  }
+
+  function wordsCategoryOptions(word) {
+    return categoryOptionHtml(word && word.category);
+  }
+
+  // 导入面板里的分类下拉：新建分类后要能把新名字填回去，所以统一在这里重建。
+  // force = true 时无视当前值，直接落到 fallback（刚建好的分类）。
+  function refreshCategorySelect(select, fallback = "", force = false) {
+    if (!select) return;
+    let value = force ? fallback
+      : (select.value === "__new__" ? fallback : (select.value || fallback));
+    if (value && !state.wordCategories.includes(value)) value = fallback;
+    select.innerHTML = categoryOptionHtml(value);
+    select.value = value;
+  }
+
+  function refreshImportCategorySelects() {
+    refreshCategorySelect(elements.candidateCategory, state.candidateCategory);
+    refreshCategorySelect(elements.manualCategory, "");
+    refreshCategorySelect(elements.bookCategory, "");
   }
 
   function renderWordTagChips(word) {
@@ -2535,9 +2668,9 @@
     });
   }
 
-  function openCategoryDialog(mode = "create", name = "", assignWordId = "") {
+  function openCategoryDialog(mode = "create", name = "", assignWordId = "", onCreated = null) {
     if (!elements.categoryDialog) return;
-    pendingCategory = { mode, name: cleanCategoryName(name), assignWordId };
+    pendingCategory = { mode, name: cleanCategoryName(name), assignWordId, onCreated };
     elements.categoryDialogTitle.textContent = mode === "rename" ? "给分类改名" : "新建分类";
     elements.categoryDialogLead.textContent = mode === "rename"
       ? `「${pendingCategory.name}」里的词会跟着一起改名，一个都不会落下。`
@@ -2566,17 +2699,23 @@
       elements.categoryDialogName.focus();
       return;
     }
-    const { mode, assignWordId } = pendingCategory;
+    const { mode, assignWordId, onCreated } = pendingCategory;
     const name = result.name;
     closeCategoryDialog();
     if (mode === "create") {
-      // 从行里的下拉点「新建分类」进来的，建完直接把这个词放进去。
-      if (assignWordId) setWordCategory(assignWordId, name);
+      // 从行里的下拉点「新建分类」进来的，建完直接把这个词放进去；
+      // 从导入面板进来的是回调，把新名字填回那边的下拉。
+      if (onCreated) onCreated(name);
+      else if (assignWordId) setWordCategory(assignWordId, name);
       else renderWordsView();
+      refreshImportCategorySelects();
+      renderStudy();
       showToast(`已新建分类「${name}」`);
       return;
     }
     renderWordsView();
+    refreshImportCategorySelects();
+    renderStudy();
     showToast(result.changed ? `已改名为「${name}」` : "分类名没有变化");
   }
 
@@ -2590,6 +2729,8 @@
       .map((word) => word.id);
     removeCategory(target);
     renderWordsView();
+    refreshImportCategorySelects();
+    renderStudy();
     showToast(
       affected.length ? `已删除「${target}」，${affected.length} 个词回到未分类` : `已删除空分类「${target}」`,
       "撤销",
@@ -3373,6 +3514,7 @@
       return;
     }
     const limited = picked.slice(0, 200);
+    const category = ensureCategory(elements.bookCategory?.value || "");
     const now = Date.now();
     const newWords = limited.map((row, index) => normalizeWord({
       id: makeId(),
@@ -3383,6 +3525,7 @@
       example: "",
       exampleZh: "",
       source: view.book.title,
+      category,
       status: "active",
       createdAt: new Date(now + index).toISOString()
     }));
@@ -4623,6 +4766,8 @@
     const selected = state.candidates.filter((candidate) => candidate.selected);
     if (!selected.length) return;
 
+    // 「这批词归到哪个分类」在挑词的标题栏上选一次，整批一起入库。
+    const category = ensureCategory(state.candidateCategory);
     const now = Date.now();
     const newWords = selected.map((candidate, index) => normalizeWord({
       id: makeId(),
@@ -4633,6 +4778,7 @@
       example: candidate.example || "",
       exampleZh: candidate.exampleZh || "",
       source: state.candidateSource,
+      category,
       status: "active",
       createdAt: new Date(now + index).toISOString()
     }));
@@ -4646,7 +4792,9 @@
     elements.importText.value = "";
     renderAll();
     setView("study");
-    showToast(`已加入 ${newWords.length} 个单词`);
+    showToast(category
+      ? `已加入 ${newWords.length} 个单词，归到「${category}」`
+      : `已加入 ${newWords.length} 个单词`);
     hydrateMissingMeanings(newWords);
   }
 
@@ -5449,6 +5597,8 @@
       state.search = "";
       state.studyTag = "";
       state.studyStarred = false;
+      state.studyCategory = "all";
+      state.studyStatus = "active";
       state.studyIndex = 0;
       elements.searchInput.value = "";
       renderStudy();
@@ -5458,6 +5608,50 @@
       state.studyTag = elements.studyTagFilter.value;
       state.studyIndex = 0;
       renderStudy();
+    });
+
+    elements.studyCategoryFilter?.addEventListener("change", () => {
+      state.studyCategory = elements.studyCategoryFilter.value || "all";
+      state.studyIndex = 0;
+      renderStudy();
+    });
+
+    // 未掌握 / 已掌握：在同一个分类里换着看。
+    elements.studyStatusControl?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-study-status]");
+      if (!button) return;
+      const next = button.dataset.studyStatus === "known" ? "known" : "active";
+      if (next === state.studyStatus) return;
+      state.studyStatus = next;
+      state.studyIndex = 0;
+      renderStudy();
+    });
+
+    // 导入时的分类下拉：选「新建分类」就开对话框，建完把新名字填回来。
+    function bindImportCategorySelect(select, fallback = "") {
+      if (!select) return;
+      select.addEventListener("change", () => {
+        if (select.value !== "__new__") return;
+        select.value = fallback;
+        openCategoryDialog("create", "", "", (name) => {
+          refreshCategorySelect(select, name, true);
+        });
+      });
+    }
+
+    bindImportCategorySelect(elements.manualCategory);
+    bindImportCategorySelect(elements.bookCategory);
+
+    elements.candidateCategory?.addEventListener("change", () => {
+      if (elements.candidateCategory.value === "__new__") {
+        elements.candidateCategory.value = state.candidateCategory;
+        openCategoryDialog("create", "", "", (name) => {
+          state.candidateCategory = name;
+          refreshCategorySelect(elements.candidateCategory, name, true);
+        });
+        return;
+      }
+      state.candidateCategory = elements.candidateCategory.value;
     });
 
     elements.studyStarredFilter?.addEventListener("click", () => {
@@ -5526,6 +5720,7 @@
       const word = getWordById(card?.dataset.wordId);
       if (!word) return;
       if (actionButton.dataset.action === "known") markKnown(word);
+      if (actionButton.dataset.action === "restore") restoreWord(word);
       if (actionButton.dataset.action === "star") setWordStar(word.id);
       if (actionButton.dataset.action === "delete") removeWord(word);
       if (actionButton.dataset.action === "edit") openEditDialog(word);
@@ -5793,12 +5988,14 @@
       if (!term) return;
       let meaning = elements.manualMeaning.value.trim();
       if (!meaning) meaning = BUILT_IN_MEANINGS[term.toLowerCase()] || "";
+      const category = ensureCategory(elements.manualCategory?.value || "");
       const word = normalizeWord({
         id: makeId(),
         term,
         meaning,
         context: elements.manualContext.value.trim(),
         source: "手动添加",
+        category,
         status: "active",
         createdAt: new Date().toISOString()
       });
@@ -6087,6 +6284,7 @@
 
   initWordCategories();
   bindEvents();
+  refreshImportCategorySelects();
   const apiDeepLink = new URLSearchParams(location.search).get("api") === "1";
   const requestedView = applyPreviewParameters();
   renderAll();
