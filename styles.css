@@ -4637,8 +4637,9 @@ main {
 }
 
 /* 自带的上下箭头挤在中间很难看，手机上也不需要：直接去掉。 */
-.reveal-custom-field input::-webkit-outer-spin-button,
-.reveal-custom-field input::-webkit-inner-spin-button {
+.reveal-custom-field input[type="number"]::-webkit-outer-spin-button,
+.reveal-custom-field input[type="number"]::-webkit-inner-spin-button {
+  display: none;
   margin: 0;
   -webkit-appearance: none;
   appearance: none;

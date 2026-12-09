@@ -20,7 +20,7 @@
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
     {
-      v: 46,
+      v: 47,
       date: "2026-12-09",
       title: "遮住的部分会自己露出来",
       items: [
