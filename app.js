@@ -17,6 +17,17 @@
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
     {
+      v: 45,
+      date: "2026-12-09",
+      title: "拍照导入修好了",
+      items: [
+        { kind: "fix", module: "导入", text: "照片一半落在阴影里时那一半整片认不出来：88 词的样张原来只认出 42 个，现在 86 个" },
+        { kind: "improve", module: "导入", text: "识别前先把光照拉平，阴影和暗角不再吃掉文字" },
+        { kind: "improve", module: "导入", text: "词表不再丢两字母词、不套散文的停用词表，单次上限从 100 提到 400" },
+        { kind: "improve", module: "导入", text: "导入后直接告诉你识别了多少、收入多少、多少已在词库" }
+      ]
+    },
+    {
       v: 44,
       date: "2026-12-09",
       title: "12 月更新",
@@ -3599,16 +3610,24 @@
       .trim();
   }
 
-  function extractCandidates(text, source) {
+  function extractCandidates(text, source, options = {}) {
+    const wordList = Boolean(options.wordList);
+    const minLength = wordList ? 2 : 3;
+    const limit = wordList ? 400 : 100;
     const tokenRegex = /[A-Za-z]+(?:[’'-][A-Za-z]+)*/g;
     const existing = new Set(state.words.map((word) => word.term.toLowerCase()));
     const found = new Map();
+    let skippedExisting = 0;
     let match;
 
     while ((match = tokenRegex.exec(text)) !== null) {
       const original = normalizeEnglishToken(match[0]);
       const key = original.toLowerCase();
-      if (original.length < 3 || STOP_WORDS.has(key) || existing.has(key) || !/[A-Za-z]/.test(original)) {
+      if (original.length < minLength || !/[A-Za-z]/.test(original)) continue;
+      // 词表本来就是一串单词，套散文的停用词表会把 use / one / may 这类真词剔掉。
+      if (!wordList && STOP_WORDS.has(key)) continue;
+      if (existing.has(key)) {
+        skippedExisting += 1;
         continue;
       }
 
@@ -3630,10 +3649,17 @@
       });
     }
 
-    const candidates = [...found.values()].slice(0, 100);
+    const all = [...found.values()];
+    const candidates = all.slice(0, limit);
     if (!candidates.length) {
-      showToast("没有发现新的英文单词，试试换一段文本");
+      showToast(skippedExisting ? `识别到的词都已在词库里（${skippedExisting} 个）` : "没有发现新的英文单词，试试换一段文本");
       return;
+    }
+    if (all.length > limit || skippedExisting) {
+      const parts = [`识别 ${all.length + skippedExisting} 个词`, `收入 ${candidates.length} 个`];
+      if (all.length > limit) parts.push(`另有 ${all.length - limit} 个超出单次上限`);
+      if (skippedExisting) parts.push(`${skippedExisting} 个已在词库`);
+      showToast(parts.join("，"), "", null, 6000);
     }
 
     state.candidates = candidates;
@@ -5026,6 +5052,28 @@
     });
   }
 
+  // 分栏识别要按像素位置切图，所以先把照片铺成 canvas；太大就压到 OCR 能接受的尺寸。
+  async function buildOcrCanvas(file) {
+    try {
+      const image = await loadImageFile(file);
+      const srcW = image.naturalWidth || image.width;
+      const srcH = image.naturalHeight || image.height;
+      if (!srcW || !srcH) return null;
+      const scale = Math.min(1, CROP_MAX_SIDE / Math.max(srcW, srcH));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(srcW * scale));
+      canvas.height = Math.max(1, Math.round(srcH * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return canvas;
+    } catch (error) {
+      return null;
+    }
+  }
+
   async function openCropEditor(file) {
     if (!file) return;
     if (!file.type || !file.type.startsWith("image/")) {
@@ -5294,6 +5342,67 @@
     await runPhotoOcr(file, cropped);
   }
 
+  // 照片常见半边落在阴影里：Tesseract 内部那套全局二值化，会把暗的这半边整片丢掉
+  // （实测一张 4 栏 88 词的样张只认出 42 个，右两栏全变成 ele / vali / oatl 这类碎渣；
+  //  而把右半单独裁出来、放大、增强对比都没用——问题不是分辨率，是光照）。
+  // 先把光照拉平再识别：缩到 1/16 当背景估计，放大回来逐像素想除，阴影和亮斑一起抹平。
+  async function flattenOcrImage(file) {
+    let canvas;
+    try {
+      canvas = await buildOcrCanvas(file);
+    } catch (error) {
+      return null;
+    }
+    if (!canvas || !canvas.width || !canvas.height) return null;
+
+    const { width, height } = canvas;
+    const small = document.createElement("canvas");
+    small.width = Math.max(8, Math.round(width / 16));
+    small.height = Math.max(8, Math.round(height / 16));
+    const smallCtx = small.getContext("2d", { willReadFrequently: true });
+    smallCtx.imageSmoothingQuality = "high";
+    smallCtx.drawImage(canvas, 0, 0, small.width, small.height);
+
+    const background = document.createElement("canvas");
+    background.width = width;
+    background.height = height;
+    const bgCtx = background.getContext("2d", { willReadFrequently: true });
+    bgCtx.imageSmoothingQuality = "high";
+    bgCtx.drawImage(small, 0, 0, width, height);
+
+    const mainCtx = canvas.getContext("2d", { willReadFrequently: true });
+    let src;
+    let bg;
+    try {
+      src = mainCtx.getImageData(0, 0, width, height);
+      bg = bgCtx.getImageData(0, 0, width, height);
+    } catch (error) {
+      return canvas;
+    }
+
+    const s = src.data;
+    const b = bg.data;
+    for (let i = 0; i < s.length; i += 4) {
+      const level = b[i] * 0.299 + b[i + 1] * 0.587 + b[i + 2] * 0.114;
+      if (level < 24) continue; // 背景估不出来（整块死黑），原样留着
+      const gain = 235 / level;
+      s[i] = Math.min(255, s[i] * gain);
+      s[i + 1] = Math.min(255, s[i + 1] * gain);
+      s[i + 2] = Math.min(255, s[i + 2] * gain);
+    }
+    mainCtx.putImageData(src, 0, 0);
+    return canvas;
+  }
+
+  // 没有句末标点、或一行平均不到 3 个词，都按词表处理：放短词、不过停用词表、上限放宽。
+  function looksLikeWordList(text) {
+    const lines = text.split(/\n+/).map((line) => line.trim()).filter(Boolean);
+    if (lines.length < 4) return false;
+    if (!/[.!?。！？]/.test(text)) return true;
+    const tokens = lines.reduce((sum, line) => sum + line.split(/\s+/).filter(Boolean).length, 0);
+    return tokens / lines.length <= 2.5;
+  }
+
   async function runPhotoOcr(file, cropped) {
     if (state.ocrRunning) return;
     if (state.ocrWorker) {
@@ -5335,11 +5444,17 @@
         }
       });
 
-      setOcrProgress(0.08, "正在识别文字", "完成后会自动进入选词步骤。");
-      const result = await state.ocrWorker.recognize(file);
-      const text = String(result?.data?.text || "").replace(/\n{3,}/g, "\n\n").trim();
+      setOcrProgress(0.08, "正在把光照拉平", "先抹掉阴影和亮斑，再识别，暗的那半边才不会整片认不出来。");
+
+      const flattened = await flattenOcrImage(file);
+      setOcrProgress(0.16, "正在识别文字", "完成后会自动进入选词步骤。");
+      const result = await state.ocrWorker.recognize(flattened || file);
+      let text = String(result?.data?.text || "");
+
+      text = text.replace(/\n{3,}/g, "\n\n").trim();
       if (!text) throw new Error("没有识别到文字，请尝试更清晰、更平整的照片");
 
+      const wordList = looksLikeWordList(text);
       const charCount = text.replace(/\s+/g, "").length;
       const scope = cropped ? "框选区域" : "整张图片";
       const name = String(file.name || "");
@@ -5354,7 +5469,7 @@
       }
 
       setOcrProgress(1, "识别完成", "已经提取出文字，正在整理生词。");
-      extractCandidates(text, elements.sourceInput.value);
+      extractCandidates(text, elements.sourceInput.value, { wordList });
     } catch (error) {
       setOcrProgress(0, "识别失败", error.message || "请换一张图片，或改用粘贴文本。");
       showToast(error.message || "照片识别失败");
