@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=49">
+  <link rel="stylesheet" href="./styles.css?v=50">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -987,6 +987,12 @@
           <button type="button" data-crop-mode="rect" class="is-selected" aria-pressed="true">矩形</button>
           <button type="button" data-crop-mode="quad" aria-pressed="false">四角拉正</button>
         </div>
+        <button class="text-button" type="button" id="cropFindEdgeButton" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"></path>
+          </svg>
+          自动找页边
+        </button>
         <button class="text-button" type="button" id="cropRotateLeft">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 10a8 8 0 1 1 2.3 5.6"></path>
@@ -1453,10 +1459,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=49"></script>
-  <script src="./cloud.config.js?v=49"></script>
-  <script src="./vendor/cloud-adapter.js?v=49"></script>
-  <script src="./app.js?v=49"></script>
-  <script src="./vendor/onboard.js?v=49"></script>
+  <script src="./vendor/supabase.js?v=50"></script>
+  <script src="./cloud.config.js?v=50"></script>
+  <script src="./vendor/cloud-adapter.js?v=50"></script>
+  <script src="./app.js?v=50"></script>
+  <script src="./vendor/onboard.js?v=50"></script>
 </body>
 </html>

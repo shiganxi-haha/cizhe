@@ -20,6 +20,15 @@
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
     {
+      v: 50,
+      date: "2026-12-10",
+      title: "四角框能自己找页边",
+      items: [
+        { kind: "improve", module: "导入", text: "「四角拉正」里加了「自动找页边」：点一下四个点就贴到纸张边缘，再拖几下微调" },
+        { kind: "improve", module: "导入", text: "整页扫描、或在浅色桌面上拍的照片分不出纸和底色，会直接提示手动拖，不乱套框" }
+      ]
+    },
+    {
       v: 49,
       date: "2026-12-10",
       title: "斜着拍的页面能拉正了",
@@ -633,6 +642,7 @@
     cropQuadShade: document.querySelector("#cropQuadShade"),
     cropQuadEdge: document.querySelector("#cropQuadEdge"),
     cropModeControl: document.querySelector("#cropModeControl"),
+    cropFindEdgeButton: document.querySelector("#cropFindEdgeButton"),
     cropHint: document.querySelector("#cropHint"),
     cropSizeLabel: document.querySelector("#cropSizeLabel"),
     cropConfirmButton: document.querySelector("#cropConfirmButton"),
@@ -5508,6 +5518,7 @@
       button.setAttribute("aria-pressed", active ? "true" : "false");
     });
     elements.cropQuad.classList.toggle("is-on", mode === "quad");
+    elements.cropFindEdgeButton.hidden = mode !== "quad";
     elements.cropBox.classList.toggle("is-off", mode === "quad");
     elements.cropHint.textContent = CROP_HINTS[mode];
   }
@@ -5619,6 +5630,20 @@
       crop.rect = { x: 0, y: 0, w: 1, h: 1 };
     }
     layoutCropBox();
+  }
+
+  // 自动找页边失败时不动四角：宁可让用户手拖，也不把框挪到一个猜出来的位置
+  function findCropEdge() {
+    const crop = state.crop;
+    if (!crop || !crop.work || crop.mode !== "quad") return;
+    const quad = detectPageQuad(crop.work);
+    if (!quad) {
+      showToast("没找到页面边界，手动拖一下四个点");
+      return;
+    }
+    crop.quad = quad;
+    layoutCropBox();
+    showToast("已贴到页边，可以再拖动四个点微调");
   }
 
   const cropDrag = { mode: "", rect: null, quad: null, x: 0, y: 0 };
@@ -5808,6 +5833,256 @@
       area += p0.x * p1.y - p1.x * p0.y;
     }
     return Math.abs(area) / 2 > 0.02;
+  }
+
+  // 找页边：缩到 420px 量级，先把光照拉平（同 flattenOcrImage 的除法思路），Otsu 分出「纸」，
+  // 再用行/列投影分别拟合四条边、两两求交得到四角。
+  // 找不到可信四边形就返回 null —— 宁可让用户手拖，也不硬套一个歪框。
+  function otsuThreshold(gray) {
+    const hist = new Uint32Array(256);
+    for (let index = 0; index < gray.length; index += 1) hist[gray[index]] += 1;
+    const total = gray.length;
+    let sum = 0;
+    for (let value = 0; value < 256; value += 1) sum += value * hist[value];
+    let sumBack = 0;
+    let countBack = 0;
+    let best = 0;
+    let bestVariance = 0;
+    for (let value = 0; value < 256; value += 1) {
+      countBack += hist[value];
+      if (!countBack) continue;
+      const countFore = total - countBack;
+      if (!countFore) break;
+      sumBack += value * hist[value];
+      const meanBack = sumBack / countBack;
+      const meanFore = (sum - sumBack) / countFore;
+      const variance = countBack * countFore * (meanBack - meanFore) * (meanBack - meanFore);
+      if (variance > bestVariance) {
+        bestVariance = variance;
+        best = value;
+      }
+    }
+    return best;
+  }
+
+  // 最小二乘拟合点集，按残差剔一次离群点再拟合。
+  // alongY=true 表示拟 x = k*y + b（左右边），false 表示 y = k*x + b（上下边）。
+  function fitBoundaryLine(points, alongY) {
+    if (points.length < 8) return null;
+    const fit = (list) => {
+      let n = 0;
+      let sumA = 0;
+      let sumB = 0;
+      let sumAA = 0;
+      let sumAB = 0;
+      for (const point of list) {
+        const a = alongY ? point.y : point.x;
+        const b = alongY ? point.x : point.y;
+        n += 1;
+        sumA += a;
+        sumB += b;
+        sumAA += a * a;
+        sumAB += a * b;
+      }
+      const den = n * sumAA - sumA * sumA;
+      if (Math.abs(den) < 1e-6) return null;
+      const k = (n * sumAB - sumA * sumB) / den;
+      return { k, b: (sumB - k * sumA) / n };
+    };
+    let line = fit(points);
+    if (!line) return null;
+    const scored = points.map((point) => {
+      const a = alongY ? point.y : point.x;
+      const b = alongY ? point.x : point.y;
+      return { point, residual: Math.abs(b - (line.k * a + line.b)) };
+    });
+    const meanResidual = scored.reduce((sum, item) => sum + item.residual, 0) / scored.length;
+    const kept = scored.filter((item) => item.residual <= meanResidual * 2.2 + 0.8).map((item) => item.point);
+    if (kept.length < 8) return null;
+    line = fit(kept);
+    return line;
+  }
+
+  function detectPageQuad(work) {
+    const srcW = work.width;
+    const srcH = work.height;
+    if (!srcW || !srcH) return null;
+
+    const scale = Math.min(1, 420 / Math.max(srcW, srcH));
+    const width = Math.max(32, Math.round(srcW * scale));
+    const height = Math.max(32, Math.round(srcH * scale));
+
+    const small = document.createElement("canvas");
+    small.width = width;
+    small.height = height;
+    const sctx = small.getContext("2d", { willReadFrequently: true });
+    sctx.imageSmoothingQuality = "high";
+    sctx.drawImage(work, 0, 0, width, height);
+
+    // 背景估计：再缩 8 倍再放大回来，用除法抹掉阴影和亮斑
+    const tiny = document.createElement("canvas");
+    tiny.width = Math.max(4, Math.round(width / 8));
+    tiny.height = Math.max(4, Math.round(height / 8));
+    const tctx = tiny.getContext("2d", { willReadFrequently: true });
+    tctx.imageSmoothingQuality = "high";
+    tctx.drawImage(small, 0, 0, tiny.width, tiny.height);
+
+    const bgCanvas = document.createElement("canvas");
+    bgCanvas.width = width;
+    bgCanvas.height = height;
+    const bgCtx = bgCanvas.getContext("2d", { willReadFrequently: true });
+    bgCtx.imageSmoothingQuality = "high";
+    bgCtx.drawImage(tiny, 0, 0, width, height);
+
+    let pixels;
+    let background;
+    try {
+      pixels = sctx.getImageData(0, 0, width, height).data;
+      background = bgCtx.getImageData(0, 0, width, height).data;
+    } catch (error) {
+      return null;
+    }
+
+    // 这里不能用背景除法：除法是相对归一化，暗桌面会被一起拉到 235，桌子跟纸一样亮，边界就没了。
+    // 找边界要的是绝对亮度（纸一定比桌面亮），阴影再重也还是亮过桌面。
+    const gray = new Uint8ClampedArray(width * height);
+    for (let index = 0, pixel = 0; index < pixels.length; index += 4, pixel += 1) {
+      gray[pixel] = pixels[index] * 0.299 + pixels[index + 1] * 0.587 + pixels[index + 2] * 0.114;
+    }
+
+    // 亮度阈值不能只靠 Otsu：纸上落着很重的阴影时（右侧压到 100 上下），
+    // Otsu 会卡在 116 把暗半边判成桌面，右边界一路上缩。
+    // 拍照场景有个硬前提——四个角落几乎总是桌面，纸不会同时顶满四个角，
+    // 于是从四角估桌面亮度，阈值取它的一点五倍，阴影再重也还是亮过桌面。
+    const patchW = Math.max(4, Math.round(width * 0.12));
+    const patchH = Math.max(4, Math.round(height * 0.12));
+    const cornerLevels = [
+      [0, 0],
+      [width - patchW, 0],
+      [0, height - patchH],
+      [width - patchW, height - patchH]
+    ].map(([originX, originY]) => {
+      let sum = 0;
+      let count = 0;
+      for (let y = originY; y < originY + patchH; y += 1) {
+        for (let x = originX; x < originX + patchW; x += 1) {
+          sum += gray[y * width + x];
+          count += 1;
+        }
+      }
+      return count ? sum / count : 0;
+    });
+    const deskLevel = Math.min(...cornerLevels);
+    // 四个角本身就是纸级亮度：说明这张照片里没有暗桌面可对照（整页扫描、或者在浅色桌上拍），
+    // 这时候按「纸比桌面亮」推出来的阈值没有意义，直接放弃，交给人拖。
+    if (deskLevel > 165) return null;
+
+    const otsu = otsuThreshold(gray);
+    const threshold = clampNumber(Math.max(deskLevel * 1.55 + 12, otsu * 0.62), 32, 236);
+
+    let bright = 0;
+    for (let index = 0; index < gray.length; index += 1) if (gray[index] > threshold) bright += 1;
+    const ratio = bright / gray.length;
+    // 亮区几乎铺满（分不出边界）或几乎全暗，都不值得套框
+    if (ratio > 0.85 || ratio < 0.06) return null;
+
+    const isPaper = (x, y) => gray[y * width + x] > threshold;
+    const minRowRun = width * 0.12;
+    const minColRun = height * 0.12;
+
+    const leftPoints = [];
+    const rightPoints = [];
+    for (let y = 0; y < height; y += 1) {
+      let first = -1;
+      let last = -1;
+      let count = 0;
+      for (let x = 0; x < width; x += 1) {
+        if (!isPaper(x, y)) continue;
+        if (first < 0) first = x;
+        last = x;
+        count += 1;
+      }
+      if (count < minRowRun || first < 0) continue;
+      leftPoints.push({ x: first, y });
+      rightPoints.push({ x: last, y });
+    }
+
+    const topPoints = [];
+    const bottomPoints = [];
+    for (let x = 0; x < width; x += 1) {
+      let first = -1;
+      let last = -1;
+      let count = 0;
+      for (let y = 0; y < height; y += 1) {
+        if (!isPaper(x, y)) continue;
+        if (first < 0) first = y;
+        last = y;
+        count += 1;
+      }
+      if (count < minColRun || first < 0) continue;
+      topPoints.push({ x, y: first });
+      bottomPoints.push({ x, y: last });
+    }
+
+    const left = fitBoundaryLine(leftPoints, true);
+    const right = fitBoundaryLine(rightPoints, true);
+    const top = fitBoundaryLine(topPoints, false);
+    const bottom = fitBoundaryLine(bottomPoints, false);
+    if (!left || !right || !top || !bottom) return null;
+
+    // 左右是 x = k*y + b，上下是 y = k*q + b，两两求交
+    const intersect = (vertical, horizontal) => {
+      const den = 1 - horizontal.k * vertical.k;
+      if (Math.abs(den) < 1e-4) return null;
+      const y = (horizontal.k * vertical.b + horizontal.b) / den;
+      return { x: vertical.k * y + vertical.b, y };
+    };
+    const corners = [
+      intersect(left, top),
+      intersect(right, top),
+      intersect(right, bottom),
+      intersect(left, bottom)
+    ];
+    if (corners.some((corner) => !corner || !Number.isFinite(corner.x) || !Number.isFinite(corner.y))) return null;
+
+    // 交点跑到画面外超过 4%，或者四条边长短相差到 3 倍以上，都是拟合被阴影/插图带歪的信号，
+    // 这种框再「凸」也不能用 —— 宁可让人拖，也不能把半页纸裁掉。
+    const drift = 0.04;
+    if (
+      corners.some(
+        (corner) =>
+          corner.x < -drift * width ||
+          corner.x > (1 + drift) * width ||
+          corner.y < -drift * height ||
+          corner.y > (1 + drift) * height
+      )
+    ) {
+      return null;
+    }
+    const sides = corners.map((corner, index) => {
+      const next = corners[(index + 1) % 4];
+      return Math.hypot(next.x - corner.x, next.y - corner.y);
+    });
+    const shortest = Math.min(...sides);
+    const longest = Math.max(...sides);
+    if (shortest < longest * 0.35) return null;
+
+    const quad = corners.map((corner) => ({
+      x: clampNumber(corner.x / width, 0, 1),
+      y: clampNumber(corner.y / height, 0, 1)
+    }));
+    if (!quadIsUsable(quad)) return null;
+
+    // 面积占画面太小（框到的可能是反光斑）或几乎占满（没分出边界）都不算数
+    let area = 0;
+    for (let index = 0; index < 4; index += 1) {
+      const p0 = quad[index];
+      const p1 = quad[(index + 1) % 4];
+      area += p0.x * p1.y - p1.x * p0.y;
+    }
+    const cover = Math.abs(area) / 2;
+    if (cover < 0.18 || cover > 0.97) return null;
+    return quad;
   }
 
   // 四角拉正。用单应变换逐像素反算 + 双线性采样：
@@ -6892,6 +7167,7 @@
       const button = event.target.closest("[data-crop-mode]");
       if (button) setCropMode(button.dataset.cropMode);
     });
+    elements.cropFindEdgeButton.addEventListener("click", findCropEdge);
     document.querySelector("#cropResetButton").addEventListener("click", resetCropBox);
     document.querySelector("#cropConfirmButton").addEventListener("click", confirmCrop);
     document.querySelector("#cropCancelButton").addEventListener("click", closeCropDialog);
