@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=47">
+  <link rel="stylesheet" href="./styles.css?v=48">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -344,6 +344,7 @@
             <button class="pager-button" id="pagerNext" aria-label="下一个单词">下一个</button>
           </div>
           <span class="pager-hint">左右方向键也能切换</span>
+          <span class="pager-hint reveal-next-hint" id="revealNextHint" aria-live="polite"></span>
         </div>
 
         <div class="word-grid" id="wordGrid" aria-live="polite"></div>
@@ -1327,11 +1328,25 @@
         </label>
       </div>
 
-      <div class="settings-control-row is-sub">
-        <span class="control-label">揭开后自动下一张</span>
-        <button class="toggle-switch" id="revealAutoNextToggle" type="button" role="switch" aria-checked="false" aria-label="揭开后自动下一张">
-          <span class="toggle-thumb"></span>
-        </button>
+      <div class="settings-control-row">
+        <div class="settings-control-copy">
+          <strong>揭开后翻页</strong>
+          <small>答案露出来以后停几秒再换下一张，留出看答案的时间。</small>
+        </div>
+        <div class="segmented settings-segmented is-four" id="revealNextControl" role="group" aria-label="揭开后多久翻到下一张">
+          <button type="button" data-reveal-next="0">关</button>
+          <button type="button" data-reveal-next="2">2 秒</button>
+          <button type="button" data-reveal-next="5">5 秒</button>
+          <button type="button" data-reveal-next="custom">自定义</button>
+        </div>
+      </div>
+
+      <div class="settings-control-row is-sub" id="revealNextCustomRow" hidden>
+        <span class="control-label">自定义翻页秒数</span>
+        <label class="reveal-custom-field">
+          <input class="text-field compact-field" id="revealNextInput" type="number" inputmode="numeric" min="1" max="60" step="1" placeholder="3" aria-label="自定义翻页秒数">
+          <span class="reveal-custom-unit">秒</span>
+        </label>
       </div>
 
       <div class="settings-savebar">
@@ -1422,10 +1437,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=47"></script>
-  <script src="./cloud.config.js?v=47"></script>
-  <script src="./vendor/cloud-adapter.js?v=47"></script>
-  <script src="./app.js?v=47"></script>
-  <script src="./vendor/onboard.js?v=47"></script>
+  <script src="./vendor/supabase.js?v=48"></script>
+  <script src="./cloud.config.js?v=48"></script>
+  <script src="./vendor/cloud-adapter.js?v=48"></script>
+  <script src="./app.js?v=48"></script>
+  <script src="./vendor/onboard.js?v=48"></script>
 </body>
 </html>

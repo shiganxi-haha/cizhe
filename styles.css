@@ -6223,3 +6223,21 @@ main {
     min-height: 40px;
   }
 }
+
+/* 揭开后翻页的倒数：占翻页条右侧那点位置，倒数期间「左右方向键」那句先让开。 */
+.reveal-next-hint {
+  display: none;
+  color: var(--green-deep);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 一句话：手机上原来把 .pager-hint 整条藏了，这里用更高的优先级把它放出来。 */
+.reveal-next-hint.is-on {
+  display: inline;
+}
+
+.study-pager.is-counting-next .pager-hint:not(.reveal-next-hint) {
+  display: none;
+}

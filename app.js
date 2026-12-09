@@ -20,13 +20,21 @@
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
     {
+      v: 48,
+      date: "2026-12-09",
+      title: "揭开后停几秒再翻",
+      items: [
+        { kind: "improve", module: "背诵", text: "「揭开后自动下一张」改成可填秒数：关 / 2 秒 / 5 秒 / 自定义，默认关、停在当前这张" },
+        { kind: "new", module: "背诵", text: "答案露出来后翻页条会倒数「N 秒后下一张」，中途点一下卡片就不再自动翻" }
+      ]
+    },
+    {
       v: 47,
       date: "2026-12-09",
       title: "遮住的部分会自己露出来",
       items: [
         { kind: "new", module: "背诵", text: "遮住中文或英文后，2 秒 / 5 秒 / 自定义秒数到点自动显示，先自己回想一遍再对答案" },
-        { kind: "new", module: "背诵", text: "遮罩上会倒数，底下一条细线走完就揭开；点一下也能立刻看" },
-        { kind: "new", module: "背诵", text: "可开「揭开后自动下一张」，默认关，揭开后停在当前这张由你翻" }
+        { kind: "new", module: "背诵", text: "遮罩上会倒数，底下一条细线走完就揭开；点一下也能立刻看" }
       ]
     },
     {
@@ -539,7 +547,10 @@
     generatingWordIds: new Set(),
     // 自动揭开的计时器：换卡、切页、手动点开都要清，不然会对着旧卡片揭一次。
     revealTimer: null,
-    revealTicker: null
+    revealTicker: null,
+    // 揭开后翻页的计时器，和上面两个一起清。
+    revealNextTimer: null,
+    revealNextTicker: null
   };
 
   const elements = {
@@ -562,7 +573,10 @@
     revealDelayControl: document.querySelector("#revealDelayControl"),
     revealCustomRow: document.querySelector("#revealCustomRow"),
     revealCustomInput: document.querySelector("#revealCustomInput"),
-    revealAutoNextToggle: document.querySelector("#revealAutoNextToggle"),
+    revealNextControl: document.querySelector("#revealNextControl"),
+    revealNextCustomRow: document.querySelector("#revealNextCustomRow"),
+    revealNextInput: document.querySelector("#revealNextInput"),
+    revealNextHint: document.querySelector("#revealNextHint"),
     studyPager: document.querySelector("#studyPager"),
     pagerCount: document.querySelector("#pagerCount"),
     pagerPrev: document.querySelector("#pagerPrev"),
@@ -1163,7 +1177,10 @@
         state.settings = { ...state.settings, ...payload.settings };
         // 云端可能是旧客户端推上来的，缺字段或写了坏值，这里统一再洗一次。
         state.settings.revealDelay = clampRevealSeconds(state.settings.revealDelay);
-        state.settings.revealAutoNext = Boolean(state.settings.revealAutoNext);
+        if (payload.settings.revealNextDelay === undefined && payload.settings.revealAutoNext) {
+          state.settings.revealNextDelay = 2;
+        }
+        state.settings.revealNextDelay = clampRevealSeconds(state.settings.revealNextDelay);
       }
       saveWords();
       saveSettings();
@@ -1627,15 +1644,19 @@
       autoNext: false,
       // 遮住的部分等几秒自动露出来：0 = 关，其余是秒数。
       revealDelay: 0,
-      // 自动揭开后再停一下，用户没要求就翻到下一张。
-      revealAutoNext: false,
+      // 揭开之后再停几秒才翻下一张：0 = 停住等用户自己翻。
+      revealNextDelay: 0,
       ...DISPLAY_DEFAULTS
     };
     try {
-      const stored = { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+      const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
+      const stored = { ...defaults, ...raw };
       if (!OCR_LANGS[stored.ocrLang]) stored.ocrLang = defaults.ocrLang;
       stored.revealDelay = clampRevealSeconds(stored.revealDelay);
-      stored.revealAutoNext = Boolean(stored.revealAutoNext);
+      // 旧版只有一个「揭开后自动下一张」的布尔值（实际停 0.65 秒），升级时折成 2 秒，别让偏好凭空消失。
+      if (raw.revealNextDelay === undefined && raw.revealAutoNext) stored.revealNextDelay = 2;
+      stored.revealNextDelay = clampRevealSeconds(stored.revealNextDelay);
+      delete stored.revealAutoNext;
       if (!THEMES.includes(stored.theme) && stored.theme !== "system") stored.theme = defaults.theme;
       if (!["paper", "plain"].includes(stored.systemLight)) stored.systemLight = defaults.systemLight;
       if (!["night", "black"].includes(stored.systemDark)) stored.systemDark = defaults.systemDark;
@@ -1941,7 +1962,7 @@
     state.settings.maskMode = "hide-zh";
     // 自动揭开也一起关掉，否则「恢复默认」还会自己倒数。
     state.settings.revealDelay = 0;
-    state.settings.revealAutoNext = false;
+    state.settings.revealNextDelay = 0;
     saveSettings();
     applyDisplayPreferences();
     syncDisplayControls();
@@ -3191,6 +3212,11 @@
     return clampRevealSeconds(state.settings.revealDelay);
   }
 
+  // 揭开之后停几秒才翻页；0 = 不自动翻。上限和揭开延时共用一份。
+  function revealNextSeconds() {
+    return clampRevealSeconds(state.settings.revealNextDelay);
+  }
+
   function clearRevealTimer() {
     if (state.revealTimer) {
       window.clearTimeout(state.revealTimer);
@@ -3200,6 +3226,20 @@
       window.clearInterval(state.revealTicker);
       state.revealTicker = null;
     }
+    if (state.revealNextTimer) {
+      window.clearTimeout(state.revealNextTimer);
+      state.revealNextTimer = null;
+    }
+    if (state.revealNextTicker) {
+      window.clearInterval(state.revealNextTicker);
+      state.revealNextTicker = null;
+    }
+    if (elements.revealNextHint) {
+      elements.revealNextHint.classList.remove("is-on");
+      // 只摘 class 不够：倒数文字会留在那，下次揭开前还能瞥见「1 秒后下一张」。
+      elements.revealNextHint.textContent = "";
+    }
+    if (elements.studyPager) elements.studyPager.classList.remove("is-counting-next");
   }
 
   function currentStudyCard() {
@@ -3251,11 +3291,34 @@
       if (!card.isConnected) return;
       dropCountingState(card);
       masked.forEach((node) => setMaskGroup(node.dataset.maskGroup, false, card));
-      if (!state.settings.revealAutoNext) return;
-      // 给眼睛留一点时间看完答案再翻页；中途换过卡就不要再翻。
-      window.setTimeout(() => {
-        if (card.isConnected && state.currentView === "study") moveStudy(1);
-      }, 650);
+      scheduleNextAdvance(card);
+    }, seconds * 1000);
+  }
+
+  // 揭开后停 N 秒再翻下一张。倒数挂在翻页条右侧，手机上那段平时是藏起来的，样式里专门放行。
+  function scheduleNextAdvance(card) {
+    const seconds = revealNextSeconds();
+    if (!seconds || !card || !card.isConnected) return;
+
+    const hint = elements.revealNextHint;
+    const startedAt = Date.now();
+    const paint = () => {
+      if (!hint || !card.isConnected) return;
+      const left = Math.max(1, Math.ceil((seconds * 1000 - (Date.now() - startedAt)) / 1000));
+      hint.textContent = `${left} 秒后下一张`;
+      hint.classList.add("is-on");
+      // 同一行放不下两段说明，倒数期间暂时让「左右方向键」那句让位。
+      if (elements.studyPager) elements.studyPager.classList.add("is-counting-next");
+    };
+
+    paint();
+    state.revealNextTicker = window.setInterval(paint, 300);
+    state.revealNextTimer = window.setTimeout(() => {
+      const stillHere = card.isConnected;
+      // 先拆干净再翻，否则 moveStudy 后面的 renderStudy 会踩到旧计时器。
+      clearRevealTimer();
+      if (!stillHere || state.currentView !== "study") return;
+      moveStudy(1);
     }, seconds * 1000);
   }
 
@@ -3312,18 +3375,15 @@
       : "已关闭自动揭开，改为点按显示");
   }
 
-  function toggleRevealAutoNext() {
-    state.settings.revealAutoNext = !state.settings.revealAutoNext;
-    // 没设延时就没有「揭开」这个动作，顺手把延时打开，免得开关点了没反应。
-    if (state.settings.revealAutoNext && !revealDelaySeconds()) {
-      state.settings.revealDelay = 5;
-    }
+  // 揭开后翻页的时间：0 = 停住等手动翻，其余是秒数。
+  function setRevealNext(seconds) {
+    const next = clampRevealSeconds(seconds);
+    state.settings.revealNextDelay = next;
+    // 只设了翻页、却没开自动揭开，那一步永远不会发生；顺手把揭开延时打开。
+    if (next && !revealDelaySeconds()) state.settings.revealDelay = 5;
     saveSettings();
     renderStudy();
     updateRevealControls();
-    showToast(state.settings.revealAutoNext
-      ? "揭开后会停半秒，然后翻到下一张"
-      : "揭开后停在当前这张，由你自己翻");
   }
 
   function updateRevealControls() {
@@ -3342,11 +3402,22 @@
     if (elements.revealCustomInput && custom) {
       elements.revealCustomInput.value = String(seconds);
     }
-    if (elements.revealAutoNextToggle) {
-      const on = Boolean(state.settings.revealAutoNext);
-      elements.revealAutoNextToggle.classList.toggle("is-on", on);
-      elements.revealAutoNextToggle.setAttribute("aria-checked", on ? "true" : "false");
+
+    const nextSeconds = revealNextSeconds();
+    const nextCustom = nextSeconds !== 0 && nextSeconds !== 2 && nextSeconds !== 5;
+    if (elements.revealNextControl) {
+      elements.revealNextControl.querySelectorAll("[data-reveal-next]").forEach((button) => {
+        const key = button.dataset.revealNext;
+        const on = key === "custom" ? nextCustom : Number(key) === nextSeconds;
+        button.classList.toggle("is-selected", on);
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+      });
     }
+    if (elements.revealNextCustomRow) elements.revealNextCustomRow.hidden = !nextCustom;
+    if (elements.revealNextInput && nextCustom) {
+      elements.revealNextInput.value = String(nextSeconds);
+    }
+
     if (elements.revealToggle) {
       const on = seconds > 0;
       elements.revealToggle.classList.toggle("is-on", on);
@@ -6229,7 +6300,6 @@
 
     elements.autoNextToggle.addEventListener("click", toggleAutoNext);
     elements.revealToggle.addEventListener("click", toggleReveal);
-    elements.revealAutoNextToggle.addEventListener("click", toggleRevealAutoNext);
     elements.revealDelayControl.addEventListener("click", (event) => {
       const button = event.target.closest("[data-reveal-delay]");
       if (!button) return;
@@ -6248,6 +6318,26 @@
       const value = clampRevealSeconds(elements.revealCustomInput.value);
       setRevealDelay(value || 5);
       elements.revealCustomInput.value = String(revealDelaySeconds());
+    });
+    elements.revealNextControl.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-reveal-next]");
+      if (!button) return;
+      const key = button.dataset.revealNext;
+      if (key !== "custom") {
+        setRevealNext(Number(key));
+        if (!Number(key)) showToast("揭开后停在当前这张，由你自己翻");
+        return;
+      }
+      // 切到自定义：先给个能直接改的数，再把焦点送进输入框。
+      const current = revealNextSeconds();
+      setRevealNext(current && current !== 2 && current !== 5 ? current : 3);
+      elements.revealNextInput.focus();
+      elements.revealNextInput.select();
+    });
+    elements.revealNextInput.addEventListener("change", () => {
+      const value = clampRevealSeconds(elements.revealNextInput.value);
+      setRevealNext(value || 3);
+      elements.revealNextInput.value = String(revealNextSeconds());
     });
     elements.pagerPrev.addEventListener("click", () => moveStudy(-1));
     elements.pagerNext.addEventListener("click", () => moveStudy(1));
