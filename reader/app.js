@@ -6611,7 +6611,8 @@
       .sort((a, b) => b.y - a.y || a.x - b.x);
     if (!usable.length) return [];
 
-    const tolerance = Math.max(2.2, median(usable.map((item) => item.height)) * 0.42);
+    const bodySize = median(usable.map((item) => item.height)) || 10;
+    const tolerance = Math.max(2.2, bodySize * 0.42);
     const lines = [];
     for (const item of usable) {
       let line = lines[lines.length - 1];
@@ -6632,6 +6633,8 @@
         if (!text) {
           text = value.trimEnd();
         } else if (
+          // __glue：上标/脚注记号并回原行，紧贴前一个字写（"10−8" 而不是 "10 −8"）
+          !item.__glue &&
           previousEnd !== null &&
           item.x - previousEnd > Math.max(1.5, line.height * 0.12) &&
           !/[\s\u3000-\u9fff]$/.test(text) &&
@@ -6673,7 +6676,68 @@
       }
       flush();
     }
-    return splitLines.sort((a, b) => b.y - a.y || a.items[0].x - b.items[0].x);
+    // 上面按 y 聚行时已经把 3–5 磅内的上标并进了正文行（tolerance 放到了 0.62 倍
+    // 字高，行距 10 磅不会因此粘连）。偏移更大、或者被切块阈值切成两截的上标
+    // 还会漏下来：它会被表格合并当成「格子」（"P = 1.80 × | −8"）或推到下一段开头
+    // （"−5 10 )"）。这里再把漏网的并回紧邻的那一截，用 __glue 标记拼接时不插空格。
+    const spanOf = (line) => ({
+      left: Math.min(...line.items.map((item) => item.x)),
+      right: Math.max(...line.items.map((item) => item.x + item.width))
+    });
+    const isSuperscript = (line) => {
+      const text = String(line.text || "").trim();
+      if (!text || text.length > 4) return false;
+      if (line.height > bodySize * 0.82) return false;
+      // 只认带正负号的幂次（"−8"、"−96"、"×10⁻⁵" 的那一段）。
+      // 不认纯数字与单字母：作者单位的脚注编号、表格角标全是纯数字，并回正文会粘成
+      // "USA.13Department"、"Artto143,"（Anttila 作者页整页都是这种）。
+      return /^[−–\-+]\d{1,3}$/.test(text);
+    };
+    const absorbed = new Set();
+    for (let index = 0; index < splitLines.length; index += 1) {
+      const fragment = splitLines[index];
+      if (absorbed.has(index) || !isSuperscript(fragment)) continue;
+      const fragSpan = spanOf(fragment);
+      const fragText = String(fragment.text || "").trim();
+      const dashless = (value) => value.replace(/[\u2010-\u2015\u2212]/g, "-");
+      // 找宿主：同一视觉行内、y 只差几磅、且碎片落在它的横向范围里。
+      // 不看「贴右端」——上标常落在长行中间（"8.81 × 10|−8), migraine and TS…"），
+      // 按右端判会把整行判成不合格；并入后 lineText 按 x 排序，自然插在 "10" 后面。
+      let hostIndex = -1;
+      let duplicate = false;
+      let bestScore = Infinity;
+      for (let cursor = 0; cursor < splitLines.length && hostIndex < 0; cursor += 1) {
+        if (cursor === index || absorbed.has(cursor)) continue;
+        const host = splitLines[cursor];
+        if (host.height < bodySize * 0.9) continue;
+        if (String(host.text || "").replace(/\s+/g, "").length < 2) continue;
+        const dy = Math.abs(host.y - fragment.y);
+        if (dy > Math.max(3.4, bodySize * 0.6)) continue;
+        const hostSpan = spanOf(host);
+        if (fragSpan.left < hostSpan.left - 1 || fragSpan.left > hostSpan.right + 1) continue;
+        // 行尾已经写着同样的上标（PDF 把同一个上标印了两遍）→ 丢掉这份，别拼成 "10−22−22"。
+        // 只认「以它收尾」：行中间出现同一个数字太常见（"P = 0.26" 里的 26），
+        // 按「包含」判会把正文里真正的上标当重复丢掉（Anttila 少过 1800 字）。
+        if (dashless(String(host.text || "").trim()).endsWith(dashless(fragText))) duplicate = true;
+        if (dy < bestScore) {
+          bestScore = dy;
+          hostIndex = cursor;
+        }
+      }
+      if (hostIndex < 0) continue;
+      if (duplicate) {
+        absorbed.add(index);
+        continue;
+      }
+      const host = splitLines[hostIndex];
+      for (const item of fragment.items) item.__glue = true;
+      host.items.push(...fragment.items);
+      host.text = lineText(host);
+      absorbed.add(index);
+    }
+    return splitLines
+      .filter((_, index) => !absorbed.has(index))
+      .sort((a, b) => b.y - a.y || a.items[0].x - b.items[0].x);
   }
 
   function pdfLineSpan(line) {
@@ -6939,12 +7003,27 @@
         const cell = String(line.text || "").trim();
         return /^\(\s*n\s*=\s*[\d,]+[^)]*\)$/i.test(cell) || /^\d{1,2}[\s*†‡§]*$/.test(cell);
       });
+      // 正文换行的收尾与表格格子不一样：断词连字符、逗号分号、没写完的运算符。
+      // 三栏页里同一基线上每栏各一截，几何上和三格表一模一样（都是「三块并排、都窄」），
+      // 只能靠收尾判——不判的话正文会被并成「1.42 × 10−22 | for all migraine; …」
+      // （Anttila 第 6 页）。
+      // 不把「以 of / the 结尾」算进来：参考文献每条换行都停在这儿，一算就整页不合并，
+      // 编号和正文被拆开，编号随后被当噪声丢掉（McCauley 第 9 页少了 70–111 的序号）。
+      const prose = cells.some((line) => {
+        const cell = String(line.text || "").trim();
+        if (cell.length < 20) return false;
+        // 参考文献条目不算正文：它们每条都带序号、都以逗号收尾，按正文判会整页不合并，
+        // 三栏的条目顺序会被按栏读打乱（McCauley 第 9 页的 70–111 号）。
+        if (/^\d+[.)]\s/.test(cell) || /\bdoi:|\bpmid:/.test(cell)) return false;
+        return /[a-z]-$/.test(cell) || /[,;]$/.test(cell) || /[×+=÷−/]$/.test(cell);
+      });
       return {
         band,
         cells,
         headingLike,
         plainRow,
         headerFragment,
+        prose,
         dense: !plainRow && !headerFragment && pdfTableCellDensity(text) >= 0.18,
         narrow: cells.length >= 2 &&
           widths.every((width) => width < span * 0.45) &&
@@ -6956,7 +7035,7 @@
           : 0
       };
     });
-    for (const row of rows) row.seed = row.cells.length > 0 && (row.dense || row.narrow);
+    for (const row of rows) row.seed = row.cells.length > 0 && !row.prose && (row.dense || row.narrow);
     // 只有「并排的格子」才算表格的种子。单格的行哪怕数字再多也不认：论文正文里
     // 「62.3%（38/61）」这样的行到处都是，一行一块会把整段正文拆成一行一块。
     // 双栏页左右两栏的正文行常常正好落在同一基线上，两块各占半页、中间是栏缝——
@@ -7617,6 +7696,10 @@
 
   function isPdfFormulaLine(line) {
     if (!line?.text || line.text.length > 180) return false;
+    // 正文句子里也带等号、乘号（"rg = 0.26, P = 8.81 × 10−8"）。只数符号会把整段正文
+    // 判成公式块——公式块不翻译，读者就丢掉一句话。四个以上英文词的行按正文走。
+    const words = line.text.match(/[A-Za-z]{2,}/g) || [];
+    if (words.length >= 4) return false;
     const math = line.text.match(/[=+−×÷∑∫√∞≈≠≤≥πθαβγλμσΦΔ∂∇]/g) || [];
     const startsAsEquation = /^[A-Za-z0-9_{}^()[\]|]+\s*=/.test(line.text.trim());
     return startsAsEquation ||
@@ -8383,9 +8466,11 @@
       if (isList || laneSwitch || (previousLine && gap > paragraphThreshold && !continuesSentence)) {
         flush();
         if (isList) {
+          // 只剥项目符号：数字序号要留着。参考文献每条都带序号（70. 71. 72.），
+          // 剥掉以后整页文献只剩「F. Ferrario et al., …」，序号全丢、也没法引用。
           push(
             "list",
-            line.text.replace(/^[•·▪◦\-–]\s+|^\d+[.)]\s+/, ""),
+            line.text.replace(/^[•·▪◦\-–]\s+/, ""),
             0,
             [line]
           );
