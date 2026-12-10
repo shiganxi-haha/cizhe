@@ -1802,6 +1802,13 @@ main {
   font-size: 10px;
 }
 
+/* 视频来的候选各自带出处：哪一集、第几分钟。 */
+.candidate-origin {
+  color: var(--faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
 .candidate-tags {
   display: inline-flex;
   align-items: center;
@@ -5107,6 +5114,71 @@ main {
   align-items: center;
   gap: 6px;
   margin-left: auto;
+}
+
+/* 视频里收下的词：先攒着，等人回来挑——所以做成一条可关的提示，而不是直接弹面板。 */
+.video-capture-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-small);
+}
+
+.video-capture-bar[hidden] {
+  display: none;
+}
+
+.video-capture-badge {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--teal-soft);
+  color: var(--teal-deep);
+}
+
+.video-capture-badge svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+}
+
+.video-capture-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.video-capture-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .video-capture-bar {
+    flex-wrap: wrap;
+  }
+
+  .video-capture-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 
 .guide-tipbar-link {

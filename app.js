@@ -9,6 +9,15 @@
   const SETTINGS_KEY = "cizhe.settings.v1";
   const API_CONFIG_KEY = "cizhe.deepseek.v1";
   const GUIDE_TIP_KEY = "cizhe.guide.tip.v1";
+  // 视频取词：浏览器扩展把词递过来，但写入仍然由站点自己做——
+  // 配额提示、云端同步、分类补齐都还走原有的路，扩展绕过这些会留下静默丢词的口子。
+  const VIDEO_CAPTURE_KEY = "cizhe.video.capture.v1";
+  const VIDEO_SEEN_KEY = "cizhe.video.seen.v1";
+  const VIDEO_CATEGORY = "看视频";
+  const VIDEO_MAX_ITEMS = 300;
+  const VIDEO_SEEN_LIMIT = 400;
+  // 英文单词或两三个词的短语；不接受数字、标点打头和超长串。
+  const VIDEO_TERM_RE = /^[A-Za-z][A-Za-z'’\-]{0,29}(?: [A-Za-z][A-Za-z'’\-]{0,29}){0,2}$/;
   const OCR_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
   const CROP_MAX_SIDE = 2400;
   const CROP_MIN_SIZE = 0.05;
@@ -19,6 +28,16 @@
   // 更新日志的唯一数据源：发新版本时只在这张表最前面加一条，APP_VERSION 自动跟着走。
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
+    {
+      v: 56,
+      date: "2026-12-11",
+      title: "看视频时顺手收词",
+      items: [
+        { kind: "new", module: "词库", text: "装了取词扩展后，在视频字幕上点一个词就进词库：带那句原文，来源写「字幕 · YouTube/视频ID · 03:12」，归到「看视频」" },
+        { kind: "new", module: "词库", text: "整集扫出来的词先攒着，首页顶上会出现「从视频收到 N 个词」，回来点「挑一下」再决定收哪些" },
+        { kind: "improve", module: "词库", text: "同一个词、同一分钟重复点不会重复入库；已经在卡里的词会回一句「已在单词卡」，不再静默跳过" }
+      ]
+    },
     {
       v: 55,
       date: "2026-12-10",
@@ -559,6 +578,10 @@
     search: "",
     studyIndex: 0,
     candidates: [],
+    // 视频里收到、还没确认入库的词。先攒着，用户回来再挑——扩展不应该替他决定收哪些。
+    videoPending: loadVideoPending(),
+    // 最近处理过的「词 + 视频 + 秒数」，只用来防扩展重投，丢了最多多收一次。
+    videoSeen: loadVideoSeen(),
     candidateSource: "粘贴文本",
     // 上一次提取的统计（识别字数 / 新词数 / 已在词库数），用来解释「怎么只有几个词」。
     extractStats: null,
@@ -660,6 +683,10 @@
     importText: document.querySelector("#importText"),
     loadSampleTextButton: document.querySelector("#loadSampleTextButton"),
     extractTextButton: document.querySelector("#extractTextButton"),
+    videoCaptureBar: document.querySelector("#videoCaptureBar"),
+    videoCaptureText: document.querySelector("#videoCaptureText"),
+    videoCaptureOpen: document.querySelector("#videoCaptureOpen"),
+    videoCaptureDismiss: document.querySelector("#videoCaptureDismiss"),
     candidateSection: document.querySelector("#candidateSection"),
     candidateList: document.querySelector("#candidateList"),
     candidateSummary: document.querySelector("#candidateSummary"),
@@ -2121,6 +2148,7 @@
 
   function renderAll() {
     updateCounts();
+    renderVideoCaptureBar();
     renderStudy();
     renderArchive();
     if (state.currentView === "words") renderWordsView();
@@ -4224,6 +4252,7 @@
             <span class="candidate-tags">
               ${candidate.corrected ? `<span class="candidate-badge">已更正</span>` : ""}
               <span class="candidate-count">${candidate.count > 1 ? `出现 ${candidate.count} 次` : ""}</span>
+              ${candidate.origin ? `<span class="candidate-origin">${escapeHtml(candidate.origin)}</span>` : ""}
             </span>
           </div>
           <p class="candidate-context">${highlightTerm(candidate.context, candidate.term)}</p>
@@ -4244,7 +4273,10 @@
   function updateCandidateSummary() {
     const selected = state.candidates.filter((candidate) => candidate.selected).length;
     const stats = state.extractStats;
-    if (!stats) {
+    if (stats && stats.origin === "video") {
+      // 视频来的这批不说「识别到」：字幕是现成的，说「收到」才准确。
+      elements.candidateSummary.textContent = `从视频收到 ${stats.identified} 个词，已选 ${selected} 个`;
+    } else if (!stats) {
       elements.candidateSummary.textContent = `发现 ${state.candidates.length} 个词，已选 ${selected} 个`;
     } else {
       // 这行常驻显示「识别到几个 / 其中几个已在单词卡」，不只出问题时才说：
@@ -4259,7 +4291,7 @@
         : "";
       elements.candidateSummary.innerHTML = `${escapeHtml(parts.join(" · "))}${toggle}`;
     }
-    const canOpen = Boolean(stats && stats.skipped);
+    const canOpen = Boolean(stats && stats.skipped && stats.origin !== "video");
     if (elements.candidateSkip) {
       elements.candidateSkip.hidden = !(canOpen && state.skipOpen);
       elements.candidateSkip.innerHTML = canOpen && state.skipOpen
@@ -5584,7 +5616,8 @@
       context: candidate.context,
       example: candidate.example || "",
       exampleZh: candidate.exampleZh || "",
-      source: state.candidateSource,
+      // 视频来的候选各自带来源（哪一集、第几分钟），粘贴文本那批共用一个。
+      source: candidate.source || state.candidateSource,
       category,
       status: "active",
       createdAt: new Date(now + index).toISOString()
@@ -5594,6 +5627,7 @@
     saveWords();
     state.candidates = [];
     state.review.issues = [];
+    state.extractStats = null;
     elements.candidateSection.hidden = true;
     updateProofreadBar("");
     elements.importText.value = "";
@@ -5603,6 +5637,312 @@
       ? `已加入 ${newWords.length} 个单词，归到「${category}」`
       : `已加入 ${newWords.length} 个单词`);
     hydrateMissingMeanings(newWords);
+  }
+
+  /* ---------------- 视频取词：扩展把词递过来 ---------------- */
+
+  function loadVideoPending() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(VIDEO_CAPTURE_KEY) || "[]");
+      return Array.isArray(parsed)
+        ? parsed.filter((item) => item && typeof item.term === "string" && item.term.trim())
+        : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function saveVideoPending() {
+    writeLocal(VIDEO_CAPTURE_KEY, JSON.stringify(state.videoPending), "视频里收的词");
+  }
+
+  function loadVideoSeen() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(VIDEO_SEEN_KEY) || "[]");
+      return Array.isArray(parsed) ? parsed.filter((key) => typeof key === "string") : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  // 幂等记录只防重复投递；写不进去就算了，不值得为它弹配额横幅。
+  function rememberVideoKey(key) {
+    if (!key) return;
+    state.videoSeen.push(key);
+    if (state.videoSeen.length > VIDEO_SEEN_LIMIT) {
+      state.videoSeen = state.videoSeen.slice(-VIDEO_SEEN_LIMIT);
+    }
+    try {
+      localStorage.setItem(VIDEO_SEEN_KEY, JSON.stringify(state.videoSeen));
+    } catch (error) {
+      // 隐私模式或写满：本次会话仍能防重，入库不受影响。
+    }
+  }
+
+  function videoItemKey(item) {
+    return `${normalizeBookTerm(item.term)}|${item.videoId || ""}|${Math.round(Number(item.at) || 0)}`;
+  }
+
+  function videoClock(seconds) {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const rest = total % 60;
+    const pad = (value) => String(value).padStart(2, "0");
+    return hours ? `${hours}:${pad(minutes)}:${pad(rest)}` : `${pad(minutes)}:${pad(rest)}`;
+  }
+
+  // 来源写成「字幕 · YouTube/视频ID · 03:12」：视频和秒数都在里面，
+  // 想回跳时拼回 watch?v=…&t=181 就够，不用给词对象加新字段。
+  function videoSourceLabel(item) {
+    const where = [item.site, item.videoId].filter(Boolean).join("/") || "视频";
+    return item.at ? `字幕 · ${where} · ${videoClock(item.at)}` : `字幕 · ${where}`;
+  }
+
+  function sanitizeVideoItem(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const term = String(raw.term || "").trim().replace(/\s+/g, " ");
+    if (!VIDEO_TERM_RE.test(term)) return null;
+    const at = Number(raw.at);
+    return {
+      id: String(raw.id || makeId()).slice(0, 64),
+      term,
+      sentence: String(raw.sentence || "").replace(/\s+/g, " ").trim().slice(0, 240),
+      site: String(raw.site || "").trim().slice(0, 40),
+      videoId: String(raw.videoId || "").trim().slice(0, 48),
+      at: Number.isFinite(at) && at > 0 ? Math.round(at) : 0,
+      mode: raw.mode === "scan" ? "scan" : "click",
+      count: 1
+    };
+  }
+
+  function findVideoDuplicate(term) {
+    const key = normalizeBookTerm(term);
+    return state.words.find((word) => normalizeBookTerm(word.term) === key) || null;
+  }
+
+  function addVideoWords(items) {
+    const category = ensureCategory(VIDEO_CATEGORY);
+    const now = Date.now();
+    const newWords = items.map((item, index) => normalizeWord({
+      id: makeId(),
+      term: item.term,
+      context: item.sentence,
+      source: videoSourceLabel(item),
+      category,
+      status: "active",
+      createdAt: new Date(now + index).toISOString()
+    }));
+    state.words.push(...newWords);
+    saveWords();
+    renderAll();
+    hydrateMissingMeanings(newWords);
+    return newWords;
+  }
+
+  // 扩展递过来的一批词：单条点词立即入库，整集扫出来的先攒着等确认。
+  // 返回的 added / queued / skipped 会原样回给扩展，它据此显示「已收 / 已在卡」。
+  function ingestVideoItems(rawItems, options = {}) {
+    const result = { added: [], queued: [], skipped: [] };
+    const list = Array.isArray(rawItems) ? rawItems.slice(0, VIDEO_MAX_ITEMS) : [];
+    const accepted = [];
+
+    list.forEach((raw) => {
+      const item = sanitizeVideoItem(raw);
+      if (!item) {
+        result.skipped.push({ id: String(raw?.id || ""), reason: "invalid" });
+        return;
+      }
+      const key = videoItemKey(item);
+      if (state.videoSeen.includes(key)) {
+        result.skipped.push({ id: item.id, term: item.term, reason: "dup" });
+        return;
+      }
+      const duplicate = findVideoDuplicate(item.term);
+      if (duplicate) {
+        rememberVideoKey(key);
+        result.skipped.push({
+          id: item.id,
+          term: item.term,
+          reason: duplicate.status === "deleted" ? "removed" : "known"
+        });
+        return;
+      }
+      const termKey = normalizeBookTerm(item.term);
+      if (state.videoPending.some((pending) => normalizeBookTerm(pending.term) === termKey)) {
+        result.skipped.push({ id: item.id, term: item.term, reason: "dup" });
+        return;
+      }
+      // 同一集里同一个词出现多次：只排一条，把次数累计上去——
+      // 扫一整集时这是判断「值不值得收」最有用的信号，比重复排 20 条有用。
+      const sameTerm = accepted.find((entry) => normalizeBookTerm(entry.term) === termKey);
+      if (sameTerm) {
+        if (item.mode === "scan") sameTerm.count = (sameTerm.count || 1) + 1;
+        else result.skipped.push({ id: item.id, term: item.term, reason: "dup" });
+        return;
+      }
+      accepted.push(item);
+    });
+
+    if (!accepted.length) return result;
+
+    // 点词是一次一个的动作，收完就该在词库里看见；整集扫词是一次几十个，
+    // 必须让人过一眼再决定——误收的词清起来比收起来麻烦。
+    const auto = options.auto === true || (accepted.length === 1 && accepted[0].mode === "click");
+    if (auto) {
+      const words = addVideoWords(accepted);
+      words.forEach((word, index) => {
+        rememberVideoKey(videoItemKey(accepted[index]));
+        result.added.push({ id: accepted[index].id, term: word.term });
+      });
+      showToast(accepted.length === 1
+        ? `已收 ${accepted[0].term}，归到「${VIDEO_CATEGORY}」`
+        : `已收 ${accepted.length} 个词，归到「${VIDEO_CATEGORY}」`);
+      return result;
+    }
+
+    state.videoPending = state.videoPending.concat(accepted);
+    accepted.forEach((item) => {
+      rememberVideoKey(videoItemKey(item));
+      result.queued.push({ id: item.id, term: item.term });
+    });
+    saveVideoPending();
+    renderVideoCaptureBar();
+    return result;
+  }
+
+  function renderVideoCaptureBar() {
+    if (!elements.videoCaptureBar) return;
+    const count = state.videoPending.length;
+    elements.videoCaptureBar.hidden = count === 0;
+    if (!count) return;
+    elements.videoCaptureText.textContent = `从视频收到 ${count} 个词，还没入库`;
+  }
+
+  function openVideoPending() {
+    const items = state.videoPending.slice();
+    if (!items.length) return;
+    state.videoPending = [];
+    saveVideoPending();
+    renderVideoCaptureBar();
+    showVideoCandidates(items);
+  }
+
+  function discardVideoPending() {
+    const items = state.videoPending.slice();
+    if (!items.length) return;
+    state.videoPending = [];
+    saveVideoPending();
+    renderVideoCaptureBar();
+    showToast(`已丢弃 ${items.length} 个词`, "撤销", () => {
+      state.videoPending = items.concat(state.videoPending);
+      saveVideoPending();
+      renderVideoCaptureBar();
+    }, 8000);
+  }
+
+  function showVideoCandidates(items) {
+    // 同一个词在不同时间点出现多次，进候选区只留一条，次数记在 count 上。
+    const merged = new Map();
+    items.forEach((item) => {
+      const key = normalizeBookTerm(item.term);
+      const existing = merged.get(key);
+      if (existing) {
+        existing.count += item.count || 1;
+        return;
+      }
+      merged.set(key, {
+        key,
+        term: item.term,
+        meaning: "",
+        phonetic: "",
+        context: item.sentence,
+        example: "",
+        exampleZh: "",
+        selected: true,
+        count: item.count || 1,
+        source: videoSourceLabel(item),
+        origin: [item.site || "视频", item.at ? videoClock(item.at) : ""].filter(Boolean).join(" · ")
+      });
+    });
+
+    const category = ensureCategory(VIDEO_CATEGORY);
+    state.meaningFill = null;
+    state.review.issues = [];
+    state.skipOpen = false;
+    state.candidates = [...merged.values()];
+    state.candidateSource = `字幕 · ${items[0]?.site || "视频"}`;
+    state.candidateCategory = category;
+    state.extractStats = {
+      origin: "video",
+      identified: items.length,
+      chars: 0,
+      skipped: 0,
+      skippedTerms: [],
+      overLimit: 0
+    };
+    refreshCategorySelect(elements.candidateCategory, state.candidateCategory);
+    renderCandidates();
+    elements.candidateSection.hidden = false;
+    setView("import");
+    requestAnimationFrame(() => {
+      elements.candidateSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
+  // 扩展拿这个查「哪些词已经在卡里」，用来把字幕里已收的词标灰。
+  function lookupVideoTerms(data) {
+    const terms = Array.isArray(data.terms) ? data.terms.slice(0, 800) : [];
+    const index = new Map();
+    state.words.forEach((word) => index.set(normalizeBookTerm(word.term), word));
+    const known = {};
+    terms.forEach((raw) => {
+      const term = String(raw || "").trim();
+      if (!term || known[term]) return;
+      const word = index.get(normalizeBookTerm(term));
+      if (word) known[term] = word.status;
+    });
+    return known;
+  }
+
+  function replyToVideoBridge(event, payload) {
+    try {
+      (event.source || window).postMessage({ channel: "cizhe", v: 1, ...payload }, "*");
+    } catch (error) {
+      // 扩展那一侧已经走掉（关标签页）就没人接，静默。
+    }
+  }
+
+  // 扩展与站点之间只走 window.postMessage：不需要后端，也不跨域。
+  // 只认本窗口，别的站点嵌进来的 iframe 摸不到这条通道。
+  function installVideoBridge() {
+    window.addEventListener("message", (event) => {
+      if (event.source !== window) return;
+      const data = event.data;
+      if (!data || data.channel !== "cizhe" || data.v !== 1) return;
+      if (data.type === "ping") {
+        replyToVideoBridge(event, { type: "pong", ready: true, pending: state.videoPending.length });
+        return;
+      }
+      if (data.type === "ingest") {
+        const result = ingestVideoItems(data.items, { auto: data.auto === true });
+        replyToVideoBridge(event, {
+          type: "ingest-ack",
+          requestId: String(data.requestId || ""),
+          added: result.added,
+          queued: result.queued,
+          skipped: result.skipped
+        });
+        return;
+      }
+      if (data.type === "lookup") {
+        replyToVideoBridge(event, {
+          type: "lookup-result",
+          requestId: String(data.requestId || ""),
+          known: lookupVideoTerms(data)
+        });
+      }
+    });
   }
 
   async function hydrateMissingMeanings(words) {
@@ -7054,6 +7394,11 @@
   }
 
   function bindEvents() {
+    // 视频扩展的通道和取词入口：先装上，之后由扩展发消息推动。
+    installVideoBridge();
+    elements.videoCaptureOpen?.addEventListener("click", openVideoPending);
+    elements.videoCaptureDismiss?.addEventListener("click", discardVideoPending);
+
     elements.viewButtons.forEach((button) => {
       button.addEventListener("click", () => setView(button.dataset.viewTarget));
     });
