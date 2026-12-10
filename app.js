@@ -20,6 +20,15 @@
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
     {
+      v: 53,
+      date: "2026-12-10",
+      title: "手机上也能按天看词",
+      items: [
+        { kind: "new", module: "词库", text: "词汇页的分组多了「按时间」：一天一组，组头写「今天 / 昨天 / 12月9日」和当天几个词" },
+        { kind: "improve", module: "词库", text: "筛到「已掌握」再点按时间，就是按哪天背会的看——手机上没有「已掌握」独立页的入口，走这条" }
+      ]
+    },
+    {
       v: 52,
       date: "2026-12-10",
       title: "已掌握的词，按天排",
@@ -2659,7 +2668,7 @@
     book: { title: "从词书挑的", hint: "词书页勾选加入" },
     other: { title: "手动添加或其他", hint: "粘贴、照片识别、演示词" }
   };
-  const WORDS_GROUP_BY_LABELS = { category: "按分类", source: "按来源" };
+  const WORDS_GROUP_BY_LABELS = { category: "按分类", source: "按来源", time: "按时间" };
   // 「未分类」是兜底盒子：可以当范围导出，但不能改名、不能删，也不许用户建同名分类。
   const WORDS_UNCATEGORIZED_KEY = "未分类";
 
@@ -2680,7 +2689,9 @@
 
   // 分页计数按「分组类型 + 组名」记，分类改了名也不串组。
   function wordsGroupKey(groupType, key) {
-    return `${groupType === "source" ? "src" : "cat"}:${key}`;
+    if (groupType === "source") return `src:${key}`;
+    if (groupType === "time") return `time:${key}`;
+    return `cat:${key}`;
   }
 
   function resetWordsLimits() {
@@ -2744,6 +2755,25 @@
   // 分类分组：用户建的每个盒子都出现（空盒子也出现，否则建完看不见）；
   // 「未分类」只在有词时垫底，没有词就不占位。
   function wordsGroupBlocks(visible) {
+    // 按时间：一天一组，从今天往回排。手机上没有「已掌握」独立页的入口，这条路是主路径
+    // ——筛到「已掌握」再按时间，就是按哪天背会的看。
+    if (state.wordsGroupBy === "time") {
+      const days = new Map();
+      const ordered = visible.slice().sort((left, right) => archiveStamp(right) - archiveStamp(left));
+      for (const word of ordered) {
+        const key = archiveDayKey(word);
+        if (!days.has(key)) days.set(key, []);
+        days.get(key).push(word);
+      }
+      return [...days.entries()].map(([key, words]) => ({
+        key,
+        groupType: "time",
+        title: archiveDayLabel(key),
+        hint: archiveDayDateText(key),
+        words
+      }));
+    }
+
     if (state.wordsGroupBy === "source") {
       const groups = new Map();
       for (const word of visible) {
@@ -2852,7 +2882,8 @@
         ? `<button class="words-group-link" type="button" data-category-edit="${escapeHtml(group.key)}">改名</button>
            <button class="words-group-link is-danger" type="button" data-category-delete="${escapeHtml(group.key)}">删除</button>`
         : "";
-      const exportButton = group.words.length
+      // 时间组是一次性视图，不是可以导出的盒子，所以不给「导出这组」。
+      const exportButton = group.words.length && group.groupType !== "time"
         ? `<button class="words-group-export" type="button" data-words-export="${escapeHtml(group.key)}"
              data-words-export-type="${group.groupType}">导出这组</button>`
         : "";
@@ -7529,7 +7560,9 @@
     elements.wordsGroupByControl?.addEventListener("click", (event) => {
       const button = event.target.closest("[data-words-groupby]");
       if (!button || button.dataset.wordsGroupby === state.wordsGroupBy) return;
-      state.wordsGroupBy = button.dataset.wordsGroupby === "source" ? "source" : "category";
+      // 只认表里这三种，别的一律退回按分类。
+      const mode = button.dataset.wordsGroupby;
+      state.wordsGroupBy = ["category", "source", "time"].includes(mode) ? mode : "category";
       resetWordsLimits();
       renderWordsView();
     });
