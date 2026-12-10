@@ -5424,6 +5424,58 @@ main {
   margin-top: 22px;
 }
 
+/* 覆盖本机是这条面板上唯一会造成删除的动作，做成描边的红按钮，不跟绿色主按钮抢。 */
+.danger-button {
+  min-height: 46px;
+  padding: 0 20px;
+  border: 1px solid var(--coral-deep);
+  border-radius: 13px;
+  background: transparent;
+  color: var(--coral-deep);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.danger-button:hover {
+  background: color-mix(in srgb, var(--coral-deep) 10%, transparent);
+}
+
+.account-overwrite-start {
+  display: block;
+  margin: 18px auto 0;
+  color: var(--coral-deep);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.account-overwrite-start:hover {
+  color: var(--ink);
+}
+
+.account-overwrite {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--coral-soft);
+  border-radius: 14px;
+  background: var(--surface-soft);
+}
+
+.account-overwrite-lead {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.account-overwrite-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+}
+
 @media (max-width: 680px) {
   .topbar-account span {
     display: none;

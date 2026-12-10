@@ -48,6 +48,15 @@
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
     {
+      v: 60,
+      date: "2026-12-11",
+      title: "同步出错时有退路：用云端那一版覆盖本机",
+      items: [
+        { kind: "new", module: "词库", text: "账号面板里多了「用云端覆盖本机」：先列出两边的差异（会删掉哪些词、会补进哪些词），确认了才动" },
+        { kind: "improve", module: "词库", text: "覆盖前自动在本机留一份备份；云端那份是空的就不执行，不会把词库清空" }
+      ]
+    },
+    {
       v: 59,
       date: "2026-12-11",
       title: "大词库不再卡，词库位置自己说了算",
@@ -983,6 +992,8 @@
     timer: 0,
     mode: "signin",
     view: "login",
+    // 「用云端覆盖本机」的预览结果：确认之前只放在内存里，关掉对话框就作废。
+    overwrite: null,
     message: ""
   };
 
@@ -1013,7 +1024,13 @@
     newPassword: document.querySelector("#accountNewPassword"),
     newPassword2: document.querySelector("#accountNewPassword2"),
     newPasswordError: document.querySelector("#accountNewPasswordError"),
-    newPasswordSubmit: document.querySelector("#accountNewPasswordSubmit")
+    newPasswordSubmit: document.querySelector("#accountNewPasswordSubmit"),
+    overwriteStart: document.querySelector("#accountOverwriteStart"),
+    overwritePanel: document.querySelector("#accountOverwritePanel"),
+    overwriteLead: document.querySelector("#accountOverwriteLead"),
+    overwriteNote: document.querySelector("#accountOverwriteNote"),
+    overwriteCancel: document.querySelector("#accountOverwriteCancel"),
+    overwriteConfirm: document.querySelector("#accountOverwriteConfirm")
   };
 
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -1137,6 +1154,30 @@
       }
     }
     if (syncEl.syncNow) syncEl.syncNow.disabled = sync.busy;
+    if (syncEl.overwriteStart) syncEl.overwriteStart.hidden = !showSignedIn;
+    if (syncEl.overwriteStart) syncEl.overwriteStart.disabled = sync.busy;
+    if (syncEl.overwritePanel) {
+      const plan = sync.overwrite;
+      syncEl.overwritePanel.hidden = !showSignedIn || !plan;
+      if (plan && syncEl.overwriteLead) {
+        const parts = [
+          `云端第 ${plan.rev} 版有 ${plan.remoteCount} 个词，本机有 ${plan.localCount} 个`
+        ];
+        if (plan.onlyLocal.length) parts.push(`只在本机的 ${plan.onlyLocal.length} 个会被删掉`);
+        if (plan.onlyRemote.length) parts.push(`只在那边的 ${plan.onlyRemote.length} 个会补进来`);
+        const both = plan.localCount - plan.onlyLocal.length;
+        if (both > 0) parts.push(`两边都有的 ${both} 个以云端那一版为准`);
+        syncEl.overwriteLead.textContent = parts.join("；") + "。";
+        const preview = plan.onlyLocal.slice(0, 6);
+        if (preview.length) {
+          syncEl.overwriteNote.textContent =
+            `会删掉：${preview.join("、")}${plan.onlyLocal.length > preview.length ? ` 等 ${plan.onlyLocal.length} 个` : ""}。覆盖前会自动在本机留一份备份。`;
+        } else {
+          syncEl.overwriteNote.textContent = "本机没有多出来的词，覆盖只会把两边的差异按云端那一版对齐。";
+        }
+      }
+      if (syncEl.overwriteConfirm) syncEl.overwriteConfirm.disabled = sync.busy;
+    }
     if (syncEl.loginForm) syncEl.loginForm.hidden = showSignedIn || sync.view !== "login";
     if (syncEl.forgotPanel) syncEl.forgotPanel.hidden = showSignedIn || sync.view !== "forgot";
     if (syncEl.newPasswordPanel) syncEl.newPasswordPanel.hidden = !settingPassword;
@@ -1548,8 +1589,87 @@
     }
   }
 
-  async function submitCredentials() {
-    const cloud = ensureCloud();
+  // 冲突默认一律合并，两侧各留一份——这带来一个盲区：本机被试验性改动搞乱了，
+  // 或者想「回到昨天云端那一版」，没有退路。下面这条是唯一会删数据的通道，
+  // 所以它不自动执行：先把差异摊开给用户看，确认了才动。
+  function sameTermKey(term) {
+    return String(term || "").trim().toLowerCase();
+  }
+
+  async function previewCloudOverwrite() {
+    if (!sync.user) {
+      showToast("先登录才能从云端拉一份");
+      return;
+    }
+    sync.busy = true;
+    renderAccount();
+    try {
+      const remote = await fetchRemoteMeta();
+      if (!remote) {
+        showToast("云端还没有词库，没有可覆盖的版本");
+        return;
+      }
+      const full = await fetchRemotePayload();
+      const remoteWords = (full?.payload?.words || []).filter(isValidWord).map(normalizeWord);
+      if (!remoteWords.length) {
+        showToast("云端那份是空的，覆盖过来会把词库清掉，不做");
+        return;
+      }
+      const localKeys = new Set(state.words.filter((word) => word.status !== "deleted").map((word) => sameTermKey(word.term)).filter(Boolean));
+      const remoteKeys = new Set(remoteWords.map((word) => sameTermKey(word.term)).filter(Boolean));
+      const onlyLocal = [...localKeys].filter((key) => !remoteKeys.has(key));
+      const onlyRemote = [...remoteKeys].filter((key) => !localKeys.has(key));
+      sync.overwrite = {
+        rev: Number(remote.rev) || 0,
+        payload: full.payload,
+        remoteCount: remoteWords.length,
+        localCount: localKeys.size,
+        onlyLocal,
+        onlyRemote,
+        updateAt: remote.updated_at || ""
+      };
+    } catch (error) {
+      showToast(describeCloudError(error) || "拉不动云端那份，等会儿再试");
+    } finally {
+      sync.busy = false;
+      renderAccount();
+    }
+  }
+
+  function cancelCloudOverwrite() {
+    sync.overwrite = null;
+    renderAccount();
+  }
+
+  async function confirmCloudOverwrite() {
+    const plan = sync.overwrite;
+    if (!plan || !plan.payload) return;
+    sync.busy = true;
+    renderAccount();
+    try {
+      // 覆盖前先在本机留一份，万一用户后悔了还能从自动备份里捞回来。
+      const backup = await writeAutoBackup().catch(() => null);
+      const replaced = applySnapshot(plan.payload, { merge: false });
+      sync.rev = plan.rev;
+      writeSyncMeta({ rev: plan.rev, lastSyncedAt: Date.now(), localSavedAt: Date.now() });
+      sync.overwrite = null;
+      setSyncStatus("idle");
+      renderAccount();
+      showToast(
+        backup
+          ? `已用云端第 ${plan.rev} 版覆盖本机（${replaced} 个词），覆盖前那版存进本机备份了`
+          : `已用云端第 ${plan.rev} 版覆盖本机（${replaced} 个词）`,
+        "", null, 9000
+      );
+    } catch (error) {
+      showToast(describeCloudError(error) || "覆盖没完成，本机词库没有改动");
+    } finally {
+      sync.busy = false;
+      renderAccount();
+    }
+  }
+
+  async function submitCredentials() {    const cloud = ensureCloud();
     if (!cloud) {
       setAccountError(sync.message || "登录组件没加载成功，检查网络后刷新页面");
       return;
@@ -1620,7 +1740,10 @@
   }
 
   function closeAccountDialog() {
+    // 预览只是内存里的一份，关掉就作废：下次打开重新拉，免得拿旧差异去覆盖。
+    sync.overwrite = null;
     if (syncEl.dialog && syncEl.dialog.open) syncEl.dialog.close();
+    renderAccount();
   }
 
   function bindAccountEvents() {
@@ -1646,6 +1769,9 @@
     });
     syncEl.syncNow?.addEventListener("click", () => syncNow());
     syncEl.signOut?.addEventListener("click", guard(signOutAccount));
+    syncEl.overwriteStart?.addEventListener("click", guard(previewCloudOverwrite));
+    syncEl.overwriteCancel?.addEventListener("click", cancelCloudOverwrite);
+    syncEl.overwriteConfirm?.addEventListener("click", guard(confirmCloudOverwrite));
     syncEl.email?.addEventListener("input", () => setAccountError(""));
     syncEl.password?.addEventListener("input", () => setAccountError(""));
     syncEl.password?.addEventListener("keydown", (event) => {

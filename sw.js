@@ -1,7 +1,7 @@
 // 改动 index.html 的 ?v= 时，同步修改下面的 V 和 CACHE_NAME。
 // guide.html 没有 ?v=，靠导航时的网络优先策略拿新版，不必再递增 CACHE_NAME。
-const V = "59";
-const CACHE_NAME = "cizhe-shell-v61";
+const V = "60";
+const CACHE_NAME = "cizhe-shell-v62";
 const APP_SHELL = [
   "./",
   "./index.html",
