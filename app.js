@@ -9,6 +9,18 @@
   const IDB_VERSION = 1;
   const IDB_STORE = "kv";
   const IDB_WORDS_KEY = "words";
+  // 词数到了这个量就主动提示搬去数据库，不等写满。三千词约 1.2MB，离 5MB 还有余量，
+  // 但整集扫词一次能进来几百个，早点搬走比撞上限后再救更省事。
+  const WORD_STORE_SUGGEST_AT = 3000;
+  // 提示只弹一次，点不点都记下来，免得每次开页都劝一遍。
+  const WORD_STORE_HINT_KEY = "cizhe.words.store.hint.v1";
+  // 搬回 localStorage 的门槛。真实上限约 5MB，留 1.5MB 给设置、分类、备份标记这些零碎。
+  const WORD_STORE_LOCAL_MAX_BYTES = 3.5 * 1024 * 1024;
+  // 词汇页一次渲染多少个分组。按时间分组时一天一组，背半年就是一百多个盒子，
+  // 一次全铺出来等于把上万行 DOM 一次塞进页面。
+  const WORDS_GROUP_PAGE = 12;
+  // 生词卡页一次铺多少张。一万词全铺进去，光 innerHTML 解析就要十几秒。
+  const STUDY_CARD_PAGE = 60;
   const WORD_CATEGORIES_KEY = "cizhe.words.categories.v1";
   // 一个词最多挂几条标签。放在这里是因为 state 初始化时就会读词、归一标签，
   // 常量写在下面会撞上暂时性死区，整个词库被 try/catch 吞成空数组。
@@ -35,6 +47,16 @@
   // 更新日志的唯一数据源：发新版本时只在这张表最前面加一条，APP_VERSION 自动跟着走。
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
+    {
+      v: 59,
+      date: "2026-12-11",
+      title: "大词库不再卡，词库位置自己说了算",
+      items: [
+        { kind: "new", module: "词库", text: "已掌握页多了「词库存放位置」：可以随时把词库搬到浏览器数据库，也可以搬回来；词多到搬不回去时，按钮会说明原因" },
+        { kind: "improve", module: "词库", text: "词库超过三千个词会提醒一次（只提一次），不用等到写满才动手" },
+        { kind: "improve", module: "词库", text: "词汇页一次先铺 12 个盒子、每组 50 行，生词卡一次先铺 60 张——上万词也点得动，需要时再往下展开" }
+      ]
+    },
     {
       v: 58,
       date: "2026-12-11",
@@ -607,6 +629,8 @@
     viewTransitionBusy: false,
     search: "",
     studyIndex: 0,
+    // 非单张模式下一共铺了多少张卡片；筛选一变就回到第一屏。
+    studyLimit: STUDY_CARD_PAGE,
     candidates: [],
     // 视频里收到、还没确认入库的词。先攒着，用户回来再挑——扩展不应该替他决定收哪些。
     videoPending: loadVideoPending(),
@@ -643,8 +667,10 @@
     // 空 = 沿用整个筛选；type 决定 key 是分类名还是来源分组 key，两者相交。
     deckScope: "",
     deckScopeType: "category",
-    // 词库上限是一万多词，一次全铺进 DOM 会卡；每组先给 100 行，需要再点。
+    // 词库上限是一万多词，一次全铺进 DOM 会卡；每组先给一小批，需要再点。
     wordsLimits: {},
+    // 已经铺出去多少个分组（时间视图一天一组，盒子能有上百个）。
+    wordsGroupLimit: WORDS_GROUP_PAGE,
     books: {
       activeId: "",
       cache: new Map(),
@@ -847,6 +873,11 @@
     backupCancelButton: document.querySelector("#backupCancel"),
     backupCloseButton: document.querySelector("#backupCloseButton"),
     autoBackupNow: document.querySelector("#autoBackupNow"),
+    wordStoreCard: document.querySelector("#wordStoreCard"),
+    wordStoreNote: document.querySelector("#wordStoreNote"),
+    wordStoreBadge: document.querySelector("#wordStoreBadge"),
+    wordStoreSwitch: document.querySelector("#wordStoreSwitch"),
+    studyMore: document.querySelector("#studyMore"),
     editDialog: document.querySelector("#editDialog"),
     editForm: document.querySelector("#editForm"),
     editWordId: document.querySelector("#editWordId"),
@@ -2143,26 +2174,81 @@
     markLocalChange();
   }
 
+  function idbWordsDelete() {
+    const write = () => idbStore().then((db) => new Promise((resolve, reject) => {
+      let tx;
+      try {
+        tx = db.transaction(IDB_STORE, "readwrite");
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      tx.objectStore(IDB_STORE).delete(IDB_WORDS_KEY);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    }));
+    return idbWithRetry(write);
+  }
+
+  // 双向搬迁的唯一入口：写满时的自动搬、设置里的手动搬、以及搬回去，都走这里。
+  // 顺序永远是「新家落地 → 撤旧家标记 → 删旧副本」，中间断了最多是两份都在，
+  // 启动时 restoreWordsFromIdb 取并集，不会丢词。
+  function switchWordStore(target) {
+    const json = JSON.stringify(state.words);
+    if (target === "idb") {
+      if (state.wordStore === "idb") return Promise.resolve({ ok: true, moved: false });
+      if (!idbAvailable()) return Promise.resolve({ ok: false, reason: "no-idb" });
+      // 标记要能落地才敢删旧副本：标记写不进去（localStorage 一个字节都挤不出），
+      // 删了旧副本、刷新回来就是空词库。
+      try {
+        localStorage.setItem(WORD_STORE_KEY, "idb");
+      } catch {
+        return Promise.resolve({ ok: false, reason: "no-flag" });
+      }
+      return idbWordsPut(json).then(() => {
+        try { localStorage.removeItem(WORDS_KEY); } catch { /* 忽略 */ }
+        state.wordStore = "idb";
+        return { ok: true, moved: true, bytes: json.length * 2 };
+      }).catch((error) => {
+        try { localStorage.removeItem(WORD_STORE_KEY); } catch { /* 忽略 */ }
+        return { ok: false, reason: "idb-write", error };
+      });
+    }
+
+    if (state.wordStore !== "idb") return Promise.resolve({ ok: true, moved: false });
+    // UTF-16 每个字符两字节，是 localStorage 配额的实际算法。
+    const bytes = json.length * 2;
+    if (bytes > WORD_STORE_LOCAL_MAX_BYTES) {
+      return Promise.resolve({ ok: false, reason: "too-big", bytes });
+    }
+    try {
+      localStorage.setItem(WORDS_KEY, json);
+    } catch (error) {
+      return Promise.resolve({ ok: false, reason: isQuotaError(error) ? "quota" : "local-write" });
+    }
+    // 本地副本已经写回去了，这时才敢撤标记、删数据库里的那份。
+    try { localStorage.removeItem(WORD_STORE_KEY); } catch { /* 忽略 */ }
+    state.wordStore = "local";
+    idbWordsDelete().catch(() => {});
+    return Promise.resolve({ ok: true, moved: true, bytes });
+  }
+
   function moveWordStoreToIdb(json) {
     if (!idbAvailable()) {
       writeLocal(WORDS_KEY, json, "词库");
       return;
     }
-    // 标记要能落地才敢删旧副本：万一标记写不进去（比如 localStorage 一个字节都挤不出来），
-    // 删了旧副本、刷新回来就是空词库。
-    try {
-      localStorage.setItem(WORD_STORE_KEY, "idb");
-    } catch {
-      writeLocal(WORDS_KEY, json, "词库");
-      return;
-    }
-    state.wordStore = "idb";
-    idbWordsPut(json).then(() => {
-      try { localStorage.removeItem(WORDS_KEY); } catch { /* 忽略 */ }
-      showToast("词库已转存到浏览器数据库，不再受 5MB 限制", "", null, 8000);
-    }).catch(() => {
-      state.wordStore = "local";
-      try { localStorage.removeItem(WORD_STORE_KEY); } catch { /* 忽略 */ }
+    switchWordStore("idb").then((result) => {
+      if (result.ok) {
+        showToast("词库已转存到浏览器数据库，不再受 5MB 限制", "", null, 8000);
+        renderWordStoreCard();
+        return;
+      }
+      if (result.reason === "no-idb" || result.reason === "no-flag") {
+        writeLocal(WORDS_KEY, json, "词库");
+        return;
+      }
       showStorageBanner();
     });
   }
@@ -2555,6 +2641,12 @@
     }
   }
 
+  // 筛选一变，列表从头铺：否则换完筛选还停在「已展开到 300 张」的位置。
+  function resetStudyPaging() {
+    state.studyIndex = 0;
+    state.studyLimit = STUDY_CARD_PAGE;
+  }
+
   function renderStudy() {
     renderStudyCategoryOptions();
     renderStudyTagOptions();
@@ -2607,10 +2699,22 @@
     if (!focus) {
       state.studyIndex = 0;
       clearRevealTimer();
-      elements.wordGrid.innerHTML = visible.map(renderWordCard).join("");
+      // 一万词全铺进去，光 innerHTML 解析就要十几秒。先给 60 张，不够再点。
+      const limit = Math.max(STUDY_CARD_PAGE, Number(state.studyLimit) || STUDY_CARD_PAGE);
+      const shown = visible.slice(0, limit);
+      const rest = visible.length - shown.length;
+      elements.wordGrid.innerHTML = shown.map(renderWordCard).join("");
+      if (elements.studyMore) {
+        elements.studyMore.hidden = rest <= 0;
+        elements.studyMore.textContent = rest > 0
+          ? `再显示 ${Math.min(STUDY_CARD_PAGE, rest)} 张${rest > STUDY_CARD_PAGE ? `（还有 ${rest} 张）` : ""}`
+          : "";
+      }
       updateRevealControls();
       return;
     }
+
+    if (elements.studyMore) elements.studyMore.hidden = true;
 
     state.studyIndex = Math.min(Math.max(0, state.studyIndex), visible.length - 1);
     elements.wordGrid.innerHTML = renderWordCard(visible[state.studyIndex]);
@@ -2952,6 +3056,7 @@
 
   function resetWordsLimits() {
     state.wordsLimits = {};
+    state.wordsGroupLimit = WORDS_GROUP_PAGE;
   }
 
   function collectWordTags() {
@@ -3119,18 +3224,27 @@
     elements.wordsBigCount.textContent = visible.length.toLocaleString("zh-CN");
     syncWordsGroupByControl();
 
-    const blocks = wordsGroupBlocks(visible);
+    // 词一多，两处一起收：每组先铺 50 行而不是 100，盒子也只渲染前 12 个。
+    // 一万词按时间分组是「上百个盒子 × 每组上百行」，不收的话这张页面根本滚不动。
+    const crowded = visible.length > 2000;
+    const rowBase = crowded ? 50 : 100;
+    const allBlocks = wordsGroupBlocks(visible);
+    const groupLimit = Math.max(WORDS_GROUP_PAGE, Number(state.wordsGroupLimit) || WORDS_GROUP_PAGE);
+    const blocks = allBlocks.slice(0, groupLimit);
+    const groupsRest = allBlocks.length - blocks.length;
+
     elements.wordsGroups.innerHTML = blocks.map((group) => {
       const limitKey = wordsGroupKey(group.groupType, group.key);
-      const limit = Math.max(50, Number(state.wordsLimits[limitKey]) || 100);
+      const limit = Math.max(50, Number(state.wordsLimits[limitKey]) || rowBase);
       const ordered = group.words
         .slice()
         .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt));
       const shown = ordered.slice(0, limit);
       const rest = ordered.length - shown.length;
+      const step = Math.min(rowBase, rest || rowBase);
       const rows = shown.map(renderWordsRow).join("");
       const more = rest > 0
-        ? `<button class="words-more" type="button" data-words-more="${escapeHtml(limitKey)}" data-words-more-step="${100}">再显示 ${Math.min(100, rest)} 个${rest > 100 ? `（还有 ${rest} 个）` : ""}</button>`
+        ? `<button class="words-more" type="button" data-words-more="${escapeHtml(limitKey)}" data-words-more-step="${step}">再显示 ${step} 个${rest > step ? `（还有 ${rest} 个）` : ""}</button>`
         : "";
       // 未分类是兜底盒子，不给改名和删除；用户建的分类都能改、能删。
       const editable = group.groupType === "category" && group.key && group.key !== WORDS_UNCATEGORIZED_KEY;
@@ -3154,8 +3268,10 @@
           ${more}
         </section>
       `;
-    }).join("");
-    elements.wordsEmpty.hidden = blocks.length > 0;
+    }).join("") + (groupsRest > 0
+      ? `<button class="words-more words-groups-more" type="button" data-words-groups-more="${Math.min(WORDS_GROUP_PAGE, groupsRest)}">再看 ${Math.min(WORDS_GROUP_PAGE, groupsRest)} 组（还有 ${groupsRest} 组）</button>`
+      : "");
+    elements.wordsEmpty.hidden = allBlocks.length > 0;
   }
 
   function renderWordsRow(word) {
@@ -3562,6 +3678,7 @@
       if (viewName === "archive") {
         renderArchive();
         renderAutoBackups().catch(() => {});
+        renderWordStoreCard();
       }
       if (viewName === "words") renderWordsView();
       if (viewName === "books") {
@@ -7555,6 +7672,87 @@
       .join("");
   }
 
+  // ── 词库存放位置 ───────────────────────────────────────────────
+  // 不等 5MB 撞上来才搬：三千词就提示一次，卡片上的按钮一直在，想搬随时搬。
+  function wordStoreBytes() {
+    return JSON.stringify(state.words).length * 2;
+  }
+
+  function renderWordStoreCard() {
+    if (!elements.wordStoreNote || !elements.wordStoreSwitch) return;
+    const count = state.words.length;
+    const idb = state.wordStore === "idb";
+    const bytes = wordStoreBytes();
+    const mib = bytes / 1024 / 1024;
+    elements.wordStoreBadge.textContent = idb ? "数据库" : "本机";
+    elements.wordStoreBadge.classList.toggle("is-idb", idb);
+    elements.wordStoreNote.textContent = idb
+      ? `${count.toLocaleString("zh-CN")} 个词存在浏览器数据库里，受本机剩余空间限制，不再是 5MB。`
+      : `${count.toLocaleString("zh-CN")} 个词存在这台浏览器的 localStorage 里，已用约 ${mib.toFixed(1)}MB，上限约 5MB。`;
+
+    const button = elements.wordStoreSwitch;
+    if (idb) {
+      // 搬回来要重新挤进 5MB，词太多就不给按——按了也是白按。
+      const tooBig = bytes > WORD_STORE_LOCAL_MAX_BYTES;
+      button.textContent = "搬回 localStorage";
+      button.disabled = tooBig;
+      button.title = tooBig ? "词库已经超过 5MB 的一半多，搬回去会写不进去" : "词少的时候可以搬回去";
+    } else {
+      button.textContent = "搬到浏览器数据库";
+      button.disabled = !idbAvailable();
+      button.title = idbAvailable() ? "" : "这个浏览器不支持 IndexedDB";
+    }
+
+    const oldHint = elements.wordStoreCard?.querySelector(".word-store-hint");
+    if (oldHint) oldHint.remove();
+    if (!idb && count >= WORD_STORE_SUGGEST_AT) {
+      const hint = document.createElement("p");
+      hint.className = "word-store-hint";
+      hint.textContent = `词已经有 ${count.toLocaleString("zh-CN")} 个，离 5MB 上限不远了。搬到数据库后，整集扫词一次推进几百个也不会写不进去。`;
+      elements.wordStoreCard?.appendChild(hint);
+    }
+  }
+
+  async function switchWordStoreFromUi() {
+    const target = state.wordStore === "idb" ? "local" : "idb";
+    const button = elements.wordStoreSwitch;
+    if (button) button.disabled = true;
+    const result = await switchWordStore(target);
+    renderWordStoreCard();
+    if (result.ok) {
+      showToast(
+        target === "idb"
+          ? "词库已经搬到浏览器数据库，不再受 5MB 限制"
+          : "词库已经搬回 localStorage",
+        "", null, 7000
+      );
+      return;
+    }
+    const reasons = {
+      "no-idb": "这个浏览器不支持本地数据库，词库只能留在 localStorage",
+      "no-flag": "连存放位置的标记都写不进去，空间真的满了，先导出一份备份",
+      "idb-write": "数据库写入失败，词库还留在原处，没有改动",
+      "too-big": `词库约 ${(result.bytes / 1024 / 1024).toFixed(1)}MB，搬回 5MB 的 localStorage 会写不进去`,
+      quota: "localStorage 已经放不下这份词库了，还是留在数据库里吧",
+      "local-write": "写 localStorage 失败，词库还留在数据库里，没有改动"
+    };
+    showToast(reasons[result.reason] || "搬迁没成功，词库还留在原处");
+  }
+
+  // 词过三千时提醒一次。只在真的快装满时出现，用户不理就记下来，不再提第二遍。
+  function maybeSuggestWordStoreMove() {
+    if (state.wordStore === "idb") return;
+    if (state.words.length < WORD_STORE_SUGGEST_AT) return;
+    if (!idbAvailable()) return;
+    try {
+      if (localStorage.getItem(WORD_STORE_HINT_KEY)) return;
+      localStorage.setItem(WORD_STORE_HINT_KEY, "1");
+    } catch {
+      return;
+    }
+    showToast("词库快到 localStorage 的上限了，建议搬到浏览器数据库", "搬过去", switchWordStoreFromUi, 12000);
+  }
+
   // 导入与恢复都先问一句「合并还是替换」，不再一言不合覆盖整个词库。
   function openBackupDialog(words, meta = {}) {
     pendingBackup = { words, meta };
@@ -7714,7 +7912,7 @@
 
     elements.searchInput.addEventListener("input", (event) => {
       state.search = event.target.value;
-      state.studyIndex = 0;
+      resetStudyPaging();
       renderStudy();
     });
 
@@ -7724,20 +7922,20 @@
       state.studyStarred = false;
       state.studyCategory = "all";
       state.studyStatus = "active";
-      state.studyIndex = 0;
+      resetStudyPaging();
       elements.searchInput.value = "";
       renderStudy();
     });
 
     elements.studyTagFilter?.addEventListener("change", () => {
       state.studyTag = elements.studyTagFilter.value;
-      state.studyIndex = 0;
+      resetStudyPaging();
       renderStudy();
     });
 
     elements.studyCategoryFilter?.addEventListener("change", () => {
       state.studyCategory = elements.studyCategoryFilter.value || "all";
-      state.studyIndex = 0;
+      resetStudyPaging();
       renderStudy();
     });
 
@@ -7748,7 +7946,7 @@
       const next = button.dataset.studyStatus === "known" ? "known" : "active";
       if (next === state.studyStatus) return;
       state.studyStatus = next;
-      state.studyIndex = 0;
+      resetStudyPaging();
       renderStudy();
     });
 
@@ -7781,11 +7979,16 @@
 
     elements.studyStarredFilter?.addEventListener("click", () => {
       state.studyStarred = !state.studyStarred;
-      state.studyIndex = 0;
+      resetStudyPaging();
       renderStudy();
     });
 
     elements.loadDemoButton.addEventListener("click", loadDemoWords);
+
+    elements.studyMore?.addEventListener("click", () => {
+      state.studyLimit = (Number(state.studyLimit) || STUDY_CARD_PAGE) + STUDY_CARD_PAGE;
+      renderStudy();
+    });
 
     elements.bookShelf.addEventListener("click", (event) => {
       const button = event.target.closest("[data-book-open]");
@@ -8321,6 +8524,13 @@
     });
 
     elements.wordsGroups?.addEventListener("click", (event) => {
+      const groupsMore = event.target.closest("[data-words-groups-more]");
+      if (groupsMore) {
+        state.wordsGroupLimit = (Number(state.wordsGroupLimit) || WORDS_GROUP_PAGE)
+          + (Number(groupsMore.dataset.wordsGroupsMore) || WORDS_GROUP_PAGE);
+        renderWordsView();
+        return;
+      }
       const button = event.target.closest("[data-words-more]");
       if (!button) return;
       const key = button.dataset.wordsMore;
@@ -8421,6 +8631,10 @@
       }
     });
 
+    elements.wordStoreSwitch?.addEventListener("click", () => {
+      switchWordStoreFromUi().catch(() => showToast("搬迁没成功，词库还留在原处"));
+    });
+
     elements.autoBackupList?.addEventListener("click", (event) => {
       const button = event.target.closest("[data-backup-restore]");
       if (!button) return;
@@ -8512,6 +8726,9 @@
     ensurePersistentStorage().then(() => reportStorageUsage());
     runAutoBackupIfDue().catch(() => {});
     renderAutoBackups().catch(() => {});
+    renderWordStoreCard();
+    // 三千词这道线只在真超了的那一次提醒，而且等首屏铺完再提，不跟过场动画抢帧。
+    window.setTimeout(maybeSuggestWordStoreMove, 2600);
     initAccount();
   })();
 })();

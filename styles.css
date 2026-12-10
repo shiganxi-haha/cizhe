@@ -2406,6 +2406,13 @@ main {
   color: var(--green);
 }
 
+/* 生词卡页的「再显示」在栅格下面，占满一行，别贴着最后一排卡片。 */
+.study-more {
+  margin-top: 18px;
+  padding: 12px;
+  font-size: 12px;
+}
+
 .words-tag-input:focus {
   border-color: var(--green);
   outline: none;
@@ -2789,6 +2796,72 @@ main {
   margin: 0;
   color: var(--faint);
   font-size: 12px;
+  line-height: 1.6;
+}
+
+/* 词库存放位置：跟自动备份同一种卡片，只是多一个状态角标和一个动作按钮。 */
+.word-store {
+  margin-top: 14px;
+  padding: 22px 25px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+.word-store-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.word-store-copy strong {
+  font-size: 13px;
+}
+
+.word-store-copy p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.word-store-badge {
+  flex: 0 0 auto;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--faint);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.word-store-badge.is-idb {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  color: var(--accent);
+}
+
+.word-store-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.word-store-actions .small-text-button[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 词多时提醒一次搬家：这行只在需要时出现，不占常驻空间。 */
+.word-store-hint {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 11.5px;
   line-height: 1.6;
 }
 

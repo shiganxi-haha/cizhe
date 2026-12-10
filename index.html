@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=58">
+  <link rel="stylesheet" href="./styles.css?v=59">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -362,6 +362,7 @@
         </div>
 
         <div class="word-grid" id="wordGrid" aria-live="polite"></div>
+        <button class="words-more study-more" type="button" id="studyMore" hidden></button>
 
         <div class="empty-state" id="studyEmpty" hidden>
           <div class="empty-illustration" aria-hidden="true">
@@ -689,6 +690,19 @@
             <button class="small-text-button" type="button" id="autoBackupNow">立即备份</button>
           </div>
           <div class="auto-backup-list" id="autoBackupList"></div>
+        </section>
+
+        <section class="word-store" id="wordStoreCard">
+          <div class="word-store-head">
+            <div class="word-store-copy">
+              <strong>词库存放位置</strong>
+              <p id="wordStoreNote">正在读取…</p>
+            </div>
+            <span class="word-store-badge" id="wordStoreBadge">本机</span>
+          </div>
+          <div class="word-store-actions">
+            <button class="small-text-button" type="button" id="wordStoreSwitch">搬到浏览器数据库</button>
+          </div>
         </section>
       </section>
 
@@ -1488,10 +1502,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=58"></script>
-  <script src="./cloud.config.js?v=58"></script>
-  <script src="./vendor/cloud-adapter.js?v=58"></script>
-  <script src="./app.js?v=58"></script>
-  <script src="./vendor/onboard.js?v=58"></script>
+  <script src="./vendor/supabase.js?v=59"></script>
+  <script src="./cloud.config.js?v=59"></script>
+  <script src="./vendor/cloud-adapter.js?v=59"></script>
+  <script src="./app.js?v=59"></script>
+  <script src="./vendor/onboard.js?v=59"></script>
 </body>
 </html>
