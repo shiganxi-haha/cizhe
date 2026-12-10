@@ -1825,6 +1825,13 @@ main {
   letter-spacing: 0.04em;
 }
 
+/* 页眉/页码判定：灰一点的底，跟「已更正」的绿标区分开，别让人以为是好事。 */
+.candidate-badge.is-chrome {
+  background: var(--surface-soft);
+  color: var(--faint);
+  border: 1px solid var(--line);
+}
+
 .candidate-context {
   display: -webkit-box;
   margin: 4px 0 8px;

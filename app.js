@@ -48,6 +48,15 @@
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
     {
+      v: 61,
+      date: "2026-12-11",
+      title: "拍照导入：页眉和页码不再混进候选",
+      items: [
+        { kind: "improve", module: "导入", text: "词表页顶端的章名（Chapter 3 · The Heart）、底端的页码会自动不勾选，并标上「页眉/页码」，候选区一下子少掉四五条" },
+        { kind: "improve", module: "导入", text: "想收回来就点「全选」；整页都像目录时判据会自动退让，不会把真词划走" }
+      ]
+    },
+    {
       v: 60,
       date: "2026-12-11",
       title: "同步出错时有退路：用云端那一版覆盖本机",
@@ -424,6 +433,15 @@
     where's which while who who's whom why why's with won't would wouldn't you you'd you'll you're
     you've your yours yourself yourselves also may might must shall will upon among within without
     one two three four five six seven eight nine ten us use used using per via etc
+  `.trim().split(/\s+/));
+
+  // 词表页顶端/底端会印 running head 与页码（「Chapter 3 · The Heart」「Page 42」），
+  // 扫成候选就得多点五下去掉。这些词只在页首/页尾那两行里当页眉信号用，
+  // 正文中间出现 page / chapter 一律不动。
+  const CHROME_LINE_WORDS = new Set(`
+    page pages chapter chap unit units lesson lessons section sections part parts book volume vol
+    appendix module topic vocabulary word words list exercise exercises grade level total score
+    date name class number review contents index answer answers key practice test quiz
   `.trim().split(/\s+/));
 
   const BUILT_IN_MEANINGS = {
@@ -4588,6 +4606,36 @@
       .trim();
   }
 
+  // 一张词表页的页眉/页码长得有共性：字少（≤8 个词）、带页码数字，或者含 chapter / unit /
+  // page 这类页眉词，或者整行大写（书页顶部的书名/章名）。
+  function isChromeLine(line) {
+    const text = String(line || "").trim();
+    if (!text || text.length > 90) return false;
+    const words = text.match(/[A-Za-z]+/g) || [];
+    if (!words.length || words.length > 8) return false;
+    const lower = words.map((word) => word.toLowerCase());
+    const hasNumber = /\d/.test(text);
+    const hasChromeWord = lower.some((word) => CHROME_LINE_WORDS.has(word));
+    const mostlyCaps = words.filter((word) => word.length > 1 && word === word.toUpperCase()).length / words.length >= 0.6;
+    return hasNumber || hasChromeWord || mostlyCaps;
+  }
+
+  // 只扫首两行与末两行；行数少于 6 的不碰——一张六词小卡片整张都会被判成页眉。
+  function findChromeKeys(text) {
+    const lines = String(text || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    if (lines.length < 6) return new Set();
+    const marked = new Set();
+    const edges = [lines[0], lines[1], lines[lines.length - 2], lines[lines.length - 1]];
+    for (const line of edges) {
+      if (!line || !isChromeLine(line)) continue;
+      (line.match(/[A-Za-z]+(?:[’'-][A-Za-z]+)*/g) || []).forEach((word) => {
+        const key = normalizeEnglishToken(word).toLowerCase();
+        if (key) marked.add(key);
+      });
+    }
+    return marked;
+  }
+
   function extractCandidates(text, source, options = {}) {
     const wordList = Boolean(options.wordList);
     const minLength = wordList ? 2 : 3;
@@ -4595,6 +4643,9 @@
     const tokenRegex = /[A-Za-z]+(?:[’'-][A-Za-z]+)*/g;
     // 去重只比「单词卡」（state.words），不跟词书比：词书里的词没进卡之前就该被提出来。
     const existing = new Set(state.words.map((word) => word.term.toLowerCase()));
+    // 页眉/页码只在词表样文本上判断：散文的首末行就是正文，按「字少」当页眉会误伤。
+    // 粘贴路径不传 wordList，这里用同一套判据补上（只影响勾选，不改候选集合）。
+    const chromeKeys = (wordList || looksLikeWordList(text)) ? findChromeKeys(text) : new Set();
     const found = new Map();
     // 被跳过的词按「词」算，不按出现次数算：同一词在页面上出现三次，也只算一个已在卡里。
     const skippedKeys = new Set();
@@ -4630,12 +4681,23 @@
         context: getContextSentence(text, match.index, match[0].length),
         example: "",
         exampleZh: "",
-        selected: true,
+        // 页首/页尾那一行里出现的词默认不勾：用户要背的是词表，不是章名和页码。
+        chrome: chromeKeys.has(key),
+        selected: !chromeKeys.has(key),
         existing: false
       });
     }
 
     const all = [...found.values()];
+    // 判据误伤整页时（比如整页都是「大写短行 + 词」的清单）不要一口气划掉一半：
+    // 占候选四成以上就全退回勾选，交给人工，宁可多点几下也不要把真词静默丢掉。
+    if (all.length >= 6 && all.filter((item) => item.chrome).length > all.length * 0.4) {
+      all.forEach((item) => {
+        item.chrome = false;
+        item.selected = true;
+      });
+    }
+    const chromeCount = all.filter((item) => item.chrome).length;
     const candidates = all.slice(0, limit);
     // 识别统计要和候选一起交给界面：字数为 0 说明 OCR 本身没读出东西，
     // 跳过数很大说明是单词卡去重——两种情况用户都只看到「几个词」，需要能分辨。
@@ -4646,6 +4708,7 @@
       found: all.length,
       skipped: skippedKeys.size,
       skippedTerms,
+      chrome: chromeCount,
       overLimit: Math.max(0, all.length - limit)
     };
     state.skipOpen = false;
@@ -4667,6 +4730,7 @@
     if (skippedKeys.size) bits.push(`${skippedKeys.size} 个已在单词卡`);
     bits.push(`新词 ${candidates.length} 个`);
     if (all.length > limit) bits.push(`另有 ${all.length - limit} 个超出单次上限`);
+    if (chromeCount) bits.push(`${chromeCount} 个页眉/页码已自动划掉`);
     showToast(bits.join("，"), "", null, 6000);
 
     state.candidates = candidates;
@@ -4703,6 +4767,7 @@
             <strong class="candidate-word">${escapeHtml(candidate.term)}</strong>
             <span class="candidate-tags">
               ${candidate.corrected ? `<span class="candidate-badge">已更正</span>` : ""}
+              ${candidate.chrome ? `<span class="candidate-badge is-chrome">页眉/页码</span>` : ""}
               <span class="candidate-count">${candidate.count > 1 ? `出现 ${candidate.count} 次` : ""}</span>
               ${candidate.origin ? `<span class="candidate-origin">${escapeHtml(candidate.origin)}</span>` : ""}
             </span>
@@ -4735,6 +4800,7 @@
       // 识别 6 个、83 个已在卡里，和识别 6 个、什么都没认出，是两件事。
       const parts = [`识别到 ${stats.identified} 个词`, `新词 ${state.candidates.length} 个`];
       if (stats.skipped) parts.push(`已在单词卡 ${stats.skipped} 个`);
+      if (stats.chrome) parts.push(`页眉/页码 ${stats.chrome} 个未勾选`);
       if (stats.overLimit) parts.push(`超出上限 ${stats.overLimit} 个`);
       parts.push(`已选 ${selected} 个`);
       if (!state.candidates.length) parts.push(`原文 ${stats.chars} 个字`);
