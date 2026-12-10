@@ -20,6 +20,15 @@
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
     {
+      v: 54,
+      date: "2026-12-10",
+      title: "「怎么只有几个词」说清楚了",
+      items: [
+        { kind: "improve", module: "导入", text: "候选区会写明有几个词已在词库，点「看看是哪些」能展开列出，不再只留一个数字" },
+        { kind: "improve", module: "导入", text: "被词库全部跳过、或一个词都没提出来时，也把识别到的字数摆出来，一眼分清是照片没读出来还是都重复了" }
+      ]
+    },
+    {
       v: 53,
       date: "2026-12-10",
       title: "手机上也能按天看词",
@@ -541,6 +550,9 @@
     studyIndex: 0,
     candidates: [],
     candidateSource: "粘贴文本",
+    // 上一次提取的统计（识别字数 / 新词数 / 已在词库数），用来解释「怎么只有几个词」。
+    extractStats: null,
+    skipOpen: false,
     // 导入时选的分类：这批词一起归到这个盒子里，"" = 未分类。
     candidateCategory: "",
     archiveFilter: "known",
@@ -641,6 +653,7 @@
     candidateSection: document.querySelector("#candidateSection"),
     candidateList: document.querySelector("#candidateList"),
     candidateSummary: document.querySelector("#candidateSummary"),
+    candidateSkip: document.querySelector("#candidateSkip"),
     toggleAllCandidatesButton: document.querySelector("#toggleAllCandidatesButton"),
     addCandidatesButton: document.querySelector("#addCandidatesButton"),
     generateCandidatesAIButton: document.querySelector("#generateCandidatesAIButton"),
@@ -4093,6 +4106,9 @@
     const existing = new Set(state.words.map((word) => word.term.toLowerCase()));
     const found = new Map();
     let skippedExisting = 0;
+    // 被词库跳过的词原来只在 toast 里留个数字，用户看到「只识别出 6 个」会以为识别失败。
+    // 这里存下来，候选区可以展开看是哪几个；上限 200 条足够说明问题。
+    const skippedTerms = [];
     let match;
 
     while ((match = tokenRegex.exec(text)) !== null) {
@@ -4103,6 +4119,7 @@
       if (!wordList && STOP_WORDS.has(key)) continue;
       if (existing.has(key)) {
         skippedExisting += 1;
+        if (skippedTerms.length < 200) skippedTerms.push(original);
         continue;
       }
 
@@ -4126,12 +4143,26 @@
 
     const all = [...found.values()];
     const candidates = all.slice(0, limit);
+    // 识别统计要和候选一起交给界面：字数为 0 说明 OCR 本身没读出东西，
+    // 跳过数很大说明是词库去重——两种情况用户都只看到「几个词」，需要能分辨。
+    state.extractStats = {
+      chars: text.replace(/\s+/g, "").length,
+      found: all.length,
+      skipped: skippedExisting,
+      skippedTerms,
+      overLimit: Math.max(0, all.length - limit)
+    };
+    state.skipOpen = false;
     if (!candidates.length) {
-      showToast(skippedExisting ? `识别到的词都已在词库里（${skippedExisting} 个）` : "没有发现新的英文单词，试试换一段文本");
+      showToast(skippedExisting ? `识别到的词都已在词库里（${skippedExisting} 个）` : "没有发现新的英文单词，试试换一段文本", "", null, 6000);
+      // 全是旧词时也把候选区打开：让「为什么是 0 个」有地方可看。
+      state.candidates = [];
+      renderCandidates();
+      elements.candidateSection.hidden = false;
       return;
     }
     if (all.length > limit || skippedExisting) {
-      const parts = [`识别 ${all.length + skippedExisting} 个词`, `收入 ${candidates.length} 个`];
+      const parts = [`识别 ${all.length + skippedExisting} 个词`, `新增 ${candidates.length} 个`];
       if (all.length > limit) parts.push(`另有 ${all.length - limit} 个超出单次上限`);
       if (skippedExisting) parts.push(`${skippedExisting} 个已在词库`);
       showToast(parts.join("，"), "", null, 6000);
@@ -4191,7 +4222,29 @@
 
   function updateCandidateSummary() {
     const selected = state.candidates.filter((candidate) => candidate.selected).length;
-    elements.candidateSummary.textContent = `发现 ${state.candidates.length} 个词，已选 ${selected} 个`;
+    const stats = state.extractStats;
+    if (!stats) {
+      elements.candidateSummary.textContent = `发现 ${state.candidates.length} 个词，已选 ${selected} 个`;
+    } else {
+      // 只有「被跳过」或「一个都没提出来」时才把识别字数摆出来：
+      // 正常导入时这行保持干净，出问题时这行就是唯一能分辨是 OCR 还是去重的线索。
+      const parts = [`发现 ${state.candidates.length} 个词`, `已选 ${selected} 个`];
+      if (stats.skipped) parts.push(`已在词库 ${stats.skipped} 个`);
+      if (stats.overLimit) parts.push(`超出上限 ${stats.overLimit} 个`);
+      if (!state.candidates.length) parts.push(`识别到 ${stats.chars} 个字`);
+      const toggle = stats.skipped
+        ? ` <button class="candidate-skip-toggle" type="button" data-skip-toggle>${state.skipOpen ? "收起" : "看看是哪些"}</button>`
+        : "";
+      elements.candidateSummary.innerHTML = `${escapeHtml(parts.join(" · "))}${toggle}`;
+    }
+    const canOpen = Boolean(stats && stats.skipped);
+    if (elements.candidateSkip) {
+      elements.candidateSkip.hidden = !(canOpen && state.skipOpen);
+      elements.candidateSkip.innerHTML = canOpen && state.skipOpen
+        ? `<p>这些词已经在词库里（含已移除的），所以没有重复列出来。想重新背，去词库把它们放回生词卡。</p>
+           <div class="candidate-skip-terms">${(stats.skippedTerms || []).map((term) => `<span>${escapeHtml(term)}</span>`).join("")}</div>`
+        : "";
+    }
     elements.addCandidatesButton.disabled = selected === 0 || state.aiBusy;
     elements.generateCandidatesAIButton.disabled = selected === 0 || state.aiBusy;
     elements.toggleAllCandidatesButton.disabled = state.aiBusy;
@@ -7230,6 +7283,12 @@
         return;
       }
       extractCandidates(text, elements.sourceInput.value.trim() || "粘贴文本");
+    });
+
+    elements.candidateSummary.addEventListener("click", (event) => {
+      if (!event.target.closest("[data-skip-toggle]")) return;
+      state.skipOpen = !state.skipOpen;
+      updateCandidateSummary();
     });
 
     elements.candidateList.addEventListener("change", (event) => {

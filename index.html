@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=53">
+  <link rel="stylesheet" href="./styles.css?v=54">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -575,6 +575,9 @@
               <button class="primary-button" id="addCandidatesButton" disabled>加入词库</button>
             </div>
           </div>
+          <!-- 被词库跳过的词表放在标题下面：它一展开能有几十个标签，
+               挤在标题右侧会把「加入词库」压成竖排。 -->
+          <div class="candidate-skip" id="candidateSkip" hidden></div>
           <div class="proofread-bar" id="proofreadBar" hidden>
             <div class="proofread-copy">
               <span class="proofread-icon" aria-hidden="true">
@@ -1471,10 +1474,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=53"></script>
-  <script src="./cloud.config.js?v=53"></script>
-  <script src="./vendor/cloud-adapter.js?v=53"></script>
-  <script src="./app.js?v=53"></script>
-  <script src="./vendor/onboard.js?v=53"></script>
+  <script src="./vendor/supabase.js?v=54"></script>
+  <script src="./cloud.config.js?v=54"></script>
+  <script src="./vendor/cloud-adapter.js?v=54"></script>
+  <script src="./app.js?v=54"></script>
+  <script src="./vendor/onboard.js?v=54"></script>
 </body>
 </html>

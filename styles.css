@@ -1505,6 +1505,12 @@ main {
   margin-bottom: 20px;
 }
 
+/* 左列允许收缩，长标题/长统计不会把右边的按钮挤成竖排。 */
+.candidate-heading > div:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .candidate-heading h2 {
   margin: 0;
   font-family: var(--serif);
@@ -1520,8 +1526,50 @@ main {
 
 .candidate-heading-actions {
   display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+
+/* 「已在词库 N 个」后面那个展开按钮：平时是行内小字，点开才露出被跳过的词表。 */
+.candidate-skip-toggle {
+  padding: 0 0 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--coral-deep);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.candidate-skip {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-soft);
+}
+
+.candidate-skip p {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.candidate-skip-terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.candidate-skip-terms span {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--faint);
+  font-size: 11px;
 }
 
 .ai-generate-bar {
