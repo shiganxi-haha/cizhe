@@ -29,6 +29,18 @@
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
     {
+      v: 57,
+      date: "2026-12-11",
+      title: "整集扫词",
+      items: [
+        { kind: "new", module: "词库", text: "扩展的视频菜单里多了「收本集生词」：扫一遍整条字幕轨，把这一集出现的词按出现次数排好递过来" },
+        { kind: "improve", module: "词库", text: "候选区每行写「出现 N 次」和第一次出现的时间点，先挑高频的收" },
+        { kind: "improve", module: "词库", text: "同一个词的不同形态不重复收：studies 认出卡里的 study，diagnoses 也认得出 diagnosis" },
+        { kind: "fix", module: "词库", text: "视频递来的词处理完就从待办队列里清掉，不会每次打开词库都把同一批重递一遍" },
+        { kind: "fix", module: "词库", text: "在别的标签页点「挑一下」也一定会切到导入页，不再因为词库页在后台而停在原处" }
+      ]
+    },
+    {
       v: 56,
       date: "2026-12-11",
       title: "看视频时顺手收词",
@@ -1957,7 +1969,12 @@
     }
   }
 
+  // 词库原形索引的缓存，词库一变就作废。声明放在这里而不是用它的地方，
+  // 免得 saveWords 在顶层初始化阶段被调到、撞上暂时性死区。
+  let lemmaIndexCache = null;
+
   function saveWords() {
+    lemmaIndexCache = null;
     if (writeLocal(WORDS_KEY, JSON.stringify(state.words), "词库")) scheduleAutoBackup();
     markLocalChange();
   }
@@ -3335,7 +3352,11 @@
       && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
 
-  function setView(viewName) {
+  function setView(viewName, options) {
+    // instant：不要过场动画，直接切。过场用 startViewTransition 实现，它的回调要等
+    // 一次真实渲染才执行——标签页在后台（比如视频那边点「挑一下」把词送来时人还在
+    // 另一个标签页）帧被挂起，回调就一直不跑，页面上看就是「点了没反应」。
+    const instant = Boolean(options && options.instant);
     const apply = () => {
       state.currentView = viewName;
       // 离开生词卡就把倒数停掉：留到下次进来时由 renderStudy 重新开始。
@@ -3368,7 +3389,7 @@
       return;
     }
 
-    if (!canAnimateView() || state.viewTransitionBusy) {
+    if (instant || !canAnimateView() || state.viewTransitionBusy) {
       apply();
       return;
     }
@@ -5712,13 +5733,88 @@
       videoId: String(raw.videoId || "").trim().slice(0, 48),
       at: Number.isFinite(at) && at > 0 ? Math.round(at) : 0,
       mode: raw.mode === "scan" ? "scan" : "click",
-      count: 1
+      // 整集扫词时同一个词可能出现很多次，次数是「值不值得收」最有用的信号。
+      count: Number.isFinite(raw.count) && raw.count > 1 ? Math.min(Math.round(raw.count), 999) : 1
     };
   }
 
+  // 词形还原：只用来判断「是不是同一个词」，规则比扩展那份更保守——
+  // 宁可漏判（多收一个），也不能把两个不同的词并成一个。
+  // 返回候选原形：used → ["us", "use"]，由调用方看哪个真的在库里。
+  function videoLemmaCandidates(term) {
+    let w = normalizeBookTerm(term).replace(/'s$/, "");
+    if (!w) return [];
+    const IRREGULAR = {
+      am: "be", is: "be", are: "be", was: "be", were: "be", been: "be", being: "be",
+      has: "have", had: "have", having: "have", does: "do", did: "do", done: "do",
+      goes: "go", went: "go", gone: "go", says: "say", said: "say",
+      makes: "make", made: "make", takes: "take", took: "take", taken: "take",
+      children: "child", men: "man", women: "woman", people: "person",
+      feet: "foot", teeth: "tooth", mice: "mouse", data: "datum"
+    };
+    if (IRREGULAR[w]) return [IRREGULAR[w]];
+    if (w.length <= 3) return [w];
+    if (/ing$/.test(w) && w.length > 4) {
+      const base = w.slice(0, -3);
+      if (/([b-df-hj-np-tv-z])\1$/.test(base) && base.length > 3) return [base.slice(0, -1)];
+      return [base, base + "e"];
+    }
+    if (/ied$/.test(w)) return [w.slice(0, -3) + "y"];
+    if (/ed$/.test(w) && w.length > 3 && !/eed$/.test(w)) {
+      const base = w.slice(0, -2);
+      if (/([b-df-hj-np-tv-z])\1$/.test(base) && base.length > 3) return [base.slice(0, -1)];
+      return [base, base + "e"];
+    }
+    if (/ies$/.test(w) && w.length > 4) return [w.slice(0, -3) + "y"];
+    if (/(ss|us|is)$/.test(w)) return [w];
+    if (/(ches|shes|sses|xes|zes)$/.test(w)) return [w.slice(0, -2)];
+    // 医学词里大量希腊式复数：diagnoses / analyses / prognoses / crises，
+    // 单数不是简单去掉 s，而是 es → is。这条只加候选，命中还得库里真有。
+    if (/[^aeiou]es$/.test(w) && w.length > 5) {
+      const stem = w.slice(0, -2);
+      return [w.slice(0, -1), stem, stem + "is"];
+    }
+    if (/s$/.test(w) && w.length > 4) return [w.slice(0, -1)];
+    return [w];
+  }
+
+  // 词库原形索引：studies 也要能命中 study。词库一变就作废重算。
+  // 两趟走：先铺精确词（study 命中 study），再补原形（studies 也能命中 study），
+  // 这样「库里既有 study 又有 studies」时，精确的那个不会被原形抢走。
+  function libraryLemmaIndex() {
+    if (lemmaIndexCache) return lemmaIndexCache;
+    const index = new Map();
+    const exact = [];
+    state.words.forEach((word) => {
+      const key = normalizeBookTerm(word.term);
+      if (!key) return;
+      if (index.has(key)) return;
+      index.set(key, word);
+      exact.push(key);
+    });
+    exact.forEach((key) => {
+      videoLemmaCandidates(key).forEach((lemma) => {
+        if (lemma && !index.has(lemma)) index.set(lemma, index.get(key));
+      });
+    });
+    lemmaIndexCache = index;
+    return index;
+  }
+
+  // 双向匹配：词库侧展开成原形（库里是 studies、来的是 study 也能命中），
+  // 来的词也展开成原形（库里是 study、来的是 studies 也能命中）。
   function findVideoDuplicate(term) {
+    const index = libraryLemmaIndex();
     const key = normalizeBookTerm(term);
-    return state.words.find((word) => normalizeBookTerm(word.term) === key) || null;
+    if (!key) return null;
+    const direct = index.get(key);
+    if (direct) return direct;
+    const candidates = videoLemmaCandidates(term);
+    for (let i = 0; i < candidates.length; i += 1) {
+      const hit = index.get(candidates[i]);
+      if (hit) return hit;
+    }
+    return null;
   }
 
   function addVideoWords(items) {
@@ -5777,8 +5873,14 @@
       // 扫一整集时这是判断「值不值得收」最有用的信号，比重复排 20 条有用。
       const sameTerm = accepted.find((entry) => normalizeBookTerm(entry.term) === termKey);
       if (sameTerm) {
-        if (item.mode === "scan") sameTerm.count = (sameTerm.count || 1) + 1;
-        else result.skipped.push({ id: item.id, term: item.term, reason: "dup" });
+        if (item.mode === "scan") {
+          sameTerm.count = Math.min((sameTerm.count || 1) + (item.count || 1), 999);
+          // 合并掉的这条也得回给扩展：它的 id 要能从队列里删掉，
+          // 否则每次打开词库都会把同一批重递一遍。
+          result.skipped.push({ id: item.id, term: item.term, reason: "merged" });
+        } else {
+          result.skipped.push({ id: item.id, term: item.term, reason: "dup" });
+        }
         return;
       }
       accepted.push(item);
@@ -5884,22 +5986,23 @@
     refreshCategorySelect(elements.candidateCategory, state.candidateCategory);
     renderCandidates();
     elements.candidateSection.hidden = false;
-    setView("import");
+    // 直接切，不走过渡：这个面板可能是在后台标签页里被点开的（视频那边送来一批词），
+    // 过场动画在后台会被挂起，页面上就成了「点了没反应」。
+    setView("import", { instant: true });
     requestAnimationFrame(() => {
       elements.candidateSection.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   }
 
   // 扩展拿这个查「哪些词已经在卡里」，用来把字幕里已收的词标灰。
+  // 走的是和入库同一套词形匹配：字幕里的 running 也能认出卡里的 run。
   function lookupVideoTerms(data) {
     const terms = Array.isArray(data.terms) ? data.terms.slice(0, 800) : [];
-    const index = new Map();
-    state.words.forEach((word) => index.set(normalizeBookTerm(word.term), word));
     const known = {};
     terms.forEach((raw) => {
       const term = String(raw || "").trim();
       if (!term || known[term]) return;
-      const word = index.get(normalizeBookTerm(term));
+      const word = findVideoDuplicate(term);
       if (word) known[term] = word.status;
     });
     return known;
