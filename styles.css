@@ -1571,6 +1571,24 @@ main {
   line-height: 1.45;
 }
 
+.ai-generate-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.ai-generate-bar .text-button {
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 11px;
+}
+
+.ai-generate-bar .text-button:disabled {
+  color: var(--faint);
+  cursor: not-allowed;
+}
+
 .ai-generate-bar .secondary-button {
   flex: 0 0 auto;
   min-height: 40px;
@@ -3633,8 +3651,27 @@ main {
     flex-direction: column;
   }
 
+  .ai-generate-actions {
+    width: 100%;
+    /* 两个按钮各占一半。用 flex + width:100% 会把后一个挤成一条，中文字直接竖排。 */
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
   .ai-generate-bar .secondary-button {
     width: 100%;
+  }
+
+  .ai-generate-bar .text-button {
+    /* 窄屏两个按钮并排，纯文字按钮看不出边界，补一圈淡边框并居中 */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
   }
 
   .archive-heading {

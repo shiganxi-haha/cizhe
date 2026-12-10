@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=50">
+  <link rel="stylesheet" href="./styles.css?v=51">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -603,9 +603,14 @@
                 <p id="candidateAiStatus">为所选单词补充中文释义、英文例句和中文翻译。</p>
               </div>
             </div>
-            <button class="secondary-button" id="generateCandidatesAIButton" disabled>
-              生成所选单词
-            </button>
+            <div class="ai-generate-actions">
+              <button class="text-button" type="button" id="fillMeaningsButton" hidden>
+                补全释义
+              </button>
+              <button class="secondary-button" id="generateCandidatesAIButton" disabled>
+                生成所选单词
+              </button>
+            </div>
           </div>
           <div class="candidate-list" id="candidateList"></div>
           <p class="candidate-footnote">AI 生成的内容会先显示在预览中，加入词库后仍可手动修改。</p>
@@ -1459,10 +1464,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=50"></script>
-  <script src="./cloud.config.js?v=50"></script>
-  <script src="./vendor/cloud-adapter.js?v=50"></script>
-  <script src="./app.js?v=50"></script>
-  <script src="./vendor/onboard.js?v=50"></script>
+  <script src="./vendor/supabase.js?v=51"></script>
+  <script src="./cloud.config.js?v=51"></script>
+  <script src="./vendor/cloud-adapter.js?v=51"></script>
+  <script src="./app.js?v=51"></script>
+  <script src="./vendor/onboard.js?v=51"></script>
 </body>
 </html>

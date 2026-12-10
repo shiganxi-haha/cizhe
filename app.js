@@ -20,6 +20,15 @@
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
     {
+      v: 51,
+      date: "2026-12-10",
+      title: "导入后释义一次补齐",
+      items: [
+        { kind: "fix", module: "导入", text: "导入后自动补中文释义不再只补前 24 个，一批多少就补多少" },
+        { kind: "improve", module: "导入", text: "补全时显示进度；翻译接口限流或超时会停下说明，点「补全释义」可以接着补" }
+      ]
+    },
+    {
       v: 50,
       date: "2026-12-10",
       title: "四角框能自己找页边",
@@ -558,6 +567,8 @@
     ocrWorker: null,
     ocrRunning: false,
     aiBusy: false,
+    // 候选释义的自动补全状态：{} 表示没在跑，跑起来后带 done / total / limited。
+    meaningFill: null,
     review: {
       running: false,
       queued: false,
@@ -611,6 +622,7 @@
     toggleAllCandidatesButton: document.querySelector("#toggleAllCandidatesButton"),
     addCandidatesButton: document.querySelector("#addCandidatesButton"),
     generateCandidatesAIButton: document.querySelector("#generateCandidatesAIButton"),
+    fillMeaningsButton: document.querySelector("#fillMeaningsButton"),
     candidateAiStatus: document.querySelector("#candidateAiStatus"),
     proofreadBar: document.querySelector("#proofreadBar"),
     proofreadStatus: document.querySelector("#proofreadStatus"),
@@ -4027,28 +4039,96 @@
     elements.generateCandidatesAIButton.disabled = selected === 0 || state.aiBusy;
     elements.toggleAllCandidatesButton.disabled = state.aiBusy;
     elements.toggleAllCandidatesButton.textContent = selected === state.candidates.length ? "全不选" : "全选";
+    refreshFillMeaningsButton();
+  }
+
+  // 自动补释义的并发数与安全阀。上限跟单次导入上限（400 词）对齐：
+  // 以前是写死 24，拍一张 88 词的表格只有 24 个填上，剩下 64 个要手打。
+  const MEANING_FILL_LIMIT = 400;
+  const MEANING_FILL_WORKERS = 3;
+  // 一次自动补全最多跑 90 秒。400 个词各超时 8 秒要十几分钟，用户等不起也看不到进度；
+  // 到点先停，剩下的按钮还在，再点一次就接着补。
+  const MEANING_FILL_BUDGET = 90000;
+
+  function setMeaningFillStatus(text) {
+    if (elements.candidateAiStatus) elements.candidateAiStatus.textContent = text;
+  }
+
+  function refreshFillMeaningsButton() {
+    const button = elements.fillMeaningsButton;
+    if (!button) return;
+    const left = state.candidates.filter((candidate) => !candidate.meaning).length;
+    const running = Boolean(state.meaningFill);
+    button.hidden = !running && left === 0;
+    button.disabled = running || state.aiBusy;
+    button.textContent = running
+      ? `补全中 ${state.meaningFill.done}/${state.meaningFill.total}`
+      : `补全释义${left ? `（${left}）` : ""}`;
   }
 
   async function translateCandidateMeanings(candidates) {
+    if (state.meaningFill) return;
     const missing = candidates
       .filter((candidate) => !candidate.meaning)
-      .slice(0, 24);
-    if (!missing.length) return;
+      .slice(0, MEANING_FILL_LIMIT);
+    if (!missing.length) {
+      refreshFillMeaningsButton();
+      return;
+    }
 
+    state.meaningFill = { done: 0, total: missing.length, limited: false, expired: false };
+    refreshFillMeaningsButton();
+    setMeaningFillStatus(`正在补全释义 0 / ${missing.length}…`);
+
+    const startedAt = Date.now();
     let cursor = 0;
     const worker = async () => {
-      while (cursor < missing.length) {
+      while (cursor < missing.length && state.meaningFill && !state.meaningFill.limited) {
+        if (Date.now() - startedAt > MEANING_FILL_BUDGET) {
+          state.meaningFill.expired = true;
+          break;
+        }
         const candidate = missing[cursor++];
-        const meaning = await translateWord(candidate.term);
-        if (!meaning) continue;
-        if (!candidate.meaning) candidate.meaning = meaning;
-        const row = elements.candidateList.querySelector(`[data-candidate-key="${cssEscape(candidate.key)}"]`);
-        const input = row?.querySelector("[data-candidate-meaning]");
-        if (input && !input.value.trim()) input.value = meaning;
+        const { text: meaning, limited } = await translateWord(candidate.term);
+        if (!state.meaningFill) return;
+        state.meaningFill.done += 1;
+        if (limited) state.meaningFill.limited = true;
+        if (meaning) {
+          if (!candidate.meaning) candidate.meaning = meaning;
+          const row = elements.candidateList.querySelector(`[data-candidate-key="${cssEscape(candidate.key)}"]`);
+          const input = row?.querySelector("[data-candidate-meaning]");
+          if (input && !input.value.trim()) input.value = meaning;
+        }
+        const { done, total } = state.meaningFill;
+        if (limited) break;
+        setMeaningFillStatus(`正在补全释义 ${done} / ${total}…`);
+        refreshFillMeaningsButton();
       }
     };
 
-    await Promise.all(Array.from({ length: Math.min(3, missing.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(MEANING_FILL_WORKERS, missing.length) }, worker));
+
+    const finished = state.meaningFill;
+    state.meaningFill = null;
+    refreshFillMeaningsButton();
+    // 中途点了「加入词库」：接力棒交出去了（剩下的由 hydrateMissingMeanings 补），
+    // 这里不再改状态文案，免得把「已补 0 个」写进用户眼前。
+    if (!finished) return;
+
+    const { done, limited, expired } = finished;
+
+    const left = state.candidates.filter((candidate) => !candidate.meaning).length;
+    if (limited && left) {
+      // 免费翻译接口有额度上限（429），撞上了不装作全好——剩下的留着按钮给用户续补，
+      // 或者他自己点「生成所选单词」走 AI，质量还更好。
+      setMeaningFillStatus(`翻译接口被限流（已补 ${done} 个），还剩 ${left} 个没释义`);
+    } else if (expired && left) {
+      setMeaningFillStatus(`已补 ${done} 个，跑到 90 秒先停，还剩 ${left} 个可点「补全释义」继续`);
+    } else if (left) {
+      setMeaningFillStatus(`已自动补全 ${done} 个释义，还剩 ${left} 个没查到，可点「补全释义」再试一次`);
+    } else {
+      setMeaningFillStatus(`已自动补全 ${done} 个释义，逐条检查一下再入库。`);
+    }
   }
 
   const REVIEW_MAX_ISSUES = 12;
@@ -4410,22 +4490,29 @@
     showToast(`已更正 ${list.length} 处识别错误`);
   }
 
+  // 返回 { text, limited }：limited=true 表示免费翻译接口的额度用完了。
+  // 两个调用点（候选补全、入库后补全）都要能区分「这个词查不到」和「接口不给你查了」——
+  // 后者继续往下请求只是白等，还会把剩下的词全部判成「没查到」。
   async function translateWord(term) {
     const builtIn = BUILT_IN_MEANINGS[term.toLowerCase()];
-    if (builtIn) return builtIn;
+    if (builtIn) return { text: builtIn, limited: false };
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
     try {
       const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(term)}&langpair=en%7Czh-CN`;
       const response = await fetch(url, { signal: controller.signal });
-      if (!response.ok) return "";
+      if (response.status === 429) return { text: "", limited: true };
+      if (!response.ok) return { text: "", limited: false };
       const data = await response.json();
+      if (Number(data?.responseStatus) === 429) return { text: "", limited: true };
       const translated = String(data?.responseData?.translatedText || "").trim();
-      if (!translated || translated.toLowerCase() === term.toLowerCase()) return "";
-      return decodeHtml(translated).slice(0, 120);
+      if (!translated || translated.toLowerCase() === term.toLowerCase()) {
+        return { text: "", limited: false };
+      }
+      return { text: decodeHtml(translated).slice(0, 120), limited: false };
     } catch {
-      return "";
+      return { text: "", limited: false };
     } finally {
       clearTimeout(timeout);
     }
@@ -5250,6 +5337,10 @@
     const selected = state.candidates.filter((candidate) => candidate.selected);
     if (!selected.length) return;
 
+    // 候选区还在自动补释义时入库：先松手，别再往已经看不见的列表上写。
+    // 入库后缺的那部分由 hydrateMissingMeanings 接手补，不会漏。
+    state.meaningFill = null;
+
     // 「这批词归到哪个分类」在挑词的标题栏上选一次，整批一起入库。
     const category = ensureCategory(state.candidateCategory);
     const now = Date.now();
@@ -5286,21 +5377,37 @@
     const missing = words.filter((word) => !word.meaning);
     if (!missing.length) return;
 
+    // 入库后这批词还要补释义。串行地一个个等（原来就是）88 个词要一两分钟，
+    // 而且中途切页会一直挂着；这里和候选补全用同一套：3 并发、撞限流就停。
+    let cursor = 0;
     let filled = 0;
-    for (const word of missing) {
-      const meaning = await translateWord(word.term);
-      if (!meaning) continue;
-      const target = getWordById(word.id);
-      if (!target || target.meaning) continue;
-      target.meaning = meaning;
-      filled += 1;
-      saveWords();
-      if (state.currentView === "study") renderStudy();
-    }
+    let limited = false;
+    const worker = async () => {
+      while (cursor < missing.length && !limited) {
+        const word = missing[cursor++];
+        const { text: meaning, limited: throttled } = await translateWord(word.term);
+        if (throttled) {
+          limited = true;
+          break;
+        }
+        if (!meaning) continue;
+        const target = getWordById(word.id);
+        if (!target || target.meaning) continue;
+        target.meaning = meaning;
+        filled += 1;
+        saveWords();
+        if (state.currentView === "study") renderStudy();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(MEANING_FILL_WORKERS, missing.length) }, worker));
 
     if (filled) {
       updateCounts();
-      showToast(`已自动补充 ${filled} 个中文释义，可点卡片右上角修改`);
+      showToast(
+        limited
+          ? `已自动补充 ${filled} 个中文释义，翻译接口被限流，剩下的可稍后再试`
+          : `已自动补充 ${filled} 个中文释义，可点卡片右上角修改`
+      );
     }
   }
 
@@ -6987,6 +7094,7 @@
       const row = event.target.closest("[data-candidate-key]");
       const candidate = state.candidates.find((item) => item.key === row?.dataset.candidateKey);
       if (candidate) candidate.meaning = event.target.value.trim();
+      refreshFillMeaningsButton();
     });
 
     elements.toggleAllCandidatesButton.addEventListener("click", () => {
@@ -6999,6 +7107,11 @@
 
     elements.addCandidatesButton.addEventListener("click", addSelectedCandidates);
     elements.generateCandidatesAIButton.addEventListener("click", aiEnrichSelectedCandidates);
+    // 自动补全撞上翻译接口限流、或者单词本身查不到时，用户不用重新导入，点这个续补。
+    elements.fillMeaningsButton.addEventListener("click", () => {
+      if (state.meaningFill) return;
+      translateCandidateMeanings(state.candidates);
+    });
 
     elements.proofreadButton.addEventListener("click", () => {
       if (state.review.issues.length) {
