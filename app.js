@@ -20,6 +20,16 @@
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
     {
+      v: 55,
+      date: "2026-12-10",
+      title: "识别到几个，说清楚",
+      items: [
+        { kind: "improve", module: "导入", text: "每次导入都提示「识别到 N 个词，其中 K 个已在单词卡，新词 M 个」，不再只在有重复时才弹" },
+        { kind: "fix", module: "导入", text: "已在单词卡的数量按词算，不按出现次数算；同一个词在页面上出现三次也不再算成三个" },
+        { kind: "improve", module: "导入", text: "去重只比单词卡，不跟词书比——词书里的词只要还没进卡，照样会被提出来" }
+      ]
+    },
+    {
       v: 54,
       date: "2026-12-10",
       title: "「怎么只有几个词」说清楚了",
@@ -4103,10 +4113,12 @@
     const minLength = wordList ? 2 : 3;
     const limit = wordList ? 400 : 100;
     const tokenRegex = /[A-Za-z]+(?:[’'-][A-Za-z]+)*/g;
+    // 去重只比「单词卡」（state.words），不跟词书比：词书里的词没进卡之前就该被提出来。
     const existing = new Set(state.words.map((word) => word.term.toLowerCase()));
     const found = new Map();
-    let skippedExisting = 0;
-    // 被词库跳过的词原来只在 toast 里留个数字，用户看到「只识别出 6 个」会以为识别失败。
+    // 被跳过的词按「词」算，不按出现次数算：同一词在页面上出现三次，也只算一个已在卡里。
+    const skippedKeys = new Set();
+    // 被单词卡跳过的词原来只在 toast 里留个数字，用户看到「只识别出 6 个」会以为识别失败。
     // 这里存下来，候选区可以展开看是哪几个；上限 200 条足够说明问题。
     const skippedTerms = [];
     let match;
@@ -4118,8 +4130,10 @@
       // 词表本来就是一串单词，套散文的停用词表会把 use / one / may 这类真词剔掉。
       if (!wordList && STOP_WORDS.has(key)) continue;
       if (existing.has(key)) {
-        skippedExisting += 1;
-        if (skippedTerms.length < 200) skippedTerms.push(original);
+        if (!skippedKeys.has(key)) {
+          skippedKeys.add(key);
+          if (skippedTerms.length < 200) skippedTerms.push(original);
+        }
         continue;
       }
 
@@ -4144,29 +4158,36 @@
     const all = [...found.values()];
     const candidates = all.slice(0, limit);
     // 识别统计要和候选一起交给界面：字数为 0 说明 OCR 本身没读出东西，
-    // 跳过数很大说明是词库去重——两种情况用户都只看到「几个词」，需要能分辨。
+    // 跳过数很大说明是单词卡去重——两种情况用户都只看到「几个词」，需要能分辨。
+    // identified 是去重后的总词数 = 新词 + 已在卡里的词，两个数字能对上。
     state.extractStats = {
       chars: text.replace(/\s+/g, "").length,
+      identified: all.length + skippedKeys.size,
       found: all.length,
-      skipped: skippedExisting,
+      skipped: skippedKeys.size,
       skippedTerms,
       overLimit: Math.max(0, all.length - limit)
     };
     state.skipOpen = false;
     if (!candidates.length) {
-      showToast(skippedExisting ? `识别到的词都已在词库里（${skippedExisting} 个）` : "没有发现新的英文单词，试试换一段文本", "", null, 6000);
+      const chars = state.extractStats.chars;
+      const note = state.extractStats.identified
+        ? `识别到 ${state.extractStats.identified} 个词，都已在单词卡里`
+        : (chars ? `识别到 ${chars} 个字，没找到英文单词` : "没有可识别的文本");
+      showToast(note, "", null, 6000);
       // 全是旧词时也把候选区打开：让「为什么是 0 个」有地方可看。
       state.candidates = [];
       renderCandidates();
       elements.candidateSection.hidden = false;
       return;
     }
-    if (all.length > limit || skippedExisting) {
-      const parts = [`识别 ${all.length + skippedExisting} 个词`, `新增 ${candidates.length} 个`];
-      if (all.length > limit) parts.push(`另有 ${all.length - limit} 个超出单次上限`);
-      if (skippedExisting) parts.push(`${skippedExisting} 个已在词库`);
-      showToast(parts.join("，"), "", null, 6000);
-    }
+    // 每次导入都说清楚「识别到几个、其中几个已在卡里」：不多的话原来根本不弹，
+    // 用户就以为只认出了候选那几个。
+    const bits = [`识别到 ${state.extractStats.identified} 个词`];
+    if (skippedKeys.size) bits.push(`${skippedKeys.size} 个已在单词卡`);
+    bits.push(`新词 ${candidates.length} 个`);
+    if (all.length > limit) bits.push(`另有 ${all.length - limit} 个超出单次上限`);
+    showToast(bits.join("，"), "", null, 6000);
 
     state.candidates = candidates;
     state.candidateSource = source || "粘贴文本";
@@ -4226,12 +4247,13 @@
     if (!stats) {
       elements.candidateSummary.textContent = `发现 ${state.candidates.length} 个词，已选 ${selected} 个`;
     } else {
-      // 只有「被跳过」或「一个都没提出来」时才把识别字数摆出来：
-      // 正常导入时这行保持干净，出问题时这行就是唯一能分辨是 OCR 还是去重的线索。
-      const parts = [`发现 ${state.candidates.length} 个词`, `已选 ${selected} 个`];
-      if (stats.skipped) parts.push(`已在词库 ${stats.skipped} 个`);
+      // 这行常驻显示「识别到几个 / 其中几个已在单词卡」，不只出问题时才说：
+      // 识别 6 个、83 个已在卡里，和识别 6 个、什么都没认出，是两件事。
+      const parts = [`识别到 ${stats.identified} 个词`, `新词 ${state.candidates.length} 个`];
+      if (stats.skipped) parts.push(`已在单词卡 ${stats.skipped} 个`);
       if (stats.overLimit) parts.push(`超出上限 ${stats.overLimit} 个`);
-      if (!state.candidates.length) parts.push(`识别到 ${stats.chars} 个字`);
+      parts.push(`已选 ${selected} 个`);
+      if (!state.candidates.length) parts.push(`原文 ${stats.chars} 个字`);
       const toggle = stats.skipped
         ? ` <button class="candidate-skip-toggle" type="button" data-skip-toggle>${state.skipOpen ? "收起" : "看看是哪些"}</button>`
         : "";
@@ -4241,7 +4263,7 @@
     if (elements.candidateSkip) {
       elements.candidateSkip.hidden = !(canOpen && state.skipOpen);
       elements.candidateSkip.innerHTML = canOpen && state.skipOpen
-        ? `<p>这些词已经在词库里（含已移除的），所以没有重复列出来。想重新背，去词库把它们放回生词卡。</p>
+        ? `<p>这些词已经在你的单词卡里（含已移除的），所以没有重复列出来。只比单词卡，不跟词书比。想重新背，去词库把它们放回生词卡。</p>
            <div class="candidate-skip-terms">${(stats.skippedTerms || []).map((term) => `<span>${escapeHtml(term)}</span>`).join("")}</div>`
         : "";
     }
