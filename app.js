@@ -2,6 +2,13 @@
   "use strict";
 
   const WORDS_KEY = "cizhe.words.v1";
+  // 词库正文的存放位置：默认 localStorage（同步、启动快）；写满时整份搬到 IndexedDB，
+  // 并把 "idb" 记在这个很小的键上，启动时据此决定要不要先等数据库。
+  const WORD_STORE_KEY = "cizhe.words.store.v1";
+  const IDB_NAME = "cizhe-store";
+  const IDB_VERSION = 1;
+  const IDB_STORE = "kv";
+  const IDB_WORDS_KEY = "words";
   const WORD_CATEGORIES_KEY = "cizhe.words.categories.v1";
   // 一个词最多挂几条标签。放在这里是因为 state 初始化时就会读词、归一标签，
   // 常量写在下面会撞上暂时性死区，整个词库被 try/catch 吞成空数组。
@@ -28,6 +35,15 @@
   // 更新日志的唯一数据源：发新版本时只在这张表最前面加一条，APP_VERSION 自动跟着走。
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
+    {
+      v: 58,
+      date: "2026-12-11",
+      title: "词库不再受 5MB 限制",
+      items: [
+        { kind: "improve", module: "词库", text: "词库写到本机存不下时，自己整份搬到浏览器数据库（IndexedDB），不再停在「存储已满」上——医学词库上万词也不用先清数据" },
+        { kind: "improve", module: "词库", text: "转存是整体搬家、只存一份；刷新回来照样先读回来再显示，不会出现先空一下再冒出来" }
+      ]
+    },
     {
       v: 57,
       date: "2026-12-11",
@@ -572,6 +588,8 @@
 
   const state = {
     words: loadWords(),
+    // 词库正文存在哪儿："local"（默认）或 "idb"（写过一次配额上限后整份搬过去）。
+    wordStore: "local",
     // 分类列表单独存：空分类要能留着。启动时会用词上的分类补齐（见 initWordCategories）。
     wordCategories: [],
     settings: loadSettings(),
@@ -1973,10 +1991,180 @@
   // 免得 saveWords 在顶层初始化阶段被调到、撞上暂时性死区。
   let lemmaIndexCache = null;
 
+  // ── 词库正文的存放：localStorage 优先，写满就整份搬去 IndexedDB ──
+  // localStorage 只有 5MB 左右（医学词库上万词就撞上了），IndexedDB 按几百 MB 起算。
+  // 搬迁是「一次性的整体搬家」而不是双写：两个地方各存一份，迟早会分叉。
+  function wordStoreIsIdb() {
+    try {
+      return localStorage.getItem(WORD_STORE_KEY) === "idb";
+    } catch {
+      return false;
+    }
+  }
+
+  function idbAvailable() {
+    return typeof indexedDB !== "undefined" && Boolean(indexedDB);
+  }
+
+  let idbPromise = null;
+  function idbStore() {
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise((resolve, reject) => {
+      let request;
+      try {
+        request = indexedDB.open(IDB_NAME, IDB_VERSION);
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("blocked"));
+    });
+    // 失败不要缓存：下次可能就好了（比如用户关掉了无痕窗口）。
+    idbPromise.catch(() => { idbPromise = null; });
+    return idbPromise;
+  }
+
+  // 库建出来了、表却没有（版本号撞上过、升级被打断、或别的代码按 1 版开过库），
+  // 这时事务会抛 NotFoundError。删掉重来一次，别让词库永远搬不过去。
+  function idbReset() {
+    const drop = idbPromise
+      ? idbPromise.then((db) => new Promise((resolve) => { try { db.close(); } catch { /* 忽略 */ } resolve(); })).catch(() => {})
+      : Promise.resolve();
+    idbPromise = null;
+    return drop.then(() => new Promise((resolve) => {
+      let request;
+      try {
+        request = indexedDB.deleteDatabase(IDB_NAME);
+      } catch {
+        resolve(false);
+        return;
+      }
+      request.onsuccess = () => resolve(true);
+      request.onerror = () => resolve(false);
+      request.onblocked = () => resolve(false);
+    }));
+  }
+
+  function idbWithRetry(run) {
+    return run().catch((error) => {
+      if (!error || error.name !== "NotFoundError") throw error;
+      return idbReset().then(run);
+    });
+  }
+
+  function idbWordsGet() {
+    const read = () => idbStore().then((db) => new Promise((resolve, reject) => {
+      let tx;
+      try {
+        tx = db.transaction(IDB_STORE, "readonly");
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      const request = tx.objectStore(IDB_STORE).get(IDB_WORDS_KEY);
+      request.onsuccess = () => resolve(typeof request.result === "string" ? request.result : "");
+      request.onerror = () => reject(request.error);
+    }));
+    return idbWithRetry(read);
+  }
+
+  function idbWordsPut(value) {
+    const write = () => idbStore().then((db) => new Promise((resolve, reject) => {
+      let tx;
+      try {
+        tx = db.transaction(IDB_STORE, "readwrite");
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      tx.objectStore(IDB_STORE).put(value, IDB_WORDS_KEY);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    }));
+    return idbWithRetry(write);
+  }
+
+  // 启动时：标记说词库在数据库里，就先把它读回来再往下走。
+  // 这一步在首屏渲染之前完成（见文件末尾的启动块），否则会先铺一遍空词库，
+  // 云端同步还可能拿着空词库往上推。
+  async function restoreWordsFromIdb() {
+    if (!wordStoreIsIdb()) return;
+    if (!idbAvailable()) {
+      // 浏览器不支持（或隐私模式禁了）：退回 localStorage，标记留着反而危险。
+      try { localStorage.removeItem(WORD_STORE_KEY); } catch { /* 忽略 */ }
+      return;
+    }
+    state.wordStore = "idb";
+    try {
+      const json = await idbWordsGet();
+      if (!json) {
+        // 标记在、数据没了（用户清过站点数据）：退回 localStorage 模式，别把词库读成空。
+        state.wordStore = "local";
+        try { localStorage.removeItem(WORD_STORE_KEY); } catch { /* 忽略 */ }
+        return;
+      }
+      const parsed = JSON.parse(json);
+      if (!Array.isArray(parsed)) return;
+      const restored = parsed.filter(isValidWord).map(normalizeWord);
+      // 正常情况 localStorage 那边已经没有词库了（搬到一半就断的情况除外），
+      // 两边都有就取并集，宁可多一条也不要丢。
+      state.words = state.words.length ? mergeWordLists(state.words, restored) : restored;
+    } catch {
+      // 数据库打不开就先用手上这份，至少别白屏。
+    }
+  }
+
   function saveWords() {
     lemmaIndexCache = null;
-    if (writeLocal(WORDS_KEY, JSON.stringify(state.words), "词库")) scheduleAutoBackup();
+    const json = JSON.stringify(state.words);
+    if (state.wordStore === "idb") {
+      idbWordsPut(json).then(() => scheduleAutoBackup()).catch(() => {
+        showStorageBanner();
+      });
+      markLocalChange();
+      return;
+    }
+    try {
+      localStorage.setItem(WORDS_KEY, json);
+      scheduleAutoBackup();
+    } catch (error) {
+      // 词库这份写不进去、但设置和分类还写得进去：这不是「没保存」，
+      // 换个大点的仓库而已，别弹「改动没保存」那种吓人的红条。
+      if (isQuotaError(error)) moveWordStoreToIdb(json);
+      else writeLocal(WORDS_KEY, json, "词库");
+    }
     markLocalChange();
+  }
+
+  function moveWordStoreToIdb(json) {
+    if (!idbAvailable()) {
+      writeLocal(WORDS_KEY, json, "词库");
+      return;
+    }
+    // 标记要能落地才敢删旧副本：万一标记写不进去（比如 localStorage 一个字节都挤不出来），
+    // 删了旧副本、刷新回来就是空词库。
+    try {
+      localStorage.setItem(WORD_STORE_KEY, "idb");
+    } catch {
+      writeLocal(WORDS_KEY, json, "词库");
+      return;
+    }
+    state.wordStore = "idb";
+    idbWordsPut(json).then(() => {
+      try { localStorage.removeItem(WORDS_KEY); } catch { /* 忽略 */ }
+      showToast("词库已转存到浏览器数据库，不再受 5MB 限制", "", null, 8000);
+    }).catch(() => {
+      state.wordStore = "local";
+      try { localStorage.removeItem(WORD_STORE_KEY); } catch { /* 忽略 */ }
+      showStorageBanner();
+    });
   }
 
   function saveSettings() {
@@ -8301,23 +8489,29 @@
     return params.get("view");
   }
 
-  initWordCategories();
-  bindEvents();
-  refreshImportCategorySelects();
-  const apiDeepLink = new URLSearchParams(location.search).get("api") === "1";
-  const requestedView = applyPreviewParameters();
-  renderAll();
-  if (["study", "import", "archive"].includes(requestedView)) {
-    setView(requestedView);
-  }
-  if (apiDeepLink) {
-    window.setTimeout(openApiDialog, 100);
-  }
-  // 等首屏铺完再看更新：刚进来就叠一个弹窗，会跟首页的过场动画抢同一帧。
-  window.setTimeout(maybeShowRelease, 700);
-  registerServiceWorker();
-  ensurePersistentStorage().then(() => reportStorageUsage());
-  runAutoBackupIfDue().catch(() => {});
-  renderAutoBackups().catch(() => {});
-  initAccount();
+  // 启动：词库正文若已搬到 IndexedDB，先等它读回来再铺首屏。
+  // 否则会先渲染一遍空词库，云端同步还可能拿着空词库往上推。
+  // 没搬过的时候 restoreWordsFromIdb 立刻返回，启动不多等一毫秒。
+  (async () => {
+    await restoreWordsFromIdb();
+    initWordCategories();
+    bindEvents();
+    refreshImportCategorySelects();
+    const apiDeepLink = new URLSearchParams(location.search).get("api") === "1";
+    const requestedView = applyPreviewParameters();
+    renderAll();
+    if (["study", "import", "archive"].includes(requestedView)) {
+      setView(requestedView);
+    }
+    if (apiDeepLink) {
+      window.setTimeout(openApiDialog, 100);
+    }
+    // 等首屏铺完再看更新：刚进来就叠一个弹窗，会跟首页的过场动画抢同一帧。
+    window.setTimeout(maybeShowRelease, 700);
+    registerServiceWorker();
+    ensurePersistentStorage().then(() => reportStorageUsage());
+    runAutoBackupIfDue().catch(() => {});
+    renderAutoBackups().catch(() => {});
+    initAccount();
+  })();
 })();
