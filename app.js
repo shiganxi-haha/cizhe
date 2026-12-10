@@ -20,6 +20,16 @@
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
     {
+      v: 52,
+      date: "2026-12-10",
+      title: "已掌握的词，按天排",
+      items: [
+        { kind: "new", module: "词库", text: "已掌握页多了「按时间」：一天一组从今天往回排，组头写着「今天 / 昨天 / 12月9日」和当天背会几个词" },
+        { kind: "new", module: "词库", text: "顶上一条概览：从哪天开始背、几天有记录、一共多少个词" },
+        { kind: "improve", module: "词库", text: "想找某个词可以切到「按字母」；两种排法会记住，下次进来还是上次那个" }
+      ]
+    },
+    {
       v: 51,
       date: "2026-12-10",
       title: "导入后释义一次补齐",
@@ -498,6 +508,7 @@
 
   const BOOK_PAGE_SIZE = 60;
   const BOOK_SORT_KEY = "cizhe.books.sort.v1";
+  const ARCHIVE_GROUP_KEY = "cizhe.archive.group.v1";
   const BOOK_FREQ_FILE = "./data/wordbooks/exam-frequency.txt";
 
   const state = {
@@ -524,6 +535,8 @@
     // 导入时选的分类：这批词一起归到这个盒子里，"" = 未分类。
     candidateCategory: "",
     archiveFilter: "known",
+    // 归档页怎么排：按时间（一天一组，看「哪天背会的」）还是按字母（回头找某个词）。
+    archiveGroup: loadArchiveGroup(),
     // 生词卡按标签收窄：读文章时挑出来的那批词，回头只背这一批。
     studyTag: "",
     // 分类筛选："all" 全部 / "__uncat__" 未分类 / 其他是分类名。
@@ -664,6 +677,7 @@
     manualContext: document.querySelector("#manualContext"),
     archiveBigCount: document.querySelector("#archiveBigCount"),
     archiveFilterControl: document.querySelector("#archiveFilterControl"),
+    archiveGroupControl: document.querySelector("#archiveGroupControl"),
     archiveList: document.querySelector("#archiveList"),
     studyTagFilter: document.querySelector("#studyTagFilter"),
     studyCategoryFilter: document.querySelector("#studyCategoryFilter"),
@@ -1723,6 +1737,24 @@
     return ["alpha", "freq", "random"].includes(stored) ? stored : "alpha";
   }
 
+  // 归档页排法：time（按学会/移除的那天分组）/ alpha（按字母）。默认按时间。
+  function loadArchiveGroup() {
+    try {
+      const stored = localStorage.getItem(ARCHIVE_GROUP_KEY);
+      return stored === "alpha" ? "alpha" : "time";
+    } catch {
+      return "time";
+    }
+  }
+
+  function saveArchiveGroup(mode) {
+    try {
+      localStorage.setItem(ARCHIVE_GROUP_KEY, mode === "alpha" ? "alpha" : "time");
+    } catch {
+      /* 偏好存不下不影响当前这次浏览，刷新后会回到默认值。 */
+    }
+  }
+
   function normalizeRole(role, fallbackLevel) {
     const level = DETAIL_LEVELS[role?.level] ? role.level : fallbackLevel;
     return {
@@ -2482,14 +2514,92 @@
     return safe.replace(pattern, (match) => `<mark>${match}</mark>`);
   }
 
+  function archiveStamp(word) {
+    return new Date(word.statusChangedAt || word.createdAt);
+  }
+
+  // 本地日历日（不按 UTC 切，否则晚上 8 点后背的词会算到第二天）。
+  function archiveDayKey(word) {
+    const date = archiveStamp(word);
+    if (Number.isNaN(date.getTime())) return "0000-00-00";
+    const pad = (value) => String(value).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+
+  function archiveDayParts(key) {
+    const [year, month, day] = key.split("-").map(Number);
+    return year ? { year, month, day } : null;
+  }
+
+  // 组头写两个层次：先说人话（今天 / 昨天），再给绝对日期和星期，翻旧账时不至于靠猜。
+  function archiveDayLabel(key) {
+    const parts = archiveDayParts(key);
+    if (!parts) return "时间未知";
+    const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const diffDays = Math.round((startOfDay(new Date()) - startOfDay(new Date(parts.year, parts.month - 1, parts.day))) / 86400000);
+    if (diffDays === 0) return "今天";
+    if (diffDays === 1) return "昨天";
+    if (diffDays === 2) return "前天";
+    return `${parts.month}月${parts.day}日`;
+  }
+
+  function archiveDayDateText(key) {
+    const parts = archiveDayParts(key);
+    if (!parts) return "";
+    const date = new Date(parts.year, parts.month - 1, parts.day);
+    // 年月日和星期分开取，拼的时候留一个间隔；不然 zh-CN 会贴成「12月10日周四」。
+    const day = new Intl.DateTimeFormat("zh-CN", {
+      month: "long",
+      day: "numeric",
+      ...(parts.year === new Date().getFullYear() ? {} : { year: "numeric" })
+    }).format(date);
+    const weekday = new Intl.DateTimeFormat("zh-CN", { weekday: "short" }).format(date);
+    return `${day} · ${weekday}`;
+  }
+
+  function syncArchiveGroupControl() {
+    elements.archiveGroupControl?.querySelectorAll("[data-archive-group]").forEach((button) => {
+      button.classList.toggle("is-selected", button.dataset.archiveGroup === state.archiveGroup);
+    });
+  }
+
   function renderArchive() {
     const archived = state.words
       .filter((word) => word.status === state.archiveFilter)
-      .sort((a, b) => new Date(b.statusChangedAt || b.createdAt) - new Date(a.statusChangedAt || a.createdAt));
+      .sort((a, b) => archiveStamp(b) - archiveStamp(a) || new Date(b.createdAt) - new Date(a.createdAt));
 
-    elements.archiveList.innerHTML = archived.map(renderArchiveRow).join("");
+    syncArchiveGroupControl();
     elements.archiveBigCount.textContent = archived.length;
     elements.archiveEmpty.hidden = archived.length > 0;
+
+    if (!archived.length) {
+      elements.archiveList.innerHTML = "";
+    } else if (state.archiveGroup === "alpha") {
+      const ordered = archived.slice().sort((a, b) => a.term.localeCompare(b.term, "en", { sensitivity: "base" }));
+      elements.archiveList.innerHTML = `<div class="archive-list">${ordered.map((word) => renderArchiveRow(word, true)).join("")}</div>`;
+    } else {
+      // 归档本来就按时间倒序，分组用 Map 的插入顺序，不用再排一遍。
+      const byDay = new Map();
+      for (const word of archived) {
+        const key = archiveDayKey(word);
+        if (!byDay.has(key)) byDay.set(key, []);
+        byDay.get(key).push(word);
+      }
+      const keys = [...byDay.keys()];
+      const span = renderArchiveSpan(keys, archived.length);
+      elements.archiveList.innerHTML = `<div class="archive-days">${span}${keys.map((key) => {
+        const dayWords = byDay.get(key);
+        return `
+          <section class="archive-day">
+            <div class="archive-day-head">
+              <strong>${escapeHtml(archiveDayLabel(key))}</strong>
+              <time datetime="${escapeHtml(key)}">${escapeHtml(archiveDayDateText(key))}</time>
+              <span class="archive-day-count">${dayWords.length} 个词</span>
+            </div>
+            <div class="archive-list">${dayWords.map((word) => renderArchiveRow(word, false)).join("")}</div>
+          </section>`;
+      }).join("")}</div>`;
+    }
 
     const emptyTitle = elements.archiveEmpty.querySelector("h2");
     const emptyText = elements.archiveEmpty.querySelector("p");
@@ -2502,16 +2612,32 @@
     }
   }
 
-  function renderArchiveRow(word) {
+  // 一条时间概览：从哪天开始、横跨多少天、一共多少词。天数按有记录的日历日算，不是首尾相减。
+  function renderArchiveSpan(keys, total) {
+    const valid = keys.map(archiveDayParts).filter(Boolean).sort((left, right) =>
+      (left.year - right.year) || (left.month - right.month) || (left.day - right.day));
+    if (!valid.length) return "";
+    const first = valid[0];
+    const last = valid[valid.length - 1];
+    const firstText = `${first.month}月${first.day}日`;
+    const lastText = first === last ? firstText : `${last.month}月${last.day}日`;
+    const noun = state.archiveFilter === "known" ? "背会" : "移除";
+    const days = valid.length;
+    return `<p class="archive-span">从 ${firstText} 到 ${lastText}，${days} 天里有${noun}记录 · 共 ${total} 个词</p>`;
+  }
+
+  function renderArchiveRow(word, showDate) {
     const isDeleted = word.status === "deleted";
     const primaryAction = isDeleted ? "restore" : "restore";
     const secondaryAction = isDeleted ? "permanent-delete" : "soft-delete";
+    // 按时间分组时日期已经在组头上，行里不再重复一遍。
+    const metaText = `${isDeleted ? "已移除" : "已掌握"}${showDate ? ` · ${formatDate(word.statusChangedAt || word.createdAt)}` : ""}`;
     return `
       <article class="archive-row" data-word-id="${escapeHtml(word.id)}">
         <div>
           <strong class="archive-word">${escapeHtml(word.term)}</strong>
           <span class="archive-meaning">${escapeHtml(word.meaning || "释义未填写")}</span>
-          <span class="archive-meta">${isDeleted ? "已移除" : "已掌握"} · ${formatDate(word.statusChangedAt || word.createdAt)}</span>
+          <span class="archive-meta">${metaText}</span>
         </div>
         <div class="archive-row-actions">
           <button data-action="${primaryAction}">${isDeleted ? "恢复" : "放回生词卡"}</button>
@@ -7332,6 +7458,14 @@
       elements.archiveFilterControl.querySelectorAll("button").forEach((item) => {
         item.classList.toggle("is-selected", item === button);
       });
+      renderArchive();
+    });
+
+    elements.archiveGroupControl?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-archive-group]");
+      if (!button) return;
+      state.archiveGroup = button.dataset.archiveGroup === "alpha" ? "alpha" : "time";
+      saveArchiveGroup(state.archiveGroup);
       renderArchive();
     });
 

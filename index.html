@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=51">
+  <link rel="stylesheet" href="./styles.css?v=52">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -631,9 +631,15 @@
         </div>
 
         <div class="archive-toolbar">
-          <div class="segmented" id="archiveFilterControl">
-            <button class="is-selected" data-archive-filter="known">已经掌握</button>
-            <button data-archive-filter="deleted">已移除</button>
+          <div class="archive-toolbar-main">
+            <div class="segmented" id="archiveFilterControl">
+              <button class="is-selected" data-archive-filter="known">已经掌握</button>
+              <button data-archive-filter="deleted">已移除</button>
+            </div>
+            <div class="segmented" id="archiveGroupControl" role="group" aria-label="归档排法">
+              <button class="is-selected" type="button" data-archive-group="time">按时间</button>
+              <button type="button" data-archive-group="alpha">按字母</button>
+            </div>
           </div>
           <div class="archive-backup-actions">
             <button class="small-text-button" id="exportButton">导出备份</button>
@@ -642,7 +648,7 @@
           </div>
         </div>
 
-        <div class="archive-list" id="archiveList"></div>
+        <div class="archive-body" id="archiveList"></div>
         <div class="empty-state compact" id="archiveEmpty" hidden>
           <h2>这里还是空的</h2>
           <p>在生词卡上点击“已会”，词就会来到这里。</p>
@@ -1464,10 +1470,10 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=51"></script>
-  <script src="./cloud.config.js?v=51"></script>
-  <script src="./vendor/cloud-adapter.js?v=51"></script>
-  <script src="./app.js?v=51"></script>
-  <script src="./vendor/onboard.js?v=51"></script>
+  <script src="./vendor/supabase.js?v=52"></script>
+  <script src="./cloud.config.js?v=52"></script>
+  <script src="./vendor/cloud-adapter.js?v=52"></script>
+  <script src="./app.js?v=52"></script>
+  <script src="./vendor/onboard.js?v=52"></script>
 </body>
 </html>

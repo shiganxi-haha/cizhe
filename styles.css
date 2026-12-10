@@ -1873,10 +1873,73 @@ main {
   margin-bottom: 18px;
 }
 
+.archive-toolbar-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .archive-backup-actions {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* 归档页两套排法共用同一个容器：按时间时里面是一串「日」分组，按字母时是一张卡网格。
+   容器本身只负责纵向排，网格交给里面的 .archive-list。 */
+.archive-body {
+  display: block;
+}
+
+.archive-days {
+  display: grid;
+  gap: 26px;
+}
+
+.archive-span {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.archive-day-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.archive-day-head strong {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 400;
+}
+
+/* 日期后面的小圆点：一串下来就是时间轴，不额外画竖线。 */
+.archive-day-head strong::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--coral);
+  transform: translateY(-3px);
+}
+
+.archive-day-head time {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.archive-day-count {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 11px;
 }
 
 .archive-list {
@@ -3691,6 +3754,15 @@ main {
   .archive-toolbar {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .archive-toolbar-main {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .archive-day-head {
+    flex-wrap: wrap;
   }
 
   .archive-backup-actions {
