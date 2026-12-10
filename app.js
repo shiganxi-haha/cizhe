@@ -5921,7 +5921,13 @@
       const data = event.data;
       if (!data || data.channel !== "cizhe" || data.v !== 1) return;
       if (data.type === "ping") {
-        replyToVideoBridge(event, { type: "pong", ready: true, pending: state.videoPending.length });
+        // requestId 必须原样回：扩展靠它配对，漏了就只能等到超时。
+        replyToVideoBridge(event, {
+          type: "pong",
+          requestId: String(data.requestId || ""),
+          ready: true,
+          pending: state.videoPending.length
+        });
         return;
       }
       if (data.type === "ingest") {
