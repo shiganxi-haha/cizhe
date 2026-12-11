@@ -32,6 +32,8 @@
   // 配额提示、云端同步、分类补齐都还走原有的路，扩展绕过这些会留下静默丢词的口子。
   const VIDEO_CAPTURE_KEY = "cizhe.video.capture.v1";
   const VIDEO_SEEN_KEY = "cizhe.video.seen.v1";
+  // 引导条只该出现一次：关掉就记住，后来也不会因为「还没用过」再冒出来。
+  const VIDEO_GUIDE_KEY = "cizhe.video.guide.v1";
   const VIDEO_CATEGORY = "看视频";
   const VIDEO_MAX_ITEMS = 300;
   const VIDEO_SEEN_LIMIT = 400;
@@ -47,6 +49,16 @@
   // 更新日志的唯一数据源：发新版本时只在这张表最前面加一条，APP_VERSION 自动跟着走。
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
+    {
+      v: 62,
+      date: "2026-12-11",
+      title: "首页多了「看视频收词」的入口",
+      items: [
+        { kind: "new", module: "词库", text: "首页顶上会有一条引导，点「怎么装」能看到三步安装说明和扩展下载——之前不装扩展的人完全不知道有这功能" },
+        { kind: "new", module: "词库", text: "说明里把三种用法写清了：字幕里点词当场收、菜单「收本集生词」扫整集、回来说一句「挑一下」再挑" },
+        { kind: "improve", module: "词库", text: "这条引导只出现一次：关掉、或者库里已经有「看视频」的词，就不再冒出来" }
+      ]
+    },
     {
       v: 61,
       date: "2026-12-11",
@@ -770,6 +782,13 @@
     videoCaptureText: document.querySelector("#videoCaptureText"),
     videoCaptureOpen: document.querySelector("#videoCaptureOpen"),
     videoCaptureDismiss: document.querySelector("#videoCaptureDismiss"),
+    videoGuideBar: document.querySelector("#videoGuideBar"),
+    videoGuideOpen: document.querySelector("#videoGuideOpen"),
+    videoGuideClose: document.querySelector("#videoGuideClose"),
+    videoGuideDialog: document.querySelector("#videoGuideDialog"),
+    closeVideoGuideDialog: document.querySelector("#closeVideoGuideDialog"),
+    videoGuideDownload: document.querySelector("#videoGuideDownload"),
+    videoGuideSize: document.querySelector("#videoGuideSize"),
     candidateSection: document.querySelector("#candidateSection"),
     candidateList: document.querySelector("#candidateList"),
     candidateSummary: document.querySelector("#candidateSummary"),
@@ -2584,6 +2603,7 @@
   function renderAll() {
     updateCounts();
     renderVideoCaptureBar();
+    renderVideoGuideBar();
     renderStudy();
     renderArchive();
     if (state.currentView === "words") renderWordsView();
@@ -6418,6 +6438,45 @@
     elements.videoCaptureText.textContent = `从视频收到 ${count} 个词，还没入库`;
   }
 
+  // 引导条的判据只看两件事：关没关过、库里有没有「看视频」的词。
+  // 已经攒着待处理的词时也让开——那说明扩展装好了，再劝一遍很傻。
+  function videoGuideWanted() {
+    try {
+      if (localStorage.getItem(VIDEO_GUIDE_KEY) === "dismissed") return false;
+    } catch {
+      return false;
+    }
+    if (state.videoPending.length) return false;
+    return !state.words.some((word) => word.category === VIDEO_CATEGORY);
+  }
+
+  function renderVideoGuideBar() {
+    if (!elements.videoGuideBar) return;
+    elements.videoGuideBar.hidden = !videoGuideWanted();
+  }
+
+  function dismissVideoGuide() {
+    try { localStorage.setItem(VIDEO_GUIDE_KEY, "dismissed"); } catch { /* 忽略 */ }
+    if (elements.videoGuideBar) elements.videoGuideBar.hidden = true;
+  }
+
+  function openVideoGuideDialog() {
+    if (!elements.videoGuideDialog) return;
+    if (typeof elements.videoGuideDialog.showModal === "function") elements.videoGuideDialog.showModal();
+    else elements.videoGuideDialog.setAttribute("open", "");
+  }
+
+  function closeVideoGuideDialog() {
+    if (elements.videoGuideDialog && elements.videoGuideDialog.open) elements.videoGuideDialog.close();
+  }
+
+  // zip 大小写在这里而不是写死：包一换就跟着变，省得文案和文件对不上。
+  function reportVideoGuideSize(size) {
+    if (!elements.videoGuideSize) return;
+    const kb = Math.round(Number(size) / 1024);
+    elements.videoGuideSize.textContent = kb > 0 ? `压缩包 .zip · 约 ${kb} KB` : "压缩包 .zip";
+  }
+
   function openVideoPending() {
     const items = state.videoPending.slice();
     if (!items.length) return;
@@ -8085,6 +8144,22 @@
     installVideoBridge();
     elements.videoCaptureOpen?.addEventListener("click", openVideoPending);
     elements.videoCaptureDismiss?.addEventListener("click", discardVideoPending);
+
+    elements.videoGuideOpen?.addEventListener("click", openVideoGuideDialog);
+    elements.videoGuideClose?.addEventListener("click", dismissVideoGuide);
+    elements.closeVideoGuideDialog?.addEventListener("click", closeVideoGuideDialog);
+    elements.videoGuideDialog?.addEventListener("click", (event) => {
+      // 点遮罩关掉：dialog 自身收到 click 就等于点在背景上。
+      if (event.target === elements.videoGuideDialog) closeVideoGuideDialog();
+    });
+    if (elements.videoGuideDownload) {
+      fetch(elements.videoGuideDownload.getAttribute("href"), { method: "HEAD" })
+        .then((response) => {
+          const size = response.headers.get("content-length");
+          if (size) reportVideoGuideSize(size);
+        })
+        .catch(() => { /* 拿不到大小就不显示，不影响下载 */ });
+    }
 
     elements.viewButtons.forEach((button) => {
       button.addEventListener("click", () => setView(button.dataset.viewTarget));

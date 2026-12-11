@@ -5261,6 +5261,174 @@ main {
   }
 }
 
+/* 没装扩展的人根本看不到「从视频收到 N 个词」——补一条常驻引导，
+   第一次见过或已经有过视频词就不再出现，不天天劝。 */
+.video-guide-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin: 18px 0 0;
+  padding: 10px 12px 10px 14px;
+  border: 1px dashed color-mix(in srgb, var(--teal-deep) 32%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--teal-soft) 44%, transparent);
+}
+
+.video-guide-bar[hidden] {
+  display: none;
+}
+
+.video-guide-badge {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--teal-deep);
+}
+
+.video-guide-badge svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+}
+
+.video-guide-text {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.video-guide-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.video-guide-open {
+  border-color: rgba(46, 95, 77, 0.34);
+  color: var(--green-deep);
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .video-guide-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* 说明面板：单独一张，不跟账号对话框抢状态。
+   .edit-dialog 基类是 padding:0，内边距得由具体对话框自己给。 */
+.video-guide-dialog {
+  width: min(560px, calc(100% - 32px));
+  padding: 26px;
+}
+
+@media (max-width: 640px) {
+  .video-guide-dialog {
+    width: calc(100% - 20px);
+    padding: 21px 20px 20px;
+  }
+}
+
+.video-guide-steps {
+  margin: 16px 0 0;
+  padding: 0 0 0 20px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.video-guide-steps li {
+  margin: 0 0 10px;
+  padding-left: 2px;
+}
+
+.video-guide-steps li:last-child {
+  margin-bottom: 0;
+}
+
+.video-guide-steps strong {
+  display: block;
+  font-weight: 700;
+}
+
+.video-guide-steps span {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.video-guide-steps code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--chip);
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+}
+
+.video-guide-usage {
+  margin: 16px 0 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.video-guide-usage p {
+  margin: 0 0 6px;
+}
+
+.video-guide-usage p:last-child {
+  margin-bottom: 0;
+}
+
+.video-guide-mark {
+  margin-right: 6px;
+  color: var(--green-deep);
+  font-weight: 700;
+}
+
+.video-guide-note {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.video-guide-download {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.video-guide-download-button {
+  text-decoration: none;
+}
+
+.video-guide-size {
+  color: var(--faint);
+  font-size: 11px;
+}
+
 .guide-tipbar-link {
   display: inline-flex;
   align-items: center;
