@@ -4,18 +4,14 @@
 // （见 reader/onboard-steps.js）。没设就用下面的首页步骤。
 //   可选字段：flagKey 完成标记键、gate() 已用过就跳过引导、steps 步骤数组、
 //            revisit 完成卡里的「重看」指引文案。
-// 触发：未写过完成标记，且 gate() 返回 false。
-// 强制：?onboard=1 重看，?onboard=0 关闭；预览参数（preview/seed/demo）下一律不启动。
-// 规则：除标记 allowSkip: false 的步骤外都能跳过；这类步骤必须真的完成才继续。
-// 防误触：跳过要二次确认（「继续看」占住原位）、确认后 450ms 内不可点、连点只推进一步、
-//        退出引导要连点两下且在 3 秒内有效。完成状态靠现有 DOM 判定，不侵入主逻辑。
-(() => {
+// 仅在用户从教程主动选择引导时启用，首访直接展示可操作的示例。
+window.CizheLibrary.ready.then(lib=>{
   "use strict";
+  const localStorage=lib.storage;
 
   const CONF = (typeof window !== "undefined" && window.CIZHE_ONBOARD) || {};
   const FLAG_KEY = CONF.flagKey || "cizhe.onboard.v1";
   const REVISIT = CONF.revisit || "教程页底部有「重看新手引导」";
-  const WORDS_KEY = "cizhe.words.v1";
   const STYLE_ID = "cz-tour-style";
 
   const params = new URLSearchParams(location.search);
@@ -23,95 +19,20 @@
   if (["preview", "seed", "demo"].some((key) => params.has(key))) return;
   const forced = params.get("onboard") === "1";
 
-  function wordCount() {
-    try {
-      const list = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
-      if (!Array.isArray(list)) return 0;
-      return list.filter((word) => word && word.status !== "deleted").length;
-    } catch {
-      return 0;
-    }
-  }
-
-  function signedIn() {
-    const el = document.querySelector("#accountSignedIn");
-    return Boolean(el && !el.hidden);
-  }
-
-  // 老用户不打扰：首页看词库是否为空，阅读器看有没有读过文档（由 CONF.gate 给）
-  function startBlocked() {
-    let hit = wordCount() > 0;
-    if (typeof CONF.gate === "function") {
-      try {
-        hit = Boolean(CONF.gate());
-      } catch {
-        hit = false;
-      }
-    }
-    return hit;
-  }
-
-  if (!forced) {
-    if (localStorage.getItem(FLAG_KEY)) return;
-    if (startBlocked()) {
-      localStorage.setItem(FLAG_KEY, "done");
-      return;
-    }
-  }
-
-  // 四步固定，不再按「是否已做过」把步骤裁掉——裁掉的后果是重看时只剩一步，
-  // 点一下就走到结尾，看起来像「被跳过整个教程」。做过的步骤改成「已完成 + 下一步」。
-  function homeSteps() {
+  if(!forced) return;
+  function homeSteps(){
+    const step=(id,target,title,body)=>({id,target,title,body,mode:"click",allowSkip:true});
+    if(!lib.snapshot.words.length) return [
+      step("hint",'#ci-content .ci-actions [data-recall="hint"]',"先想一想原句","试着回忆空白处的英文。需要帮助时，点「给点提示」看首字母和字母数。"),
+      step("reveal",'#ci-content .ci-actions [data-recall="reveal"]',"核对自己的答案","点「揭开答案」，看看这个词在句子里的意思。示例不会写入你的词库。"),
+      step("grade",'#ci-content .ci-actions [data-recall="know"]',"决定什么时候再练","示例里先试试「想起来了」。用自己的词时，选「稍后再练」会在十分钟后再次到期。"),
+      step("start","#loadDemoButton","想看看普通词卡吗？","这里会添加 4 张示例卡，方便试用遮挡与筛选。也可以跳过，直接导入自己的词。")
+    ];
     return [
-    {
-      id: "demo",
-      target: "#loadDemoButton",
-      title: "先放 4 张示例卡",
-      body: "不用准备素材，点一下这 4 个词就进词库了，正好用来看效果。以后加自己的词走「导入单词」。",
-      mode: "click",
-      allowSkip: true,
-      already: () => wordCount() > 0,
-      doneTitle: "示例词已经在了",
-      doneBody: "词库里已经有词，这一步不用再做，点「下一步」往下看。",
-      doneAction: "下一步"
-    },
-    {
-      id: "mask",
-      target: "#maskModeControl",
-      title: "换个遮挡方式",
-      body: "自测就靠这里：只遮中文、只遮英文，或者全遮。点任意一个就继续。",
-      mode: "click",
-      allowSkip: true
-    },
-    {
-      id: "api",
-      target: "#apiSettingsButton",
-      title: "配好 AI",
-      body: "释义、识别校对、翻译都靠它。点高亮处填入 DeepSeek 的 API Key，保存后会自动继续。",
-      mode: "wait",
-      allowSkip: false,
-      primary: "去配置",
-      extraHtml: '<a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">还没有 key？去 DeepSeek 领一个 →</a>',
-      wait: () => Boolean(document.querySelector("#apiStatusDot.is-configured")),
-      already: () => Boolean(document.querySelector("#apiStatusDot.is-configured")),
-      doneTitle: "AI 已经配好了",
-      doneBody: "检测到接口已配置，这一步不用再做，点「下一步」往下看。",
-      doneAction: "下一步"
-    },
-    {
-      id: "account",
-      target: "#accountButton",
-      title: "登录后换设备也能接着用",
-      body: "不登录也能用，数据只留在这台设备。登录后自动同步，手机和电脑接着读同一批词。",
-      mode: "wait",
-      allowSkip: true,
-      primary: "去登录",
-      wait: () => signedIn(),
-      already: () => signedIn(),
-      doneTitle: "已经登录了",
-      doneBody: "当前是登录状态，同步开着，点「完成」收尾。",
-      doneAction: "完成"
-    }
+      step("options","#openFilters","找到遮挡和搜索","点这个按钮，可以换遮挡方式、搜索原句，也可以调整每轮练几个词。"),
+      step("mask","#maskModeControl","换个遮挡方式","点「遮英文」试着从中文回忆拼写，选「遮中文」则练习词义。"),
+      step("close","#openFilters","收起设置","再次点这里收起面板，就能专心看词卡了。"),
+      step("more",".ux-more-trigger","管理词库和备份","这里可以回看已掌握、恢复已移除的词，或导出完整备份。")
     ];
   }
 
@@ -502,7 +423,7 @@
     }
     const target = targetOf(current);
     const hasTarget = isVisible(target);
-    if (hasTarget) target.scrollIntoView({ block: "center", behavior: "smooth" });
+    if(hasTarget) target.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
     dialogSeen = false;
     root.classList.remove("is-suppressed");
     ui.count.textContent = `${stepIndex + 1}/${planned.length}`;
@@ -629,4 +550,4 @@
   // 等主界面渲染完成（首页初始 renderAll 是同步的，这里只兜住慢设备）
   if (document.readyState === "complete") start();
   else window.addEventListener("load", start, { once: true });
-})();
+}).catch(window.CizheLibrary.problem);

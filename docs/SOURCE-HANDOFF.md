@@ -1,105 +1,35 @@
-# 遮词源码交接说明
+# 遮词源码与交接说明
 
-## 项目概况
+首页 v63，阅读器 v101，浏览器扩展仍为 3.7.3。静态 HTML、CSS 和 JavaScript。无打包步骤。运行、导入和回退见[站点 README](../README.md)。
 
-- 项目名称：遮词
-- 当前源码版本：v63（阅读器）· 首页资源 v22
-- 公开仓库：https://github.com/shiganxi-haha/cizhe
-- 部署地址：https://shiganxi-haha.github.io/cizhe/（GitHub Pages）
-- 后端：Supabase（Postgres + Auth 邮箱密码 + Storage），配置见 `cloud.config.js`
-- 阅读器地址：https://shiganxi-haha.github.io/cizhe/reader/
-- 使用教程：`guide.html`（站内静态页，8 节；第 2 节专门讲「连接 AI」——供应商对照、拿 Key、四个字段、测试连接、费用、密钥存放位置、报错对照表）。入口：首页顶栏绿色「教程」按钮 + 页头可关闭的提示条 + 页脚，阅读器书库头部。教程本身无 JS 依赖，内容改动不用动 app.js
-- **账号同步专用地址**：https://cizhe.app.workbuddy.host/?sharecode=DL4DM22VOQ —— 云服务按精确 Origin 放行，只有这个域名能登录；GitHub Pages 上登录会被云端以 `origin is not allowed for this client` 拒绝，页面会显示搬迁引导（导出备份 + 跳转正式网址）
-- 技术栈：原生 HTML、CSS、JavaScript、IndexedDB、Service Worker
-- 构建步骤：没有打包步骤，源码就是可直接部署的静态网站
-- PDF 引擎：PDF.js 4.10.38，通过 CDN 动态加载
-- DOCX 引擎：Mammoth.js 1.9.0，通过 CDN 动态加载
-- OCR：浏览器端 Tesseract.js 5
+## 主要入口
 
-## 目录结构
+| 文件 | 维护内容 |
+| --- | --- |
+| `index.html`、`app.js` | 生词卡、词汇、词书、导入、归档、词库快照和视频消息 |
+| `study.css` | 收起筛选、手机单卡、归档和导入页面的响应式布局 |
+| `vendor/learning.js` | 语境、词形边界、短语遮挡、本机词表、复习时间和视频地址 |
+| `vendor/recall.js` 与 `recall.css` | 两页共用的原句练习、示例、提示、对照和撤销 |
+| `vendor/library.js` | 按当前账号选库、迁移、字段合并、跨页更新及事务 |
+| `reader/index.html`、`app.js` 与 `reading.css` | 阅读、原句定位、手动收词、段落练习、完整备份与替换前副本 |
+| `reader/sync.js` | 阅读资料的发送队列、重试及增量同步 |
+| `vendor/cloud-adapter.js` 与 `cloud.config.js` | 原包云适配器和公开前端配置 |
+| `guide.html`、`vendor/onboard.js`、`reader/onboard-steps.js` | 使用教程与手动进入的引导 |
+| `serve.ps1`、`start-preview.cmd` | 本机静态预览，默认仅绑定本机 |
 
-```text
-/
-├─ index.html          生词卡首页、DeepSeek 配置入口
-├─ app.js              生词卡、词书、OCR、API 配置等逻辑
-├─ styles.css          生词卡与词书样式
-├─ manifest.webmanifest
-├─ sw.js               首页 PWA 缓存
-├─ serve.ps1           本机预览用的静态服务器（PowerShell）
-├─ start-preview.cmd   Windows 双击启动 serve.ps1
-├─ icon.svg / icon-180.png / icon-512.png
-├─ .nojekyll           GitHub Pages 关闭 Jekyll，子路径部署用
-├─ README.md
-├─ data/
-│  └─ wordbooks/      内置词书词表（高考 / 四级 / 六级 / 考研 / 医学）
-│     ├─ gaokao.txt
-│     ├─ cet4.txt
-│     ├─ cet6.txt
-│     ├─ kaoyan.txt
-│     ├─ medical.txt
-│     └─ README.md    词表来源与格式说明
-├─ docs/
-│  └─ SOURCE-HANDOFF.md  本文件
-└─ reader/
-   ├─ index.html       阅读器页面
-   ├─ app.js           阅读器主逻辑（主要修改文件）
-   ├─ styles.css       阅读器样式
-   ├─ manifest.webmanifest
-   └─ sw.js            阅读器 PWA 缓存
-```
+## 本机存储
 
-## 本地运行
+两页通过 `CizheLibrary.ready` 取同一个空间。旧版同步元数据只有一个可识别用户时，把未加前缀的旧库保留给该用户。两边用户不一致或缺失时，旧库保留给访客。其他空间使用独立前缀。登录身份不明确时先提示，不能把上一账号的待写入内容直接交给另一账号。
 
-不能直接双击 `reader/index.html`，因为 ES Module、PDF.js 和 Service Worker 需要 HTTP 服务。
+- IndexedDB `cizhe-reader` 版本 8 及各账号对应库保留原有阅读表，新增 `library`、`outbox`、`readingPrefs`。`library["words"]` 保存修订号、词数组、待上传状态，以及视频待选和已接收标识。旧版 localStorage 词条和启用中的 `cizhe-store` 在首次启动时迁移，原数据不主动删除。
+- 普通修改用 `change` 在事务内取最新词库。首页以 `applyDelta` 提交本页实际改动，避免把未刷新的全量快照覆盖到新数据上。恢复、跨页更新和同步写入均有各自来源。提交后通过 BroadcastChannel 或存储事件通知。仅在该次修订仍是最新版时清除上传标记。
+- 词条保留 `context`、`source`、`meaning` 等旧字段。`contexts` 存不同原句、句中义、来源、选中词形与位置、文档段落或视频定位。`review` 记录上次结果、提示、间隔、下次到期时间和语境索引。`updatedAt` 参与冲突处理；掌握状态不随一次自评自动改变。
+- `collectBackupData` 使用同一只读事务读取完整备份。大文件导出为同组多个 JSON。`parseBackupFiles` 校验分卷归属和完整性。`restoreAll` 按模式在单一读写事务中更新词库、文档、附件、译文、问答、批注、概览、阅读记录和待发变更。非空库替换前的资料保留在 `readingPrefs["beforeReplace.v1"]`，可从完整备份对话框恢复或删除。事务失败不保留部分结果。
+- 关闭旧版页面后再升级。旧版不认识 v8 的数据库和新字段。回退应先另存两份新版备份，并在独立来源试恢复，不要直接降级覆盖正在使用的浏览器数据库。
 
-在项目根目录启动任意静态服务器：
+## 联网边界
 
-```powershell
-# Windows：双击 start-preview.cmd，或
-powershell -ExecutionPolicy Bypass -File .\serve.ps1
-```
-
-```powershell
-npx serve .
-```
-
-或者：
-
-```powershell
-python -m http.server 8080
-```
-
-然后打开：
-
-```text
-http://127.0.0.1:8080/reader/
-```
-
-注意 `serve.ps1` 默认监听 `0.0.0.0:4173`（为了在同一 Wi-Fi 的 iPad 上测试），会把整个目录暴露给局域网。只在本机调试时用 `python -m http.server` 并绑定 `127.0.0.1`。
-
-## 部署
-
-- 站点托管在 GitHub Pages，仓库根目录即站点根目录，`main` 分支推送后自动重建（实测 30 秒内生效），没有构建步骤，也没有 `dist/`
-- 推送凭据：`~/.ssh/cizhe_deploy`（ed25519，已在 GitHub 账号 `shiganxi-haha` 的 Settings → SSH keys 里登记为 `cizhe`，读写权限）。`~/.ssh/config` 里已为 `github.com` 指定该私钥；换机器时必须重新生成并登记，否则 `git push` 会报 `Permission denied (publickey)`
-- 后端凭据：`cloud.config.js` 里的 Supabase 项目 `fgyjtqeaonkrdtopymem`，publishable key 可公开；`service_role` key 只存在于 Supabase 控制台，任何情况下都不要写进仓库
-- 页面以子路径 `/cizhe/` 发布，所有资源引用必须是相对路径；写成 `/app.js` 会 404
-- `.nojekyll` 必须保留，否则 Pages 会走 Jekyll
-- 后端在 Supabase 上独立部署，改前端不影响数据；建表脚本见 `docs/supabase-schema.sql`
-- `cloud.config.js` 里的项目 URL 与 anon key 必须和 Supabase 项目一致，否则登录会提示"后台还没配置好"
-- 不要提交 PDF、API Key、浏览器 profile、测试依赖目录；`anon key` 可以公开，`service_role key` 绝对不能进仓库
-- 发布后核对版本是否生效：`curl -s https://shiganxi-haha.github.io/cizhe/sw.js | head -4`，看 `V` / `CACHE_NAME` 是否已递增
-
-## 数据和隐私
-
-- 生词、阅读设置、API 配置主要保存在 `localStorage`
-- 文档、原始 PDF、译文、批注、问答记录保存在 IndexedDB
-- IndexedDB 名称：`cizhe-reader`
-- 登录账号后，**词库、文档、原文、译文、批注、问答、概览、阅读设置和原始文件**都会同步到云端（WorkBuddy 云服务）：首页词库走 `cizhe_snapshots`，阅读器数据走 `cizhe_reader_docs` / `cizhe_reader_records` 加对象存储；两处都开了行级权限，只允许本人读写
-- 不登录时仍然是纯本地应用；云同步只在发布域名上可用，其它来源会显示"未开通"提示
-- DeepSeek API Key 由用户在本机配置，源码和发布包中不包含密钥
-- **例外：内置词表 `BUILT_IN_MEANINGS` 没覆盖、且当前还没有释义的单词，会回落到公共翻译接口 `api.mymemory.translated.net`（`app.js` 的 `translateWord()`，由 `hydrateMissingMeanings()` 调用），词条原文会被发送给第三方。** 只有词条本身外发，不含上下文和文档内容；阅读器（`reader/`）不走这条回落
-- 不要把用户的 IndexedDB 数据、浏览器 profile 或 API Key 附给第三方
-
+按需加载 PDF.js、Mammoth 和 Tesseract.js 5.1.1，失败可重试。静态词表在站点目录内。MyMemory 查询默认关闭，选择允许后只发送未命中词条。AI 请求可能带上下文，配置的密钥默认不持久化。禁止在浏览器代码里放服务端凭据或用户密钥。
 ## 阅读器核心入口
 
 主要逻辑都在 `reader/app.js`：
@@ -137,19 +67,14 @@ http://127.0.0.1:8080/reader/
 
 ## 版本号与缓存版本
 
-改完资源后必须递增版本号，否则用户拿到的是旧文件。两套编号互相独立，不要混用：
-
-| 位置 | 要改什么 | 处数 |
+| 页面 | 资源版本 | 缓存名 |
 | --- | --- | --- |
-| 首页 | `index.html` 里 `styles.css?v=`、`app.js?v=`、`vendor/supabase.js?v=`、`vendor/cloud-adapter.js?v=`、`cloud.config.js?v=` 五处 | 5 |
-| 首页 | `sw.js` 的 `V`（同时把 `CACHE_NAME` 的 `cizhe-shell-vN` 递增） | 2 |
-| 阅读器 | `reader/index.html` 里 `styles.css?v=`、`app.js?v=`、`sync.js?v=` 三处 | 3 |
-| 阅读器 | `reader/sw.js` 的 `READER_VERSION` | 1 |
+| 首页与教程 | `?v=63` | `cizhe:home:<编码后的作用域路径>:v63` |
+| 阅读器 | `?v=101`，共用词库与练习资源使用 `?v=63` | `cizhe:reader:<编码后的作用域路径>:v101` |
 
-`reader/sw.js` 的 `CACHE_NAME` 和 `APP_SHELL` 里的预缓存 URL 都由 `READER_VERSION` 推出，不要再手写 `?v=`；首页 `sw.js` 同理由 `V` 推出。
-
-只改 `sw.js` 里的常量而不改 `index.html` 的 `?v=`，页面仍会请求旧 URL，缓存里存的还是旧文件；只改 `index.html` 而不改常量，SW 会把旧 URL 当成新文件预缓存。两处必须一起改。
-
+- 修改版本时同步更新 HTML、对应 `sw.js` 中的 `VERSION` 与 `SHELL` 清单，以及首页 `CHANGELOG`。共用脚本改动需两页一起核对。检查首页、阅读器和教程的引用是否与各自缓存匹配。
+- 新缓存按应用与路径隔离。旧版无作用域缓存只在可确认归属时清理。导航在线优先，离线返回安装时预存的同页 HTML。静态路径白名单不含账号、第三方接口和带参数的文档地址。
+- 先开首页和先开阅读器都要验证。离线测试应覆盖带查询参数的入口、文档恢复、本机词表和教程。
 ## 翻译数据结构
 
 缓存条目大致结构：
@@ -262,7 +187,7 @@ ability<TAB>n. 能力，能耐；才能<TAB>əˈbiliti
 - 词书是**按需拉取**的，没有打进 `app.js`，首屏不受影响；
 - 第一次打开某本词书时 `fetch()` 该 txt，解析后存在内存 `state.books.cache`；
 - `sw.js` 的 fetch 分支对同源 GET 是 cache-first，所以第二次打开（包括离线）直接命中缓存；
-- 换了词表内容后，只改 txt 不会让老用户更新——必须按「版本号与缓存版本」递增首页 `V` 和 `CACHE_NAME`，让旧缓存整体作废。
+- 换词表内容后需要更新两页资源与缓存版本，并重新验证离线加载。
 
 关键函数（都在根目录 `app.js`）：
 
@@ -277,27 +202,12 @@ ability<TAB>n. 能力，能耐；才能<TAB>əˈbiliti
 
 词条是否「已在词库」用 `term` 小写比对（`libraryTermSet()`），跨词书、跨导入方式都算重复，勾选框会禁用。
 
-## 遮词与自动下一个
+## 普通遮挡与原句练习
 
-单词卡分两个遮挡组，组内元素一起遮、一起显：
-
-| 组 | 包含元素 | 说明 |
-| --- | --- | --- |
-| `en` | `.english-block`（单词 + 音标 + 朗读按钮） | 音标跟着单词一起遮 |
-| `zh` | `.meaning-block`（中文释义）、`.example-panel`（例句，`data-mask-partner="zh"`） | 例句跟着释义一起遮 |
-
-- `setMaskGroup(group, hidden)` 同时处理 `[data-mask-group]` 与 `[data-mask-partner]`，所以例句不在点击区域内，但会跟着释义一起隐藏。
-- 例句用 `display: none` 隐藏（`.example-panel.is-hidden`），不是模糊——遮住时卡片会变矮，不至于留一大块斜纹空位。
-- 遮英文时给卡片加 `is-en-hidden`，用 CSS 把原句 / 例句里 `<mark>` 包住的这个词涂成色块（`color: transparent`），避免答案从例句里漏出来。开关遮挡要用 `setMaskGroup` 而不是直接改 class，否则这个状态会不同步。
-- 释义块从 `<button>` 改成了 `<div role="button" tabindex="0">`（`button` 不能包含块级元素）；键盘回车/空格的处理在 `wordGrid` 的 keydown 里。
-
-「自动下一个」（`state.settings.autoNext`，存 `cizhe.settings.v1`）：
-
-- 打开后 `renderStudy()` 走单卡分支，只渲染 `visible[state.studyIndex]`，并显示 `#studyPager`（上一个 / n / N / 下一个）。
-- 标记已会或移除后不重置索引，下一张会顶到同一位置，所以看起来就是「自动换到下一个」；列表刷完自动回到空状态。
-- 左右方向键在 `document` 上监听，输入框、`dialog[open]` 内不响应；搜索框输入时 `state.studyIndex` 归零。
-- 关闭开关回到网格列表，`studyIndex` 一并归零。
-
+- `renderStudy` 和 `setMaskGroup` 负责普通卡片。遮英文时，原句、例句及来源中的目标词同步遮住，读屏只提示空白。无释义的中文区域直接进入编辑。归档仅在进入后渲染，首批 80 行。
+- `CizheRecall.make` 接受实际词卡、按索引指定的语境或只在内存中的示例。`CizheLearning.matches` 只在完整词形边界匹配，`target` 提供论文搭配的介词遮挡，`grade` 计算复习间隔。
+- 阅读器按点选或划选位置调用 `sentenceAt`。`lookupPassage` 记录句内相对偏移和原段位置。`locateSource` 先检查原段文字是否仍然匹配，再尝试唯一匹配；定位失败保留摘录。
+- 视频接收 `ingestVideoItems` 提交成功后才回传新增、已排队、重复等 ID。数据库写入失败时三个确认列表均为空。扫描项保留到明确收下或丢弃。扩展仍按原有频道与版本通信。
 ## API 配置
 
 配置页：
@@ -316,79 +226,20 @@ ability<TAB>n. 能力，能耐；才能<TAB>əˈbiliti
 
 ## 账号与跨设备同步
 
-首页与阅读器共用同一个云环境、同一份登录态（同源 `localStorage` 里的 session），各有一套同步代码：
+配置保留原快照的 Supabase 公开客户端参数。数据库建表脚本见 [supabase-schema.sql](supabase-schema.sql)。维护者可在隔离测试库核对已有表和相关策略，生产配置没有在本次本地改版中改动。适配器测试用 `node docs/test-adapter.mjs`。
 
-- 首页 `app.js`：生词与遮词设置，整包快照（表 `cizhe_snapshots`）
-- 阅读器 `reader/sync.js`：文档、原文、译文、批注、问答、概览、阅读设置与阅读活动（表 `cizhe_reader_docs` / `cizhe_reader_records` + 对象存储）
+| 对象 | 本地责任与数据库接口 |
+| --- | --- |
+| 词库与首页设置 | `app.js` 管理 `cizhe_snapshots`。本机更新会保留待发状态，断网或冲突时重新读取远端修订。登录后在阅读器收词，可打开首页继续推送。 |
+| 文档元数据 | `reader/sync.js` 对 `cizhe_reader_docs` 写入 `owner_id,doc_id` 联合键。正文包和原始文件由对象存储承载。 |
+| 译文、批注、问答、概览、偏好 | `cizhe_reader_records` 使用 `owner_id,kind,record_id`。按 `updated_at_ms` 做增量读取，删除记录用标记传递。 |
+| 离线与恢复 | `outbox` 保存待发操作。批量恢复写入完成后唤醒重放。离线或失败时保留队列，恢复连接或手动重试时继续。 |
 
-公共部分：
+登录前后会重新载入对应的空间。密码重置在选取数据库前接收恢复会话，避免登录事件跳过设置新密码的对话框。单独的词库自动快照按空间保存。清空浏览器存储会移除尚未同步及未导出的本机数据。
 
-- 客户端：`vendor/supabase.js`（官方 UMD 构建，随仓库分发，不走 CDN——CDN 挂掉会阻塞整页脚本）
-- 适配层：`vendor/cloud-adapter.js` —— 把 Supabase 包装成站点原本用的那套接口（`auth` / `database` / `storage`），换后端只替换这一个文件
-- 配置：`cloud.config.js` 里的 `window.CIZHE_CLOUD_CONFIG`（项目 URL + anon key + 桶名），都是可公开的前端凭据
-- 登录方式：邮箱 + 密码（`signUp` / `signInWithPassword`）。**注册依赖后台关闭 "Confirm email"**，否则 signUp 只返回 user、不返回 session。原先规划的「手机号 + 密码」在 Supabase 上走不通——`phone` 标识必须先启用 Phone provider，而该页面强制要求填 Twilio 凭据（`phone_provider_disabled`，实测 400）；适配层保留了 `phone` 分支与 `toE164()`，将来接入短信通道可直接复用
-- 未登录一律不发请求；打开弹窗时先做一次**只读探测**。Supabase 对未登录请求返回的是空结果而不是 403，探测失败只提示一次，不锁表单
-- 不在前端保存任何长期密钥；DeepSeek API 密钥始终只留本机 `localStorage`
+## 回归重点
 
-#### 为什么不再有 Origin 限制
-
-旧后端（WorkBuddy 云）按精确 Origin 放行，换域名必然登录失败，因此有过"分享码 + 只认预留域名"的一整套引导。Supabase 不限制来源，权限完全由数据库的行级策略决定：每张表都要求 `owner_id = auth.uid()`，Storage 桶要求首段目录等于用户 id。所以站点可以放在任何静态托管上，`anon key` 泄露也不等于数据泄露。
-
-代价是 `service_role key` 绝不能出现在前端或仓库里；它绕过行级策略。
-
-### 首页：整包快照
-
-- 表 `cizhe_snapshots`，`owner_id uuid DEFAULT auth.uid()`，唯一索引保证一人一行，四个策略都按 `owner_id = auth.uid()`
-- 模型：**整包快照 + 版本号乐观锁**。`payload` 含 `{v, savedAt, words, settings}`；写回时 `update ... eq(id).eq(rev)`，命中 0 行即视为冲突，拉云端合并后重推一次
-- 合并规则：词按 `term` 小写去重，同词取 `statusChangedAt || createdAt` 更新的一条；设置取云端
-- 触发时机：`saveWords()` / `saveSettings()` 后 1.4s 防抖推送；页面重新可见、`online` 事件时静默拉取
-- 本地元数据：`cizhe.sync.v1` 存 `{rev, userId, lastSyncedAt, localSavedAt}`，`localSavedAt > lastSyncedAt` 才认为本机有未推送改动
-
-### 阅读器：元数据 + 对象存储
-
-正文动辄上兆，塞进 `jsonb` 会让列表查询背着整篇文章，所以**元数据进数据库、正文与原始文件进对象存储**。
-
-| 存什么 | 放在哪 | 键 |
-| --- | --- | --- |
-| 文档元数据（标题/格式/进度/版本号/文件信息） | 表 `cizhe_reader_docs` | `(owner_id, doc_id)` 唯一 |
-| 译文、批注、问答、概览、阅读设置 | 表 `cizhe_reader_records` | `(owner_id, kind, record_id)` 唯一，`kind ∈ {translation, qa, annotation, summary, prefs}` |
-| 原文 + `sourceHtml` + `pdfLayout` | 对象存储 `users/<uid>/cizhe-reader/docs/<docId>.json` | 按需下载 |
-| 原始 PDF/DOCX | 对象存储 `users/<uid>/cizhe-reader/files/<docId>.bin` | 按需下载 |
-
-- 增量拉取：记录表按 `updated_at_ms` 水位线（`cizhe.reader.sync.v1.pulledRecordsAt`）分批 500 条拉取，首次全量
-- 正文只在内容签名变化时上传（`text + sourceHtml + JSON(pdfLayout)` 的哈希），并递增 `content_version`；另一端只有版本不同才重新下载正文，滚动进度不会触发正文重传
-- 冲突：一律取 `updated_at_ms` 较新的一方；**阅读进度单独取较大值**，避免先读的书被后读的覆盖回去
-- 删除：走墓碑 `deleted = true`。删文档会同时清对象存储、并把该文档下所有记录写墓碑，否则另一台设备下次同步又会把它推回来
-- 触发：`reader/app.js` 的每个写入函数在事务完成后 `notifySync(kind, payload)`；`reader/sync.js` 收集脏集合，1.2s 防抖推送。同步写库时 `bridge.setApplying(true)`，`notifySync` 会静默跳过，避免回环
-- `reader/app.js` 通过 `window.CizheReaderBridge` 暴露受控读写（`putRecord` / `putRecords` / `getByKeys` / `deleteRecord` / `deleteByDoc` / `readPrefs` / `applyPrefs` / `refresh`），同步层不直接碰 IndexedDB 细节
-- 注意：**不要用 `getAll(keys)` 做批量取**。Chrome 对"键数组"形式的查询会返回空，改用事务内逐条 `get()`（见 `rawGetByKeys`）
-- 阅读器首次加载延迟 900ms 再初始化同步，避开 `restoreLastDocument()` 的恢复流程
-
-## 已知限制
-
-- 双栏识别目前针对常见两栏论文，尚未完整覆盖三栏、侧注和复杂浮动版面
-- 矢量 Figure 使用路径聚类启发式，可能遗漏非常稀疏的图形
-- 表格可能被识别为图片，这是当前为保证版式保留而接受的行为
-- 原文/译文只能做到段落级同步，无法保证每一行像素级对齐
-- 重新解析后会按原文哈希迁移已有译文，但原文本身变化时可能无法复用
-- 扫描版 PDF 仍不支持
-- 云同步会同步文档、原文、译文、批注、问答、概览、阅读设置与原始文件；API 密钥不参与同步
-- 云同步只在发布域名可用；同一份代码在其它域名下会提示"未开通"。注意未登录时的 401 属于正常状态，不要拿它当作域名不可用的判据
-- 新设备首次打开文档需要先下载原文；几十 MB 的 PDF 会有可见等待
-- 冲突统一取较新的一方，没有"以云端覆盖本机"的手动回滚入口；要回滚目前只能靠导出的完整备份
-- 中文 OCR 只输出文本，不参与生词提取（提取规则只匹配英文字母）
-- 拍照识别按整张或矩形区域处理，没有透视矫正，倾斜拍摄会降低准确率
-- 词书词表来自公开词库整理，释义只保留 1–2 个常见义项，个别词会缺义项
-- 词书首次打开要联网拉取对应 txt（约 23–330 KB），之后走 Service Worker 缓存
-- 音标覆盖率不是 100%（医学 93%、考试类 99% 以上），缺音标的词不显示，也不会补占位
-- 音标是 ECDICT 的老式英式标注（如 `ə` 代 `ɜː`、`ɔ` 与 `ɒ` 混用），个别词与现行词典略有出入，可在卡片上手动改
-- 医学词表约 980 词，偏基础与临床通用术语，不含各专科细分病名、药物商品名
-
-## 建议其他 AI 修改时优先检查
-
-1. 先打开真实 PDF，不要只用纯文本样例。
-2. 修改列顺序时检查 `groupPdfLines()`、`orderPdfLines()`、`orderPdfLayoutBlocks()` 三个函数。
-3. 修改 Figure 时检查 `pdfImageLayouts()` 和 `figureContainsBlock()`。
-4. 修改阅读顺序或任何前端资源后，按上面「版本号与缓存版本」一节四处同步递增，不要只改其中一半。
-5. 不要删除旧 IndexedDB 翻译数据，必要时通过 `reparsePdfDocument()` 迁移。
-6. 不要提交用户 API Key、PDF 文件、浏览器 profile 或测试依赖目录。
+- 两页交错收词、标星、归档，再刷新。用相同备份核对新增、更新、保持不变。测试异常数据、容量不足、整库替换、取消及分卷缺失。
+- 分别验证访客、账号 A、账号 B。检查队列的所有者、失败后的手动重试、另一个页面更新与重新加载。
+- 复测原文、上下、左右对照与译文切换，保留旧 PDF 坐标、批注与译文。复杂公式、扫描页、加密文件和特殊排版仍可能需要手工处理。
+- 保留原许可证和词表来源声明。不要提交个人资料、真实备份、密钥或浏览器缓存。

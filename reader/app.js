@@ -1,14 +1,13 @@
-(() => {
+window.CizheLibrary.ready.then(lib=>{
   "use strict";
+  const localStorage=lib.storage;
+  const learn=window.CizheLearning;
 
   const API_CONFIG_KEY = "cizhe.deepseek.v1";
-  const WORDS_KEY = "cizhe.words.v1";
   const READER_SETTINGS_KEY = "cizhe.reader.settings.v1";
   const LOOKUP_CACHE_KEY = "cizhe.reader.lookups.v1";
   const LAST_DOCUMENT_KEY = "cizhe.reader.last-document.v1";
   const READING_ACTIVITY_KEY = "cizhe.reader.activity.v1";
-  const DB_NAME = "cizhe-reader";
-  const DB_VERSION = 7;
   const DOCUMENT_STORE = "documents";
   const DOCUMENT_FILES_STORE = "documentFiles";
   const TRANSLATION_STORE = "translations";
@@ -467,7 +466,7 @@
       baseUrl: API_PRESETS.deepseek.baseUrl,
       model: API_PRESETS.deepseek.model,
       apiKey: "",
-      saveKey: true,
+      saveKey:false,
       ...loadJson(API_CONFIG_KEY, {})
     };
     // 与首页保持一致：不认识的预设回落，避免协议判断走到 custom 而界面还显示旧值。
@@ -577,59 +576,20 @@
     }, duration);
   }
 
-  function openDatabase() {
-    if (state.dbPromise) return state.dbPromise;
-    state.dbPromise = new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, DB_VERSION);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(DOCUMENT_STORE)) {
-          const store = db.createObjectStore(DOCUMENT_STORE, { keyPath: "id" });
-          store.createIndex("updatedAt", "updatedAt");
-        }
-        if (!db.objectStoreNames.contains(TRANSLATION_STORE)) {
-          const translations = db.createObjectStore(TRANSLATION_STORE, { keyPath: "key" });
-          translations.createIndex("docId", "docId");
-          translations.createIndex("updatedAt", "updatedAt");
-        }
-        if (!db.objectStoreNames.contains(QA_MESSAGES_STORE)) {
-          const messages = db.createObjectStore(QA_MESSAGES_STORE, { keyPath: "id" });
-          messages.createIndex("docId", "docId");
-          messages.createIndex("createdAt", "createdAt");
-        }
-        if (!db.objectStoreNames.contains(ANNOTATION_STORE)) {
-          const annotations = db.createObjectStore(ANNOTATION_STORE, { keyPath: "id" });
-          annotations.createIndex("docId", "docId");
-          annotations.createIndex("blockId", "blockId");
-          annotations.createIndex("createdAt", "createdAt");
-        }
-        if (!db.objectStoreNames.contains(SUMMARY_STORE)) {
-          const summaries = db.createObjectStore(SUMMARY_STORE, { keyPath: "key" });
-          summaries.createIndex("docId", "docId");
-          summaries.createIndex("createdAt", "createdAt");
-        }
-        if (!db.objectStoreNames.contains(DOCUMENT_FILES_STORE)) {
-          db.createObjectStore(DOCUMENT_FILES_STORE, { keyPath: "docId" });
-        }
-        if (!db.objectStoreNames.contains(LAYOUT_TEMPLATE_STORE)) {
-          const templates = db.createObjectStore(LAYOUT_TEMPLATE_STORE, { keyPath: "id" });
-          templates.createIndex("signature", "key");
-          templates.createIndex("updatedAt", "updatedAt");
-        }
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    return state.dbPromise;
+  async function openDatabase(){return lib.db;}
+  function logChange(tx,kind,payload) {
+    if(!lib.account || state.syncApplying) return;
+    tx.objectStore(lib.LOG).add({kind,payload});
   }
 
   async function saveDocument(documentRecord) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(DOCUMENT_STORE, "readwrite");
+      const transaction = db.transaction([DOCUMENT_STORE,lib.LOG], "readwrite");
+      logChange(transaction,"doc", { docId: documentRecord.id });
       transaction.objectStore(DOCUMENT_STORE).put(documentRecord);
       transaction.oncomplete = () => {
-        notifySync("doc", { docId: documentRecord.id });
+        window.CizheReaderSync?.wake();
         resolve();
       };
       transaction.onerror = () => reject(transaction.error);
@@ -650,10 +610,11 @@
   async function saveDocumentFile(fileRecord) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(DOCUMENT_FILES_STORE, "readwrite");
+      const transaction = db.transaction([DOCUMENT_FILES_STORE,lib.LOG], "readwrite");
+      logChange(transaction,"doc-file", { docId: fileRecord.docId });
       transaction.objectStore(DOCUMENT_FILES_STORE).put(fileRecord);
       transaction.oncomplete = () => {
-        notifySync("doc-file", { docId: fileRecord.docId });
+        window.CizheReaderSync?.wake();
         resolve();
       };
       transaction.onerror = () => reject(transaction.error);
@@ -744,10 +705,11 @@
   async function saveTranslation(translation) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(TRANSLATION_STORE, "readwrite");
+      const transaction = db.transaction([TRANSLATION_STORE,lib.LOG], "readwrite");
+      logChange(transaction,"record", { type: "translation", id: translation.key, docId: translation.docId });
       transaction.objectStore(TRANSLATION_STORE).put(translation);
       transaction.oncomplete = () => {
-        notifySync("record", { type: "translation", id: translation.key, docId: translation.docId });
+        window.CizheReaderSync?.wake();
         resolve();
       };
       transaction.onerror = () => reject(transaction.error);
@@ -771,10 +733,11 @@
   async function saveQaMessage(message) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(QA_MESSAGES_STORE, "readwrite");
+      const transaction = db.transaction([QA_MESSAGES_STORE,lib.LOG], "readwrite");
+      logChange(transaction,"record", { type: "qa", id: message.id, docId: message.docId });
       transaction.objectStore(QA_MESSAGES_STORE).put(message);
       transaction.oncomplete = () => {
-        notifySync("record", { type: "qa", id: message.id, docId: message.docId });
+        window.CizheReaderSync?.wake();
         resolve();
       };
       transaction.onerror = () => reject(transaction.error);
@@ -784,7 +747,8 @@
   async function clearQaMessages(docId) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(QA_MESSAGES_STORE, "readwrite");
+      const transaction = db.transaction([QA_MESSAGES_STORE,lib.LOG], "readwrite");
+      logChange(transaction,"records-cleared", { type: "qa", docId });
       const store = transaction.objectStore(QA_MESSAGES_STORE);
       const request = store.index("docId").openCursor(IDBKeyRange.only(docId));
       request.onsuccess = () => {
@@ -795,7 +759,7 @@
       };
       request.onerror = () => reject(request.error);
       transaction.oncomplete = () => {
-        notifySync("records-cleared", { type: "qa", docId });
+        window.CizheReaderSync?.wake();
         resolve();
       };
       transaction.onerror = () => reject(transaction.error);
@@ -828,10 +792,11 @@
   async function saveAnnotation(annotation) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(ANNOTATION_STORE, "readwrite");
+      const transaction = db.transaction([ANNOTATION_STORE,lib.LOG], "readwrite");
+      logChange(transaction,"record", { type: "annotation", id: annotation.id, docId: annotation.docId });
       transaction.objectStore(ANNOTATION_STORE).put(annotation);
       transaction.oncomplete = () => {
-        notifySync("record", { type: "annotation", id: annotation.id, docId: annotation.docId });
+        window.CizheReaderSync?.wake();
         resolve();
       };
       transaction.onerror = () => reject(transaction.error);
@@ -841,10 +806,11 @@
   async function deleteAnnotationRecord(id) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(ANNOTATION_STORE, "readwrite");
+      const transaction = db.transaction([ANNOTATION_STORE,lib.LOG], "readwrite");
+      logChange(transaction,"record-delete", { type: "annotation", id });
       transaction.objectStore(ANNOTATION_STORE).delete(id);
       transaction.oncomplete = () => {
-        notifySync("record-delete", { type: "annotation", id });
+        window.CizheReaderSync?.wake();
         resolve();
       };
       transaction.onerror = () => reject(transaction.error);
@@ -877,17 +843,18 @@
   async function saveSummaryRecord(summary) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(SUMMARY_STORE, "readwrite");
+      const transaction = db.transaction([SUMMARY_STORE,lib.LOG], "readwrite");
+      logChange(transaction,"record", { type: "summary", id: summary.key, docId: summary.docId });
       transaction.objectStore(SUMMARY_STORE).put(summary);
       transaction.oncomplete = () => {
-        notifySync("record", { type: "summary", id: summary.key, docId: summary.docId });
+        window.CizheReaderSync?.wake();
         resolve();
       };
       transaction.onerror = () => reject(transaction.error);
     });
   }
 
-  async function deleteDocumentCascade(docId) {
+  async function deleteDocumentCascade(docId,remote=false) {
     const db = await openDatabase();
     const stores = [
       DOCUMENT_STORE,
@@ -898,7 +865,8 @@
       SUMMARY_STORE
     ];
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(stores, "readwrite");
+      const transaction = db.transaction([...stores,lib.LOG], "readwrite");
+      if(!remote) logChange(transaction,"doc-delete", { docId });
       transaction.objectStore(DOCUMENT_STORE).delete(docId);
       transaction.objectStore(DOCUMENT_FILES_STORE).delete(docId);
       for (const storeName of stores.slice(1).filter((name) => name !== DOCUMENT_FILES_STORE)) {
@@ -912,7 +880,7 @@
         };
       }
       transaction.oncomplete = () => {
-        notifySync("doc-delete", { docId });
+        window.CizheReaderSync?.wake();
         resolve();
       };
       transaction.onerror = () => reject(transaction.error);
@@ -1261,6 +1229,7 @@
       return `<${tag} class="reader-block ${block.type === "list" ? "block-list" : ""} ${block.type === "quote" ? "block-quote" : ""} ${block.type === "code" ? "block-code" : ""} ${headingClass}" data-block-id="${escapeHtml(block.blockId)}">${content}</${tag}>
         <div class="block-translation" data-translation-for="${escapeHtml(block.blockId)}" hidden></div>`;
     }).join("");
+    if(state.document && state.blocks===blocks) refreshSectionButtons();
   }
 
   // 目录里同名条目很常见，来源有三种：
@@ -2778,13 +2747,13 @@
     elements.translationModeControl.querySelectorAll("button").forEach((button) => {
       button.classList.toggle("is-selected", button.dataset.translationMode === mode);
     });
+    const byBlock=new Map(state.blocks.map(b=>[b.blockId,b]));
+    const byTranslation=new Map([...elements.documentBlocks.querySelectorAll("[data-translation-for]")].map(el=>[el.dataset.translationFor,el]));
     elements.documentBlocks.querySelectorAll(".reader-block").forEach((blockElement) => {
-      const block = state.blocks.find((item) => item.blockId === blockElement.dataset.blockId);
+      const block=byBlock.get(blockElement.dataset.blockId);
       if (!block) return;
       const translation = getCachedTranslationEntry(block);
-      const container = elements.documentBlocks.querySelector(
-        `[data-translation-for="${CSS.escape(block.blockId)}"]`
-      );
+      const container=byTranslation.get(block.blockId);
       if (!container) return;
       renderTranslationContent(container, block, translation);
       container.hidden = (!translation && !isNoTranslateBlock(block)) || mode === "original";
@@ -3906,7 +3875,7 @@
     hit?.classList.add("is-sentence-focus");
     if (block) locatePdfSelectionTranslation(block.blockId, term || block.text);
     if (term && block) {
-      openLookup(term, extractSentence(block.text, term));
+      openLookup(term,extractSentence(block.text,term),block.blockId);
     }
   }
 
@@ -5432,30 +5401,198 @@
     if (!state.summary && autoGenerate) await generateDocumentSummary();
   }
 
-  function addSummaryTerm(term, meaning) {
-    if (!term || wordExists(term)) return;
-    let words;
-    try {
-      words = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
-      if (!Array.isArray(words)) words = [];
-    } catch {
-      words = [];
+  const ui=id=>document.getElementById(id);
+  const reviewDialog=ui("readingPractice");
+  let resumePoint=null,returnTarget=null,groups=[],currentRows=[],pressTarget=null;
+  const practice=CizheRecall.make({
+    lib,host:ui("readerRecallHost"),
+    onExit(){
+      if(reviewDialog.open) reviewDialog.close();
+      const resume=resumePoint, target=returnTarget;
+      resumePoint=returnTarget=null;
+      if(target){
+        if(window.matchMedia("(max-width:980px)").matches) closeLookup();
+        locateSource(target);
+      }else if(resume && resume.id===state.document?.id){
+        window.scrollTo({top:resume.y,behavior:"instant"});
+        elements.splitOriginalContent.scrollTop=resume.left;
+        elements.splitTranslationContent.scrollTop=resume.right;
+        pressTarget?.focus({preventScroll:true});
+      }
+    },
+    onLocate(c){returnTarget=c;}
+  });
+  function startReaderPractice(rows,medical=false){
+    if(!rows.length) {showToast("先在正文里点词或选中短语，收下想练的原句。");return;}
+    pressTarget=document.activeElement;
+    resumePoint={id:state.document?.id,y:window.scrollY,left:elements.splitOriginalContent.scrollTop,right:elements.splitTranslationContent.scrollTop};
+    returnTarget=null;
+    reviewDialog.showModal();reviewDialog.scrollTop=0;
+    practice.open(rows,{medical,label:rows.length===1?"练这句":"读完练习"});
+  }
+  function refreshSectionButtons(){
+    if(!state.document || elements.readerLayout.hidden || !state.blocks.length){
+      ui("practiceRecent").hidden=true;return;
     }
-    words.push({
-      id: makeId(),
-      term,
-      meaning: meaning || "",
-      context: "",
-      example: "",
-      exampleZh: "",
-      source: `阅读器摘要 · ${state.document?.title || "未命名文章"}`,
-      status: "active",
-      createdAt: new Date().toISOString(),
-      statusChangedAt: null
+    const docId=state.document.id;
+    const recent=[];
+    const byBlock=new Map();
+    groups=[];
+    let group;
+    for(const block of state.blocks) {
+      if(!group || block.type==="heading" || block.type==="page-break"){
+        group={index:groups.length,rows:[],kind:block.type==="page-break"?"本页":"本节"};
+        groups.push(group);
+      }
+      byBlock.set(block.blockId,group);
+      if(block.type!=="page-break") group.last=block.blockId;
+    }
+    for(const word of lib.snapshot.words){
+      if(word.status==="deleted" || !Array.isArray(word.contexts) || !word.contexts.some(c=>c?.docId===docId)) continue;
+      learn.contexts(word).forEach((c,index)=>{
+        if(c.docId!==docId || !c.text) return;
+        const entry={word,index,at:new Date(c.createdAt || word.createdAt || 0).getTime()};
+        recent.push(entry);
+        byBlock.get(c.blockId)?.rows.push(entry);
+      });
+    }
+    const top=list=>list.sort((a,b)=>b.at-a.at).slice(0,3);
+    currentRows=top(recent);
+    const count=currentRows.length;
+    const header=ui("practiceRecent");
+    header.textContent=`练 ${count} 句`;
+    header.hidden=!count;
+    const end=ui("practiceEnd");
+    end.hidden=!count;
+    end.textContent=`练最近 ${count} 句`;
+    elements.documentBlocks.querySelectorAll(".review-section").forEach(el=>el.remove());
+    if(!count || groups.length<2) return;
+    const anchors=new Map([...elements.documentBlocks.querySelectorAll("[data-translation-for]")].map(el=>[el.dataset.translationFor,el]));
+    for (const item of groups){
+      if(!item.last || !item.rows.length) continue;
+      const anchor=anchors.get(item.last);
+      if(!anchor) continue;
+      const button=document.createElement("button");
+      button.type="button";button.className="review-section";button.dataset.section=String(item.index);
+      button.textContent=`${item.kind}收了 ${item.rows.length} 句　练${item.rows.length>3?"最近":""} ${Math.min(3,item.rows.length)} 句 →`;
+      item.rows=top(item.rows);
+      anchor.after(button);
+    }
+  }
+  function fallbackQuote(c,reason){
+    ui("clipFallback").hidden=false;
+    ui("clipReason").textContent=reason;
+    ui("clipText").textContent=c?.text || "本机没有这条摘录，请回到原来的词卡查看。";
+    ui("clipFallback").scrollIntoView({block:"center",behavior:"instant"});
+  }
+  function locateSource(c){
+    if(!c || !state.document || state.document.id!==c.docId) return fallbackQuote(c,"这篇文档没有保存在当前空间，以下是收词时保留的摘录。");
+    const norm=s=>String(s || "").replace(/\s+/g," ").trim().toLowerCase();
+    const valid=block=>block && (!c.text || norm(block.text).includes(norm(c.text)));
+    const exact=state.blocks.find(b=>b.blockId===c.blockId);
+    const matches=!valid(exact) && c.text ? state.blocks.filter(valid):[];
+    const block=valid(exact)?exact:matches.length===1?matches[0]:null;
+    if(!block) return fallbackQuote(c,"文章排版或内容有变化，暂时无法确定原段。保留的原句如下。");
+    if(state.settings.translationMode==="translated" || !getVisibleOriginalBlock(block.blockId)){
+      state.settings.translationMode="original";renderTranslations();
+    }
+    const target=getVisibleOriginalBlock(block.blockId);
+    if(!target) return fallbackQuote(c,"暂时没有找到这一段。以下是你保存的摘录。");
+    ui("clipFallback").hidden=true;
+    target.classList.remove("block-flash","return-passage");
+    target.setAttribute("tabindex","-1");
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"center",behavior:"instant"});
+    target.classList.add("return-passage");
+    const raw=target.textContent.trim();
+    const base=Number.isInteger(c.quoteAt) && raw.slice(c.quoteAt,c.quoteAt+c.text.length)===c.text ? c.quoteAt : raw.indexOf(c.text);
+    const from=base+Number(c.start || 0),until=base+Number(c.end || 0);
+    const words=base<0 || !c.text || until<=from ? [] : [...target.querySelectorAll("button.reader-word")].filter(word=>{
+      const at=beforeWord(target,word);
+      return at>=from && at<until;
     });
-    localStorage.setItem(WORDS_KEY, JSON.stringify(words));
-    renderSummary(state.summary, "关键术语已加入遮词");
-    showToast(`“${term}”已加入遮词词库`);
+    for(const word of words) word.classList.add("return-word");
+    if(words[0]) words[0].scrollIntoView({block:"center",behavior:"instant"});
+    setTimeout(()=>{
+      target.classList.remove("return-passage");
+      for(const word of words) word.classList.remove("return-word");
+    },4800);
+  }
+  async function openRequestedPage(){
+    const params=new URLSearchParams(location.search);
+    const id=params.get("doc"),card=params.get("card");
+    if(params.get("backup")==="1"){await showLibraryView();await openDataManagement();return;}
+    if(!id) return restoreLastDocument();
+    const w=lib.snapshot.words.find(w=>w.id===card),c=learn.contexts(w)[Number(params.get("clip") || 0)];
+    const item=c?.docId===id ? c : {docId:id,blockId:params.get("at")};
+    const doc=await getDocument(id).catch(()=>null);
+    if(!doc){await showLibraryView();fallbackQuote(item,"当前空间没有这篇文档。可以查看摘录，或从完整备份恢复原文。");}
+    else {
+      await showDocument(doc);
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{if(doc.id===state.document?.id) locateSource(item);}));
+    }
+    history.replaceState(null,"",location.pathname);
+  }
+  function wireReader(){
+    const toggle=ui("readerMore"),panel=ui("readerMorePanel");
+    ui("readerApiShortcut").addEventListener("click",()=>openApiDialog());
+    function openMore(yes) {
+      panel.classList.toggle("is-open",yes);
+      toggle.setAttribute("aria-expanded",String(yes));
+    }
+    toggle.addEventListener("click",()=>openMore(!panel.classList.contains("is-open")));
+    document.addEventListener("click",e=>{if(!toggle.contains(e.target)) openMore(false);});
+    document.addEventListener("keydown",e=>{if(e.key==="Escape" && panel.classList.contains("is-open")){openMore(false);toggle.focus();}});
+    ui("readerClosePractice").addEventListener("click",()=>practice.exit());
+    reviewDialog.addEventListener("cancel",e=>{e.preventDefault();practice.exit();});
+    reviewDialog.addEventListener("click",e=>{if(e.target===reviewDialog && e.clientX<reviewDialog.getBoundingClientRect().left) practice.exit();});
+    ui("dismissExcerpt").addEventListener("click",()=>ui("clipFallback").hidden=true);
+    ui("practiceThis").addEventListener("click",()=>{
+      const word=wordEntry(state.selected?.term);
+      if(!word) return;
+      const index=learn.contexts(word).findIndex(c=>c.docId===state.document?.id && c.text===state.selected.context && c.blockId===state.selected.blockId);
+      startReaderPractice([{word,index:Math.max(0,index)}],ui("paperCapture").checked);
+    });
+    for(const id of ["practiceEnd","practiceRecent"]) ui(id).addEventListener("click",()=>startReaderPractice(currentRows));
+    elements.documentBlocks.addEventListener("click",e=>{
+      const el=e.target.closest(".review-section");
+      if(el) startReaderPractice(groups[Number(el.dataset.section)]?.rows || []);
+    });
+    ui("savePhrase").addEventListener("click",()=>{
+      if(!state.selected) return;
+      const {term,context,blockId}=state.selected;
+      elements.selectionToolbar.hidden=true;window.getSelection()?.removeAllRanges();
+      lookupPassage(term,context,blockId,state.selected.offset);
+      ui("paperCapture").checked=true;
+    });
+    ui("offlineLookup").addEventListener("click",async()=>{
+      const selection=state.selected;
+      if(!selection) return;
+      const old=elements.resultMeaning.value;
+      const button=ui("offlineLookup");
+      button.disabled=true;button.textContent="查询中…";
+      try {
+        const meaning=await learn.dictionary(selection.term);
+        if(selection!==state.selected) return;
+        if(!meaning) {showToast("本机词表暂未收录，可以手动填写或先收下。");return;}
+        if(old!==elements.resultMeaning.value || old && !window.confirm("用词表释义替换正在填写的内容？")) return;
+        elements.resultMeaning.value=meaning;
+        reflectLookup();
+      } finally{button.disabled=false;button.textContent="查本机词表";}
+    });
+    if(new URLSearchParams(location.search).get("onboard")==="1") document.body.classList.add("tour-running");
+    lib.onChange((record,origin)=>{if(origin!=="review") refreshSectionButtons();});
+  }
+  async function addSummaryTerm(term,meaning) {
+    if(!term || wordExists(term)) return;
+    const block=state.blocks.find(b=>learn.matches(b.text,term).length);
+    const word=newReaderWord({term,meaning,blockId:block?.blockId,context:block?extractSentence(block.text,term):"",
+      source:`阅读器摘要 · ${state.document?.title || "未命名文章"}`});
+    try {
+      await captureWords([word]);
+      renderSummary(state.summary,"关键术语已加入遮词");
+      showToast(`“${term}”已加入遮词词库`);
+    } catch {showToast("该术语没有保存，请检查空间后重试。");}
   }
 
   function jumpToCitation(blockId) {
@@ -5530,11 +5667,14 @@
       });
     }
     notifySync("doc-content", { docId: id });
-    localStorage.setItem(LAST_DOCUMENT_KEY, id);
     await showDocument(record);
   }
 
   async function showDocument(record) {
+    await flushProgress();
+    dropProgress();
+    const token=restoreToken;
+    localStorage.setItem(LAST_DOCUMENT_KEY,record.id);
     showReaderWorkspace();
     if (state.translationAbort) state.translationAbort.abort();
     if (state.qaAbort) state.qaAbort.abort();
@@ -5617,13 +5757,16 @@
     loadQaHistory().catch(() => {});
     loadAnnotations().catch(() => {});
     loadSummaryCache().catch(() => {});
-    window.scrollTo({ top: 0 });
-    requestAnimationFrame(() => {
-      restoreProgress(record.progress || 0);
+    window.scrollTo({top:0,behavior:"instant"});
+    requestAnimationFrame(()=>{
+      if(restoreToken!==token || state.document?.id!==record.id || elements.readerLayout.hidden) return;
+      restoreProgress(record.progress);
+      requestAnimationFrame(()=>{if(token===restoreToken) readingReady=true;});
     });
   }
 
   function showWelcome() {
+    flushProgress();dropProgress();
     showReaderWorkspace();
     if (state.translationAbort) state.translationAbort.abort();
     if (state.qaAbort) state.qaAbort.abort();
@@ -5703,42 +5846,103 @@
     }
   }
 
-  function restoreProgress(progress) {
-    if (!progress) return;
-    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
-    if (maxScroll > 0) window.scrollTo({ top: maxScroll * progress });
-  }
-
-  function updateReadingProgress() {
-    if (!state.document || elements.documentView.hidden) return;
-    const rect = elements.documentView.getBoundingClientRect();
-    const total = rect.height - window.innerHeight * 0.55;
-    const current = Math.min(1, Math.max(0, -rect.top / Math.max(1, total)));
-    elements.readingProgressBar.style.width = `${Math.round(current * 100)}%`;
-
+  let readingReady=false,restoreToken=0,pendingProgress=null;
+  function dropProgress(){
     clearTimeout(state.saveTimer);
-    state.saveTimer = window.setTimeout(() => {
-      const record = { ...state.document, progress: current, updatedAt: Date.now() };
-      state.document = record;
-      saveDocument(record).catch(() => {});
-    }, 900);
+    cancelAnimationFrame(state.progressFrame);
+    pendingProgress=null;
+    state.progressFrame=0;
+    restoreToken++;
+    readingReady=false;
   }
-
-  function extractSentence(blockText, term) {
-    const index = blockText.toLowerCase().indexOf(term.toLowerCase());
-    if (index < 0) return blockText.slice(0, 280);
-    let start = index;
-    let end = index + term.length;
-    while (start > 0 && !/[.!?。！？]/.test(blockText[start - 1])) start -= 1;
-    while (end < blockText.length && !/[.!?。！？]/.test(blockText[end])) end += 1;
-    if (end < blockText.length) end += 1;
-    return blockText.slice(start, end).trim().slice(0, 360);
+  async function flushProgress(){
+    if (state.progressFrame && readingReady) updateReadingProgress();
+    clearTimeout(state.saveTimer);
+    const job=pendingProgress;
+    pendingProgress=null;
+    if(!job || state.document?.id!==job.docId) return;
+    const updatedAt=Date.now();
+    state.document.progress=job.value;state.document.updatedAt=updatedAt;
+    try {
+      const tx=lib.db.transaction([DOCUMENT_STORE,lib.LOG],"readwrite"),done=lib.settle(tx);
+      const docs=tx.objectStore(DOCUMENT_STORE),req=docs.get(job.docId);
+      req.onsuccess=()=>{
+        if (!req.result) return;
+        docs.put({...req.result,progress:job.value,updatedAt});
+        logChange(tx,"doc",{docId:job.docId});
+      };
+      await done;window.CizheReaderSync?.wake();
+    } catch { showToast("阅读进度还没保存，请检查浏览器空间。"); }
   }
+  function restoreProgress(progress) {
+    const max=Math.max(0,document.documentElement.scrollHeight-window.innerHeight);
+    const ratio=Math.max(0,Math.min(1,Number(progress)||0));
+    window.scrollTo({top:max*ratio,behavior:"instant"});
+    elements.readingProgressBar.style.width=`${Math.round(ratio*100)}%`;
+  }
+  function updateReadingProgress(){
+    if (!readingReady || !state.document || elements.readerLayout.hidden || !elements.libraryView.hidden || elements.documentView.hidden) return;
+    const max=document.documentElement.scrollHeight-window.innerHeight;
+    if(max<=0) return;
+    const value=Math.min(1,Math.max(0,window.scrollY/max));
+    elements.readingProgressBar.style.width=`${Math.round(value*100)}%`;
+    if(!pendingProgress && Math.abs((state.document.progress||0)-value)*max<2) return;
+    pendingProgress={docId:state.document.id,value};
+    clearTimeout(state.saveTimer);
+    state.saveTimer=window.setTimeout(flushProgress,650);
+  }
+  window.addEventListener("pagehide",flushProgress);
+  window.addEventListener("cizhe-profile-leaving",flushProgress);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden) flushProgress();});
+  window.addEventListener("cizhe-storage-error",()=>showToast("阅读记录保存失败。请检查存储空间。"));
+  window.addEventListener("cizhe-reading-reset",()=>{
+    dropProgress();state.document=null;
+    showLibraryView();showToast("另一页刚刚恢复了备份，文档库已刷新。");
+  });
 
-  function highlightTermInContext(context, term) {
-    const safe = escapeHtml(context);
-    const pattern = new RegExp(escapeRegex(escapeHtml(term)), "gi");
-    return safe.replace(pattern, (match) => `<mark>${match}</mark>`);
+  // 同一段中可能多次出现目标词。以点选或划选的偏移为准，再用整词和词形作为回退。
+  function sentenceAt(blockText,term,offset=0){
+    const text=String(blockText || "");
+    const all=learn.matches(text,term);
+    if(!all.length) return {text:text.slice(0,360).trim()};
+    const distance=hit=>Math.abs(hit.start-offset);
+    const exact=all.find(hit=>hit.start===offset);
+    const hit=exact || all.reduce((best,item)=>distance(item)<distance(best)?item:best);
+    let start=hit.start,end=hit.end;
+    const stopAt=i=>/[!?。！？\n]/.test(text[i]) || text[i]==="." && !/\d/.test(text[i+1] || "");
+    while(start>0 && !stopAt(start-1)) start--;
+    while(end<text.length && !stopAt(end)) end++;
+    if(end<text.length) end++;
+    // 长句也要覆盖选中的词，优先沿单词边界截取前后文。
+    if(end-start>480){
+      const span=Math.max(480,hit.end-hit.start+100);
+      start=Math.max(start,Math.min(hit.start-Math.floor((span-hit.end+hit.start)/2),end-span));
+      if(start>0 && !/\s/.test(text[start-1])) while(start<hit.start && !/\s/.test(text[start])) start++;
+      if(end>start+span){
+        end=start+span;
+        while(end>hit.end && !/\s/.test(text[end])) end--;
+      }
+    }
+    while(start<hit.start && /\s/.test(text[start])) start++;
+    return {text:text.slice(start,end).trim(),start:hit.start-start,end:hit.end-start,surface:hit.value,quoteAt:start};
+  }
+  function extractSentence(blockText,term) {return sentenceAt(blockText,term).text;}
+  function lookupPassage(term,text,blockId,offset){
+    const clip=sentenceAt(text,term,offset);
+    openLookup(term,clip.text,blockId,clip);
+  }
+  function beforeWord(block,word) {
+    if(!block || !word || !block.contains(word)) return 0;
+    const range=document.createRange();
+    range.selectNodeContents(block);
+    range.setEndBefore(word);
+    return Math.max(0,range.toString().length-(block.textContent.length-block.textContent.trimStart().length));
+  }
+  function highlightTermInContext(context,term,position){
+    if(Number.isInteger(position?.start) && position.end<=context.length){
+      return learn.decorate(context,[{...position,value:context.slice(position.start,position.end)}],hit=>"<mark>"+learn.safe(hit.value)+"</mark>");
+    }
+    return learn.highlight(context,term);
   }
 
   function getVisibleOriginalRoot() {
@@ -5763,7 +5967,7 @@
     );
   }
 
-  function openLookup(term, context) {
+  function openLookup(term,context,blockId="",position={}) {
     const clean = String(term || "").replace(/\s+/g, " ").trim();
     if (!clean || !/[A-Za-z]/.test(clean)) {
       showToast("请选择一个英文单词或短语");
@@ -5774,13 +5978,13 @@
     if (state.lookupAbort) state.lookupAbort.abort();
     state.lookupAbort = null;
     state.lookupBusy = false;
-    state.selected = { term: clean, context: context || "", blockId: "" };
+    state.selected={term:clean,context:context || "",blockId,position};
     state.result = null;
     switchReaderPanel("lookup");
     setRightPanelVisible(true);
     elements.lookupTerm.textContent = clean;
     elements.lookupContext.innerHTML = context
-      ? highlightTermInContext(context, clean)
+      ? highlightTermInContext(context,clean,position)
       : "没有可用的上下文。";
     elements.lookupEmpty.hidden = true;
     elements.lookupContent.hidden = false;
@@ -5789,19 +5993,28 @@
     elements.generateWordButton.querySelector("span")?.remove();
     elements.lookupPanel.classList.add("is-open");
     updateApiState();
+    ui("paperCapture").checked=false;
+    elements.lookupContent.querySelector(".added-examples").open=false;
 
+    const scrollBox=elements.lookupContent.closest(".lookup-pane");
+    if(scrollBox) scrollBox.scrollTop=0;
+    elements.lookupPanel.scrollTop=0;
     const cacheKey = clean.toLowerCase();
     const cached = state.lookups[cacheKey];
-    if (cached) {
-      state.result = { ...cached };
-      fillResult(cached);
-    } else if (isApiConfigured()) {
-      window.setTimeout(() => {
-        if (state.lookupRequestId === lookupToken && state.selected?.term === clean) {
-          generateLookup(false);
-        }
-      }, 40);
+    const local=wordEntry(clean);
+    const saved=learn.contexts(local).find(c=>c.text===context && c.docId===state.document?.id && (!blockId || !c.blockId || c.blockId===blockId));
+    state.result=saved || cached || local || {};
+    fillResult(state.result);
+    const selection=state.selected;
+    if(!elements.resultMeaning.value && !location.protocol.startsWith("file")){
+      learn.dictionary(clean).then(meaning=>{
+        if(!meaning || state.selected!==selection || state.lookupRequestId!==lookupToken ||
+           elements.resultMeaning.value || document.activeElement===elements.resultMeaning || elements.addWordButton.disabled) return;
+        elements.resultMeaning.value=meaning;
+        reflectLookup();
+      }).catch(()=>{});
     }
+    elements.generateWordButton.textContent="用 AI 补充释义与例句";
   }
 
   function closeLookup() {
@@ -5840,8 +6053,7 @@
     elements.resultMeaning.value = result.meaning || "";
     elements.resultExample.value = result.example || "";
     elements.resultExampleZh.value = result.exampleZh || "";
-    elements.addWordButton.disabled = wordExists(state.selected?.term || result.term);
-    elements.addWordButton.textContent = elements.addWordButton.disabled ? "已在词库" : "加入遮词";
+    reflectLookup();
   }
 
   function readResultForm() {
@@ -5914,56 +6126,75 @@
     }
   }
 
-  function wordExists(term) {
-    if (!term) return false;
-    try {
-      const words = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
-      return Array.isArray(words) && words.some(
-        (word) => String(word.term || "").toLowerCase() === term.toLowerCase()
-      );
-    } catch {
-      return false;
-    }
+  function wordEntry(term) {
+    const value=String(term || "").trim().toLowerCase();
+    return lib.snapshot.words.find(w=>lib.key(w)===value);
   }
-
-  function addLookupWord() {
-    if (!state.selected) return;
-    const result = readResultForm();
-    if (!result.meaning) {
-      showToast("请先填写或生成中文释义");
-      elements.resultMeaning.focus();
-      return;
-    }
-    let words;
+  function wordExists(term) {return Boolean(wordEntry(term));}
+  function readingClip({term,context,meaning,blockId,source,position}){
+    const block=state.blocks.find(b=>b.blockId===blockId) || (context && state.blocks.find(b=>b.text.includes(context)));
+    const at=block ? state.blocks.indexOf(block) : -1;
+    const heading=at>=0 && state.blocks.slice(0,at+1).reverse().find(b=>b.type==="heading");
+    const hits=learn.matches(context || "",term);
+    const match=hits.find(hit=>hit.start===position?.start && hit.end===position?.end) || hits[0];
+    return learn.clip({text:context,meaning,source,docId:state.document?.id,blockId:block?.blockId || blockId,
+      title:state.document?.title,page:block?.pageNumber || block?.pdfPage || block?.page,section:heading?.text,
+      surface:match?.value,start:match?.start,end:match?.end,quoteAt:position?.quoteAt,createdAt:new Date().toISOString()});
+  }
+  function newReaderWord({term,context="",meaning="",example="",exampleZh="",blockId="",tag="",source,position}){
+    source=source || `阅读器 · ${state.document?.title || "未命名文章"}`;
+    const c=readingClip({term,context,meaning,blockId,source,position});
+    return {id:makeId(),term,context,meaning,source,example,exampleZh,tag,contexts:c?[c]:[],
+      status:"active",createdAt:new Date().toISOString(),statusChangedAt:null};
+  }
+  async function captureWords(candidates){
+    const {results}=await lib.change(words=>{
+      const results=candidates.map(next=>learn.store(words,next));
+      return {words,results,skip:results.every(item=>["same","deleted"].includes(item.kind))};
+    },{origin:"reader"});
+    return results;
+  }
+  function reflectLookup(){
+    const old=wordEntry(state.selected?.term);
+    const b=elements.addWordButton,again=document.getElementById("returnToReview"),tryNow=document.getElementById("practiceThis");
+    if(!b || !state.selected) return;
+    const selected=newReaderWord({...readResultForm(),...state.selected});
+    const same=old && learn.contexts(old).some(c=>learn.contexts(selected).some(x=>learn.signature(x)===learn.signature(c)));
+    const hasMeaning=Boolean(elements.resultMeaning.value.trim());
+    b.disabled=old?.status==="deleted";
+    b.textContent=b.disabled?"已移除，请先恢复":same?"更新这句的释义":old?"已收过 · 加上这句":hasMeaning?"加入遮词":"先收下，稍后补";
+    if(again) {again.hidden=!["known","deleted"].includes(old?.status);again.textContent=old?.status==="deleted"?"恢复到生词卡":"放进下一轮";}
+    if(tryNow) tryNow.hidden=!same || old.status==="deleted";
+  }
+  async function addLookupWord() {
+    if(!state.selected || elements.addWordButton.disabled) return;
+    const selection=state.selected;
+    const word=newReaderWord({...readResultForm(),...selection});
+    if(ui("paperCapture").checked) word.medical=learn.medicalType(word);
+    elements.addWordButton.disabled=true;
     try {
-      words = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
-      if (!Array.isArray(words)) words = [];
-    } catch {
-      words = [];
-    }
-    if (words.some((word) => String(word.term || "").toLowerCase() === result.term.toLowerCase())) {
-      showToast(`“${result.term}”已经在遮词词库中`);
-      elements.addWordButton.disabled = true;
-      elements.addWordButton.textContent = "已在词库";
-      return;
-    }
-
-    words.push({
-      id: makeId(),
-      term: result.term,
-      meaning: result.meaning,
-      context: state.selected.context,
-      example: result.example,
-      exampleZh: result.exampleZh,
-      source: `阅读器 · ${state.document?.title || "未命名文章"}`,
-      status: "active",
-      createdAt: new Date().toISOString(),
-      statusChangedAt: null
-    });
-    localStorage.setItem(WORDS_KEY, JSON.stringify(words));
-    elements.addWordButton.disabled = true;
-    elements.addWordButton.textContent = "已加入";
-    showToast(`“${result.term}”已加入遮词词库`);
+      const [{kind}]=await captureWords([word]);
+      if(selection!==state.selected) return;
+      reflectLookup();
+      const labels={new:"已收下",updated:"释义已更新",same:"这句话已经收过了",attached:"已添加到原词卡",deleted:"请先恢复这个词"};
+      showToast(labels[kind]+(word.meaning || kind!=="new"?"":" · 可以稍后补释义"));
+      elements.addWordButton.textContent=kind==="deleted"?"已移除":"已收下";
+      elements.addWordButton.disabled=true;
+    } catch {elements.addWordButton.disabled=false;showToast("没有保存成功，请检查空间后重试。填写的内容还在。");}
+  }
+  async function returnToReview() {
+    const id=wordEntry(state.selected?.term)?.id;
+    if(!id) return;
+    try {
+      await lib.change(words=>{
+        const w=words.find(row=>row.id===id);
+        if(!w) throw new Error("该词已移除");
+        w.status="active";w.statusChangedAt=w.updatedAt=lib.dateAfter(w);
+        if(w.review) w.review={...w.review,due:0};
+        return {words};
+      });
+      reflectLookup();showToast("已放进下一轮");
+    } catch {showToast("未能更新词卡，请重试。");}
   }
 
   // ---------- 从一段里挑词（T13）----------
@@ -5988,7 +6219,7 @@
 
   function storedWordTerms() {
     try {
-      const words = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
+      const words=lib.snapshot.words;
       return new Set((Array.isArray(words) ? words : [])
         .map((word) => String(word.term || "").toLowerCase())
         .filter(Boolean));
@@ -6000,13 +6231,7 @@
   // 模型有时把原形给回来，而原文里是变形（cortex / cortices）。
   // 精确找不到就按词首五字母定位：既能认出变形，也不会把编出来的词放进来。
   function pickWordInText(text, term) {
-    const lower = String(text || "").toLowerCase();
-    const key = String(term || "").toLowerCase();
-    if (!key) return -1;
-    const direct = lower.indexOf(key);
-    if (direct >= 0) return direct;
-    const stem = key.slice(0, 5);
-    return stem.length >= 3 ? lower.indexOf(stem) : -1;
+    return learn.matches(text,term)[0]?.start ?? -1;
   }
 
   function pickSentenceFor(text, term) {
@@ -6157,58 +6382,22 @@
     }
   }
 
-  function addPickedWords() {
+  async function addPickedWords() {
     syncPickFromDom();
     const chosen = state.pickCandidates.filter((item) => item.checked && !item.existing);
     if (!chosen.length) {
       showToast("先勾选要加入的词");
       return;
     }
-    let words;
-    try {
-      words = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
-      if (!Array.isArray(words)) words = [];
-    } catch {
-      words = [];
-    }
-    const existing = new Set(words.map((word) => String(word.term || "").toLowerCase()).filter(Boolean));
-    const tag = String(elements.pickTag.value || "").trim().slice(0, 24);
-    const source = `阅读器 · ${state.document?.title || "未命名文章"}`;
-    const now = new Date().toISOString();
-    let added = 0;
-    for (const item of chosen) {
-      const key = item.term.toLowerCase();
-      if (existing.has(key)) continue;
-      existing.add(key);
-      words.push({
-        id: makeId(),
-        term: item.term,
-        phonetic: "",
-        meaning: item.meaning || "",
-        context: pickSentenceFor(state.pickText, item.term),
-        example: "",
-        exampleZh: "",
-        source,
-        tag,
-        status: "active",
-        createdAt: now,
-        statusChangedAt: null
-      });
-      added += 1;
-    }
-    if (!added) {
-      showToast("这些词都已经在词库里了");
+    const tag=String(elements.pickTag.value || "").trim().slice(0,24);
+    const candidates=chosen.map(item=>newReaderWord({term:item.term,meaning:item.meaning,tag,
+      blockId:state.selected?.blockId,context:pickSentenceFor(state.pickText,item.term)}));
+    try{
+      const results=await captureWords(candidates);
+      const added=results.filter(r=>r.kind==="new").length;
       closePickDialog();
-      return;
-    }
-    try {
-      localStorage.setItem(WORDS_KEY, JSON.stringify(words));
-    } catch {
-      showToast("本机存储已满，这批词没有存进去");
-      return;
-    }
-    closePickDialog();
-    showToast(tag ? `已加入 ${added} 个词，标签「${tag}」` : `已加入 ${added} 个词`);
+      showToast(`已加入 ${added} 个词${tag?"，标签「"+tag+"」":""}`);
+    } catch { showToast("没有写入词库，已保留选择。请检查本机空间后重试。"); }
   }
 
   function getChatEndpoint(baseUrl) {
@@ -9279,9 +9468,9 @@
       script.src = MAMMOTH_URL;
       script.async = true;
       script.onload = () => window.mammoth ? resolve(window.mammoth) : reject(new Error("DOCX 引擎加载失败"));
-      script.onerror = () => reject(new Error("无法下载 DOCX 解析组件"));
+      script.onerror=()=>{script.remove();reject(new Error("无法下载 DOCX 解析组件"));};
       document.head.appendChild(script);
-    });
+    }).catch(error=>{mammothPromise=null;throw error;});
     return mammothPromise;
   }
 
@@ -9600,12 +9789,15 @@
   }
 
   async function showLibraryView() {
+    await flushProgress();
+    dropProgress();
     if (state.translationAbort) state.translationAbort.abort();
     if (state.qaAbort) state.qaAbort.abort();
     if (state.summaryAbort) state.summaryAbort.abort();
     state.translationRunning = false;
     state.qaStreaming = false;
     state.summaryRunning = false;
+    ui("practiceRecent").hidden=true;
     document.documentElement.classList.remove("is-pdf-split");
     elements.readerLayout.hidden = true;
     elements.libraryView.hidden = false;
@@ -9618,7 +9810,7 @@
 
   function getWordLibraryStats() {
     try {
-      const words = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
+      const words=lib.snapshot.words;
       if (!Array.isArray(words)) return { total: 0, known: 0 };
       return {
         total: words.filter((word) => word.status !== "deleted").length,
@@ -9657,6 +9849,9 @@
       (b.lastOpenedAt || b.updatedAt) - (a.lastOpenedAt || a.updatedAt)
     );
 
+    const empty=state.libraryDocuments.length===0;
+    elements.libraryView.classList.toggle("is-empty",empty);
+    if(empty) {elements.librarySearchInput.value="";state.libraryQuery="";}
     const totalWords = state.libraryDocuments.reduce((sum, document) => sum + document.wordCount, 0);
     const averageProgress = state.libraryDocuments.length
       ? state.libraryDocuments.reduce((sum, document) => sum + document.progress, 0) / state.libraryDocuments.length
@@ -9720,8 +9915,8 @@
       elements.libraryEmpty.querySelector("h2").textContent = "没有匹配的文档";
       elements.libraryEmpty.querySelector("p").textContent = "换一个标题关键词试试。";
     } else {
-      elements.libraryEmpty.querySelector("h2").textContent = "还没有阅读文档";
-      elements.libraryEmpty.querySelector("p").textContent = "导入一篇文档后，阅读进度、批注和 AI 概览都会出现在这里。";
+      elements.libraryEmpty.querySelector("h2").textContent = "手边只有一段英文？";
+      elements.libraryEmpty.querySelector("p").textContent = "粘贴一段原文就能开始。阅读进度和批注会保存在这台设备上。";
     }
   }
 
@@ -9775,14 +9970,14 @@
   }
 
   async function collectBackupData() {
-    const [documents, documentFilesRaw, translations, qaMessages, annotations, summaries] = await Promise.all([
-      getAllRecords(DOCUMENT_STORE),
-      getAllRecords(DOCUMENT_FILES_STORE),
-      getAllRecords(TRANSLATION_STORE),
-      getAllRecords(QA_MESSAGES_STORE),
-      getAllRecords(ANNOTATION_STORE),
-      getAllRecords(SUMMARY_STORE)
+    await flushProgress();
+    const tx=lib.db.transaction([...backupStores.map(s=>s[0]),lib.BOOK,lib.PREFS]);
+    const [documents,documentFilesRaw,translations,qaMessages,annotations,summaries,book,activity]=await Promise.all([
+      ...backupStores.map(s=>lib.valueOf(tx.objectStore(s[0]).getAll())),
+      lib.valueOf(tx.objectStore(lib.BOOK).get("words")),
+      lib.valueOf(tx.objectStore(lib.PREFS).get(READING_ACTIVITY_KEY))
     ]);
+    const words=lib.parseList(book.words);
     const documentFiles = await Promise.all(documentFilesRaw.map(async (file) => ({
       docId: file.docId,
       format: file.format,
@@ -9790,13 +9985,6 @@
       mimeType: file.mimeType,
       dataUrl: file.blob ? await blobToDataUrl(file.blob) : ""
     })));
-    let words = [];
-    try {
-      const stored = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
-      if (Array.isArray(stored)) words = stored;
-    } catch {
-      words = [];
-    }
     return {
       format: "cizhe-full-backup",
       version: 1,
@@ -9809,7 +9997,7 @@
         annotations,
         summaries,
         words,
-        readingActivity: loadJson(READING_ACTIVITY_KEY, {})
+        readingActivity: JSON.parse(activity || "{}")
       }
     };
   }
@@ -9824,6 +10012,7 @@
   }
 
   async function renderDataStats() {
+    await lib.refresh();
     const [documents, translations, annotations, summaries] = await Promise.all([
       getAllRecords(DOCUMENT_STORE),
       getAllRecords(TRANSLATION_STORE),
@@ -9839,75 +10028,153 @@
   }
 
   async function openDataManagement() {
-    setDataStatus("数据只保存在当前浏览器。");
+    setDataStatus(lib.account?"只备份当前账号在本机的内容。恢复的资料会在联网时参与同步。":"备份本机访客数据。登录后可在账号空间手动导入这份备份。");
     await renderDataStats().catch(() => {});
+    await showRestoreOption().catch(()=>{});
     elements.dataDialog.showModal();
   }
 
-  async function exportFullBackup() {
-    elements.exportFullBackupButton.disabled = true;
-    setDataStatus("正在整理本地数据…");
-    try {
-      const backup = await collectBackupData();
-      const blob = new Blob([JSON.stringify(backup, null, 2)], {
-        type: "application/json;charset=utf-8"
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      const date = new Date().toISOString().slice(0, 10);
-      link.href = url;
-      link.download = `遮词完整备份-${date}.json`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-      setDataStatus("完整备份已导出，API 密钥未包含在文件中。", "success");
-      showToast("完整备份已导出");
-    } catch (error) {
-      setDataStatus(error.message || "备份导出失败", "error");
-    } finally {
-      elements.exportFullBackupButton.disabled = false;
-    }
+  // 旧版 JSON 仍可单独恢复。超过单文件上限时，整组文件先校验齐全才开始事务。
+  const backupLimit=100*1024*1024;
+  const safetyKey="beforeReplace.v1";
+  const backupFields=["documents","documentFiles","translations","qaMessages","annotations","summaries","words","readingActivity"];
+  const backupLinks=new Set();
+  const fileJson=data=>new Blob([JSON.stringify(data)],{type:"application/json;charset=utf-8"});
+  function clearBackupLinks(){
+    for(const url of backupLinks) URL.revokeObjectURL(url);
+    backupLinks.clear();
+    ui("backupParts").replaceChildren();
+    ui("backupParts").hidden=true;
   }
-
-  function mergeRecordsById(current, incoming, keyName, timeSelector) {
-    const map = new Map();
-    for (const item of current) {
-      const key = item?.[keyName];
-      if (key) map.set(key, item);
+  function makeBackupFiles(backup){
+    const chunks=[];
+    const add=(key,rows)=>{
+      const meta=fileJson({key,rows});
+      if(meta.size<=backupLimit-2048){chunks.push(meta);return;}
+      if(!Array.isArray(rows) || rows.length<=1) throw new Error("单条数据过大，无法生成可恢复的备份。原资料未改动，请保留原文件。");
+      const mid=Math.ceil(rows.length/2);
+      add(key,rows.slice(0,mid));add(key,rows.slice(mid));
+    };
+    // 先按字段分组，避免一次拼出包含全部 PDF 原件的超大字符串。
+    for(const key of backupFields){
+      if(key==="documentFiles" && backup.data[key].length){
+        for(const file of backup.data[key]) add(key,[file]);
+      }else add(key,backup.data[key]);
     }
-    for (const item of incoming) {
-      const key = item?.[keyName];
-      if (!key) continue;
-      const existing = map.get(key);
-      if (!existing || timeSelector(item) >= timeSelector(existing)) {
-        map.set(key, item);
+    if(chunks.reduce((sum,b)=>sum+b.size,0)<=backupLimit-2048) return [fileJson(backup)];
+    const bins=[];let bin=[],bytes=0;
+    for(const blob of chunks){
+      if(bytes+blob.size+bin.length+2048>backupLimit){bins.push(bin);bin=[];bytes=0;}
+      bin.push(blob);bytes+=blob.size;
+    }
+    if(bin.length) bins.push(bin);
+    const set=lib.uid();
+    return bins.map((group,index)=>{
+      const head=JSON.stringify({format:"cizhe-full-part",version:1,exportedAt:backup.exportedAt,set,part:index+1,total:bins.length});
+      const body=[head.slice(0,-1)+',"chunks":['];
+      group.forEach((chunk,i)=>{if(i) body.push(",");body.push(chunk);});
+      return new Blob([...body,"]}"],{type:"application/json;charset=utf-8"});
+    });
+  }
+  async function parseBackupFiles(files){
+    if(files.some(file=>file.size>backupLimit)) throw new Error("单个文件超过 100 MB。请从新版重新导出分卷。");
+    const parts=new Map();
+    let id="",exportedAt="";
+    for(const file of files){
+      const json=JSON.parse((await file.text()).replace(/^\uFEFF/,""));
+      if(files.length===1 && json?.format==="cizhe-full-backup") return json;
+      if(json?.format!=="cizhe-full-part" || json.version!==1 || !json.set || !Array.isArray(json.chunks)){
+        throw new Error("请只选一份完整备份，或同时选择同一组的所有分卷。");
+      }
+      if(!id){id=json.set;exportedAt=json.exportedAt;}
+      if(json.set!==id || !Number.isInteger(json.part) || json.part<1 || json.part>files.length || json.total!==files.length ||
+         parts.has(json.part) || json.exportedAt!==exportedAt) throw new Error("分卷不完整或来自不同备份。请同时选中同一组的全部文件。");
+      parts.set(json.part,json.chunks);
+    }
+    const data={};
+    for(let i=1;i<=parts.size;i++){
+      for(const {key,rows} of parts.get(i)){
+        if(!backupFields.includes(key)) throw new Error("无法识别备份中的数据类型。");
+        if(key==="readingActivity"){
+          if(!rows || typeof rows!=="object" || Array.isArray(rows) || data[key]) throw new Error("阅读记录不完整。");
+          data[key]=rows;
+        }else{
+          if(!Array.isArray(rows)) throw new Error("分卷内容不完整。");
+          data[key] ||= [];
+          for(const row of rows) data[key].push(row);
+        }
       }
     }
-    return [...map.values()];
+    if(backupFields.some(k=>!Object.hasOwn(data,k))) throw new Error("分卷内缺少数据，未改动本机资料。");
+    return {format:"cizhe-full-backup",version:1,exportedAt,data};
   }
-
-  function mergeWords(current, incoming) {
-    const merged = mergeRecordsById(
-      current,
-      incoming,
-      "id",
-      (word) => new Date(word.updatedAt || word.statusChangedAt || word.createdAt || 0).getTime()
-    );
-    const byTerm = new Map();
-    for (const word of merged) {
-      const key = String(word.term || "").trim().toLowerCase();
-      if (!key) continue;
-      const existing = byTerm.get(key);
-      if (!existing) {
-        byTerm.set(key, word);
-        continue;
+  async function exportFullBackup(){
+    elements.exportFullBackupButton.disabled=true;
+    clearBackupLinks();
+    setDataStatus("正在整理本机数据…");
+    try{
+      const backup=await collectBackupData();
+      const parts=makeBackupFiles(backup);
+      const day=backup.exportedAt.slice(0,19).replace(/[T:]/g,"-");
+      const box=ui("backupParts");
+      for(const [index,blob] of parts.entries()){
+        const url=URL.createObjectURL(blob);
+        const link=document.createElement("a");
+        link.href=url;
+        link.download="遮词完整备份-"+day+(parts.length>1?"-分卷"+(index+1)+"共"+parts.length:"")+".json";
+        link.textContent="下载第 "+(index+1)+" 份  ·  "+(blob.size/1048576).toFixed(1)+" MB";
+        box.append(link);
+        if(parts.length===1){
+          link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
+        }else backupLinks.add(url);
       }
-      const existingTime = new Date(existing.updatedAt || existing.statusChangedAt || existing.createdAt || 0).getTime();
-      const incomingTime = new Date(word.updatedAt || word.statusChangedAt || word.createdAt || 0).getTime();
-      if (incomingTime >= existingTime) byTerm.set(key, word);
-    }
-    return [...byTerm.values()];
+      if(parts.length>1){
+        const tip=document.createElement("p");
+        tip.textContent="资料较多，已分成 "+parts.length+" 份。请逐一下载，恢复时一次选中全部文件。";
+        box.prepend(tip);box.hidden=false;box.scrollIntoView({block:"nearest"});
+        setDataStatus("请下载并保留全部 "+parts.length+" 份。关闭此窗口后可以重新生成。");
+      }else{
+        setDataStatus("已生成完整备份，请在下载目录中确认文件。未包含 API 密钥。","success");
+        showToast("完整备份已导出");
+      }
+    }catch(error){setDataStatus(error.message || "备份导出失败","error");}
+    finally{elements.exportFullBackupButton.disabled=false;}
+  }
+  async function showRestoreOption(){
+    const tx=lib.db.transaction(lib.PREFS);
+    const exists=await lib.valueOf(tx.objectStore(lib.PREFS).getKey(safetyKey));
+    ui("lastReplacement").hidden=!exists;
+  }
+  function bindBackupOptions(){
+    elements.dataDialog.addEventListener("close",clearBackupLinks);
+    ui("discardRollback").addEventListener("click",async()=>{
+      if(!window.confirm("删除这台设备上替换前的数据副本？当前词库和文档不受影响。"))return;
+      try{
+        const tx=lib.db.transaction(lib.PREFS,"readwrite"),done=lib.settle(tx);
+        tx.objectStore(lib.PREFS).delete(safetyKey);
+        await done;
+        ui("lastReplacement").hidden=true;
+        setDataStatus("已删除替换前的副本。");
+      }catch{setDataStatus("未能删除副本，请重试。","error");}
+    });
+    ui("rollbackReplace").addEventListener("click",async()=>{
+      const btn=ui("rollbackReplace");
+      if(btn.disabled) return;
+      btn.disabled=true;
+      try{
+        const copy=await lib.valueOf(lib.db.transaction(lib.PREFS).objectStore(lib.PREFS).get(safetyKey));
+        if(!copy) throw new Error("未找到该副本，请重新打开备份窗口。");
+        const message="恢复到 "+new Date(copy.at).toLocaleString("zh-CN")+" 的本机资料？共 "+copy.data.documents.length+" 篇文档、"+copy.data.words.length+" 个词。当前资料会成为新的恢复副本。"+(lib.account?"账号同步可能再次合并云端数据。":"");
+        if(!window.confirm(message)) return;
+        await flushProgress();
+        await restoreAll(copy.data,"replace");
+        dropProgress();state.document=null;state.libraryQuery="";elements.librarySearchInput.value="";
+        elements.dataDialog.close();
+        await showLibraryView();
+        showToast("已恢复替换前的本机资料");
+      }catch(error){setDataStatus(error.message || "恢复失败，请重试。","error");}
+      finally{btn.disabled=false;}
+    });
   }
 
   function mergeReadingActivity(current, incoming) {
@@ -9923,51 +10190,90 @@
     return Object.fromEntries(keys.map((key) => [key, merged[key]]));
   }
 
-  async function writeImportedRecords(records, mode) {
-    const db = await openDatabase();
-    const stores = [
-      DOCUMENT_STORE,
-      DOCUMENT_FILES_STORE,
-      TRANSLATION_STORE,
-      QA_MESSAGES_STORE,
-      ANNOTATION_STORE,
-      SUMMARY_STORE
-    ];
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(stores, "readwrite");
-      if (mode === "replace") {
-        for (const storeName of stores) transaction.objectStore(storeName).clear();
+  const backupStores=[
+    [DOCUMENT_STORE,"id",doc=>Math.max(Number(doc.updatedAt)||0,Number(doc.lastOpenedAt)||0),"doc-content"],
+    [DOCUMENT_FILES_STORE,"docId",()=>1,"doc-file"],
+    [TRANSLATION_STORE,"key",r=>Number(r.updatedAt||0),"translation"],
+    [QA_MESSAGES_STORE,"id",r=>Number(r.createdAt||0),"qa"],
+    [ANNOTATION_STORE,"id",r=>Number(r.updatedAt||r.createdAt||0),"annotation"],
+    [SUMMARY_STORE,"key",r=>Number(r.createdAt||0),"summary"]
+  ];
+  async function restoreAll(incoming,mode) {
+    lib.parseList(incoming.words);
+    const ids=incoming.words.map(w=>w.id).filter(Boolean);
+    if(new Set(ids).size!==ids.length) throw new Error("备份中有重复的词卡标识，已取消导入。");
+    if(incoming.words.some(w=>w.contexts && (!Array.isArray(w.contexts) || w.contexts.some(c=>!c || typeof c.text!=="string")))) throw new Error("词卡中的原句记录不完整，未改动本机数据。");
+    for(const [store,key] of backupStores) {
+      if(!Array.isArray(incoming[store]) || incoming[store].some(r=>typeof r?.[key]!=="string" || !r[key].trim())) throw new Error(`备份中的 ${store} 缺少标识。未更改本机数据。`);
+      if(new Set(incoming[store].map(r=>r[key])).size!==incoming[store].length) throw new Error("备份中存在重复记录，请检查文件。");
+    }
+    if(incoming.documents.some(d=>typeof d.text!=="string")) throw new Error("备份中有文档缺少正文。");
+    const prefs=new Map(), replace=mode==="replace";
+    let count=0;
+    const {record}=await lib.change((current,tx)=>{
+      const reading=tx.objectStore(lib.PREFS);
+      const prior=replace?{at:Date.now(),data:{words:current}}:null;
+      const journal=tx.objectStore(lib.LOG);
+      if(replace) journal.clear();
+      const changes=[{kind:"prefs",payload:{}}];
+      const activity=reading.get(READING_ACTIVITY_KEY);
+      activity.onsuccess=()=>{
+        let prev={};
+        try{prev=JSON.parse(activity.result || "{}");} catch {}
+        if(prior) prior.data.readingActivity=prev;
+        const value=JSON.stringify(mergeReadingActivity(replace ? {}:prev,incoming.readingActivity));
+        reading.put(value,READING_ACTIVITY_KEY);
+        prefs.set(READING_ACTIVITY_KEY,value);
+      };
+      let done=0;
+      const acceptedDocs=new Set();
+      for(const [name,id,stamp,kind] of backupStores) {
+        const store=tx.objectStore(name);
+        const request=store.getAll();
+        request.onsuccess=()=>{
+          if(prior) prior.data[name]=request.result;
+          const old=replace ? [] : request.result;
+          const existing=new Map(old.map(r=>[r[id],r]));
+          if(replace) store.clear();
+          for(const row of incoming[name]){
+            const previous=existing.get(row[id]);
+            if(previous && (stamp(previous)>stamp(row) || name===DOCUMENT_FILES_STORE && !acceptedDocs.has(row.docId))) continue;
+            store.put(row);
+            existing.set(row[id],row);
+            if(name===DOCUMENT_STORE) acceptedDocs.add(row.id);
+            const isDoc=kind.startsWith("doc-");
+            changes.push(isDoc ? {kind,payload:{docId:row[id]}}:{kind:"record",payload:{type:kind,id:row[id],docId:row.docId}});
+          }
+          if(name===DOCUMENT_STORE){
+            count=existing.size;
+            const first=[...existing.values()].sort((a,b)=>(b.lastOpenedAt||b.updatedAt)-(a.lastOpenedAt||a.updatedAt))[0]?.id || null;
+            prefs.set(LAST_DOCUMENT_KEY,first);
+            reading.put(first,LAST_DOCUMENT_KEY);
+          }
+          if(++done===backupStores.length){
+            if(prior && (current.length || backupStores.some(([k])=>prior.data[k].length) || Object.keys(prior.data.readingActivity || {}).length)){
+              // 与替换处于同一事务。空间不足或任一表失败时，新旧资料整体回滚。
+              reading.put(prior,safetyKey);
+            }
+            if(lib.account) journal.add({batch:changes});
+          }
+        };
       }
-      for (const storeName of stores) {
-        const store = transaction.objectStore(storeName);
-        const key = storeName === DOCUMENT_FILES_STORE
-          ? "docId"
-          : storeName === DOCUMENT_STORE || storeName === QA_MESSAGES_STORE || storeName === ANNOTATION_STORE
-            ? "id"
-            : "key";
-        for (const record of records[storeName] || []) {
-          if (record?.[key]) store.put(record);
-        }
-      }
-      transaction.oncomplete = resolve;
-      transaction.onerror = () => reject(transaction.error);
-    });
+      return {words:lib.merge(replace ? []:current,incoming.words)};
+    },{origin:"restore",stores:[...backupStores.map(s=>s[0]),lib.PREFS,lib.LOG],notify:{reset:true}});
+    lib.setReadingPrefs(prefs);
+    window.CizheReaderSync?.reloadQueue(replace);
+    return {count,words:record.words};
   }
 
-  async function importFullBackup(file) {
-    if (!file) return;
-    if (file.size > 100 * 1024 * 1024) {
-      setDataStatus("备份文件超过 100 MB，暂不支持导入", "error");
-      return;
-    }
+  async function importFullBackup(input) {
+    const files=Array.from(input || []);
+    if(!files.length || elements.importFullBackupButton.disabled)return;
     const mode = document.querySelector('[name="dataImportMode"]:checked')?.value || "merge";
-    if (mode === "replace" && !window.confirm("替换数据会清空当前全部文档、词库和阅读记录，是否继续？")) {
-      elements.fullBackupInput.value = "";
-      return;
-    }
-    setDataStatus("正在验证并导入备份…");
+    elements.importFullBackupButton.disabled=true;
+    setDataStatus("正在检查备份…");
     try {
-      const parsed = JSON.parse(await file.text());
+      const parsed=await parseBackupFiles(files);
       if (parsed?.format !== "cizhe-full-backup" || parsed?.version !== 1 || !parsed?.data) {
         throw new Error("不是有效的遮词完整备份文件");
       }
@@ -9976,6 +10282,7 @@
       for (const field of arrays) {
         if (!Array.isArray(incoming[field])) throw new Error(`备份缺少 ${field} 数据`);
       }
+      if(incoming.documentFiles && (!Array.isArray(incoming.documentFiles) || incoming.documentFiles.some(f=>!f?.docId || !/^data:[^,]*;base64,/i.test(f.dataUrl || "")))) throw new Error("文档附件不完整，已取消恢复。");
       const incomingDocumentFiles = await Promise.all(
         (Array.isArray(incoming.documentFiles) ? incoming.documentFiles : [])
           .filter((record) => record?.docId && record?.dataUrl)
@@ -9988,96 +10295,30 @@
           }))
       );
 
-      const [currentDocuments, currentDocumentFiles, currentTranslations, currentQa, currentAnnotations, currentSummaries] =
-        await Promise.all([
-          getAllRecords(DOCUMENT_STORE),
-          getAllRecords(DOCUMENT_FILES_STORE),
-          getAllRecords(TRANSLATION_STORE),
-          getAllRecords(QA_MESSAGES_STORE),
-          getAllRecords(ANNOTATION_STORE),
-          getAllRecords(SUMMARY_STORE)
-        ]);
-      const merged = mode === "merge" ? {
-        [DOCUMENT_STORE]: mergeRecordsById(
-          currentDocuments,
-          incoming.documents,
-          "id",
-          (record) => new Date(record.lastOpenedAt || record.updatedAt || 0).getTime()
-        ),
-        [DOCUMENT_FILES_STORE]: mergeRecordsById(
-          currentDocumentFiles,
-          incomingDocumentFiles,
-          "docId",
-          () => 1
-        ),
-        [TRANSLATION_STORE]: mergeRecordsById(
-          currentTranslations,
-          incoming.translations,
-          "key",
-          (record) => Number(record.updatedAt || 0)
-        ),
-        [QA_MESSAGES_STORE]: mergeRecordsById(
-          currentQa,
-          incoming.qaMessages,
-          "id",
-          (record) => Number(record.createdAt || 0)
-        ),
-        [ANNOTATION_STORE]: mergeRecordsById(
-          currentAnnotations,
-          incoming.annotations,
-          "id",
-          (record) => Number(record.updatedAt || record.createdAt || 0)
-        ),
-        [SUMMARY_STORE]: mergeRecordsById(
-          currentSummaries,
-          incoming.summaries,
-          "key",
-          (record) => Number(record.createdAt || 0)
-        )
-      } : {
-        [DOCUMENT_STORE]: incoming.documents,
-        [DOCUMENT_FILES_STORE]: incomingDocumentFiles,
-        [TRANSLATION_STORE]: incoming.translations,
-        [QA_MESSAGES_STORE]: incoming.qaMessages,
-        [ANNOTATION_STORE]: incoming.annotations,
-        [SUMMARY_STORE]: incoming.summaries
-      };
-      await writeImportedRecords(merged, mode);
-
-      let currentWords = [];
-      try {
-        const storedWords = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
-        if (Array.isArray(storedWords)) currentWords = storedWords;
-      } catch {
-        currentWords = [];
+      if(mode==="replace"){
+        const message="将用 "+incoming.documents.length+" 篇文档、"+incoming.words.length+" 个词替换本机资料。会在当前空间保留最近一次替换前的副本，空间不足将取消。"+(lib.account?"账号资料还会参与同步。":"")+"确认替换？";
+        if(!window.confirm(message)){setDataStatus("已取消替换，原有资料未变。");return;}
       }
-      const words = mode === "merge" ? mergeWords(currentWords, incoming.words) : incoming.words;
-      localStorage.setItem(WORDS_KEY, JSON.stringify(words));
-      const readingActivity = mode === "merge"
-        ? mergeReadingActivity(loadJson(READING_ACTIVITY_KEY, {}), incoming.readingActivity)
-        : (incoming.readingActivity || {});
-      localStorage.setItem(READING_ACTIVITY_KEY, JSON.stringify(readingActivity));
-
-      const importedDocuments = merged[DOCUMENT_STORE];
-      const latestDocument = [...importedDocuments].sort((a, b) =>
-        (b.lastOpenedAt || b.updatedAt) - (a.lastOpenedAt || a.updatedAt)
-      )[0];
-      if (latestDocument) localStorage.setItem(LAST_DOCUMENT_KEY, latestDocument.id);
-      else localStorage.removeItem(LAST_DOCUMENT_KEY);
+      setDataStatus("正在写入本机数据…");
+      await flushProgress();
+      const {words,count}=await restoreAll({...incoming,documentFiles:incomingDocumentFiles},mode);
+      dropProgress();
       state.document = null;
       state.libraryQuery = "";
       elements.librarySearchInput.value = "";
       await renderDataStats();
       setDataStatus(
-        `${mode === "merge" ? "合并" : "恢复"}完成：${importedDocuments.length} 篇文档、${words.length} 个生词。`,
+        `${mode === "merge" ? "合并" : "恢复"}完成：${count} 篇文档、${words.length} 个生词。`,
         "success"
       );
       showToast("完整备份已导入");
       elements.dataDialog.close();
       await showLibraryView();
     } catch (error) {
-      setDataStatus(error.message || "备份导入失败", "error");
+      const cause=error.name==="QuotaExceededError"?"本机可用空间不足。请先释放设备空间，保留原浏览器数据。":error.message;
+      setDataStatus(cause || "没有完成恢复，请检查备份后重试。", "error");
     } finally {
+      elements.importFullBackupButton.disabled=false;
       elements.fullBackupInput.value = "";
     }
   }
@@ -10150,15 +10391,15 @@
       } else {
         state.pendingAnnotationSelection = null;
       }
-      state.selected = {
-        term: text,
-        context,
-        blockId
-      };
+      const leading=block ? block.textContent.length-block.textContent.trimStart().length : 0;
+      const selectionText=range.toString();
+      const offset=(state.pendingAnnotationSelection?.start || 0)-leading+selectionText.length-selectionText.trimStart().length;
+      state.selected={term:text,context,blockId,offset:Math.max(0,offset)};
       // 对照模式下选中一句话，直接把另一侧滚到对应位置；只选一两个词是查词，不跳。
       if (blockId) scheduleAutoLocate(blockId, text);
       // 长选区拿去查词没有意义：同一个按钮改成「从这段挑词」，一次抓一把生词。
       const passage = selectionLooksLikePassage(text) && Boolean(blockId);
+      ui("savePhrase").hidden=!passage || text.length>180;
       const lookupLabel = elements.lookupSelectionButton.querySelector(".selection-label");
       if (lookupLabel) lookupLabel.textContent = passage ? "从这段挑词" : "查这个词组";
       elements.lookupSelectionButton.hidden = false;
@@ -11067,7 +11308,7 @@
     ) {
       focusReaderBlock(block.dataset.blockId);
     }
-    openLookup(word.dataset.term, extractSentence(blockText, word.dataset.term));
+    lookupPassage(word.dataset.term,blockText,block?.dataset.blockId,beforeWord(block,word));
   }
 
   function bindEvents() {
@@ -11108,17 +11349,20 @@
       showReaderWorkspace();
       showWelcome();
     });
-    [elements.libraryImportButton, elements.libraryEmptyImportButton].forEach((button) => {
-      button.addEventListener("click", () => {
-        showReaderWorkspace();
-        showWelcome();
-        window.setTimeout(() => elements.fileInput.click(), 80);
-      });
+    elements.libraryImportButton.addEventListener("click", () => {
+      showWelcome();
+      elements.fileInput.click();
+    });
+    elements.libraryEmptyImportButton.addEventListener("click",()=>{
+      showWelcome();
+      elements.pasteInput.focus({preventScroll:true});
+      elements.pasteInput.scrollIntoView({block:"center"});
     });
     elements.openDataManagementButton.addEventListener("click", openDataManagement);
+    bindBackupOptions();
     elements.exportFullBackupButton.addEventListener("click", exportFullBackup);
     elements.importFullBackupButton.addEventListener("click", () => elements.fullBackupInput.click());
-    elements.fullBackupInput.addEventListener("change", () => importFullBackup(elements.fullBackupInput.files[0]));
+    elements.fullBackupInput.addEventListener("change", () => importFullBackup(elements.fullBackupInput.files));
     elements.librarySearchInput.addEventListener("input", () => {
       state.libraryQuery = elements.librarySearchInput.value;
       renderLibraryDocuments();
@@ -11195,7 +11439,7 @@
       }
       elements.selectionToolbar.hidden = true;
       window.getSelection()?.removeAllRanges();
-      openLookup(state.selected.term, state.selected.context);
+      lookupPassage(state.selected.term,state.selected.context,state.selected.blockId,state.selected.offset);
     });
     elements.pickCloseButton.addEventListener("click", closePickDialog);
     elements.pickCancelButton.addEventListener("click", closePickDialog);
@@ -11236,6 +11480,12 @@
     elements.generateWordButton.addEventListener("click", generateLookup);
     elements.regenerateButton.addEventListener("click", generateLookup);
     elements.addWordButton.addEventListener("click", addLookupWord);
+    document.getElementById("returnToReview")?.addEventListener("click",returnToReview);
+    for(const field of [elements.resultMeaning,elements.resultExample,elements.resultExampleZh]) field.addEventListener("input",reflectLookup);
+    lib.onChange(()=>{
+      if(!elements.libraryView.hidden) renderLibrary().catch(()=>{});
+      if(state.selected && !elements.wordResult.hidden) reflectLookup();
+    });
     elements.closeLookupButton.addEventListener("click", closeLookup);
     elements.lookupSheetHandle.addEventListener("click", closeLookup);
 
@@ -11792,6 +12042,7 @@
     }
   }
 
+  wireReader();
   applyReaderSettings();
   const apiDeepLink = new URLSearchParams(location.search).get("api") === "1";
   elements.outlineList.innerHTML = `<p class="outline-empty">导入文档后，这里会显示标题目录。</p>`;
@@ -11799,7 +12050,7 @@
   syncTranslationControls();
   syncQaControls();
   syncSummaryControls();
-  restoreLastDocument();
+  openRequestedPage().catch(()=>showLibraryView());
   if (apiDeepLink) {
     window.setTimeout(openApiDialog, 160);
   }
@@ -11844,4 +12095,4 @@
       pageSizes: () => normalizedPageSizes(state.document)
     };
   }
-})();
+}).catch(window.CizheLibrary.problem);

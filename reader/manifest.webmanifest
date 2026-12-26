@@ -1,7 +1,7 @@
 {
   "name": "遮词阅读器",
   "short_name": "遮词阅读",
-  "description": "阅读 TXT 和 Markdown，点击生词，用 DeepSeek 生成释义和例句并加入遮词。",
+  "description": "读 TXT、Markdown、PDF 和 DOCX，收下单词和短语，在原句里复习。",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",

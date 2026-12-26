@@ -1,12 +1,11 @@
 // 遮词阅读器 · 新手引导步骤
 //
 // 只描述「做什么、怎么算完成」，交互由 vendor/onboard.js 负责。
-// 触发条件：没读过任何文档（没有 last-document 记录）且没写过完成标记。
+// 从使用教程的“重看阅读器引导”进入。
 // 完成判定全部读现有 DOM，不碰 reader/app.js 的状态。
 (() => {
   "use strict";
 
-  const LAST_DOC_KEY = "cizhe.reader.last-document.v1";
 
   const SAMPLE_TITLE = "示例 · A Slow Morning";
   const SAMPLE_TEXT = [
@@ -38,76 +37,28 @@
   });
 
   window.CIZHE_ONBOARD = {
-    flagKey: "cizhe.reader.onboard.v1",
-    revisit: "教程页底部有「重看阅读器引导」",
-    gate: () => Boolean(localStorage.getItem(LAST_DOC_KEY)),
-    steps: [
+    flagKey:"cizhe.reader.onboard.v1",
+    revisit:"可从使用教程再次打开阅读器引导",
+    steps:[
       {
-        id: "sample",
-        target: "#readerSampleButton, #readerSampleInline",
-        title: "先读一篇示例短文",
-        body: "后面的步骤都在这篇文档里，所以这一步不能跳过。点一下，会打开一篇一百多词的小文章，专门用来试手感。",
-        mode: "wait",
-        allowSkip: false,
-        primary: "读这篇示例",
-        wait: () => visible("#documentView"),
-        already: () => visible("#documentView"),
-        doneTitle: "文档已经打开了",
-        doneBody: "当前正在读一篇文档，这一步不用再做，点「下一步」往下看。",
-        doneAction: "下一步"
+        id:"sample",target:"#readerSampleButton",title:"从一小段英文开始",
+        body:"点击后会在这台设备的文档库里加入一篇示例。自己的文档也可以点词、划短语。",
+        mode:"wait",primary:"读示例",allowSkip:true,
+        wait:()=>visible("#documentView"),already:()=>visible("#documentView"),
+        doneTitle:"已打开文档",doneBody:"可以直接在当前文章里练一次收词。",doneAction:"下一步"
       },
       {
-        id: "lookup",
-        target: "#documentBlocks .reader-word",
-        title: "点一个词查释义",
-        body: "读到生词直接点它，右侧（手机上是下方）会打开查词面板。后面几步都在这个面板里，所以这一步不能跳过。",
-        mode: "wait",
-        allowSkip: false,
-        primary: "点这个词",
-        wait: () => visible("#lookupContent")
+        id:"lookup",target:"#documentBlocks .reader-word",title:"点选一个英文单词",
+        body:"查词时会保留原句。本机词表有释义时会自动填入，你也可以自己改。",mode:"wait",allowSkip:true,
+        primary:"点这个词",wait:()=>visible("#lookupContent")
       },
       {
-        id: "api",
-        target: "#configureApiButton",
-        title: "配好 AI",
-        body: "释义、例句、全文翻译都靠它。DeepSeek、ChatGPT、Claude、Gemini 都能接，密钥只存在这台设备上。",
-        mode: "wait",
-        allowSkip: false,
-        primary: "去配置",
-        extraHtml: '<a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">还没有 key？DeepSeek 最省事 →</a>',
-        wait: () => Boolean($("#apiStateCard.is-configured")),
-        already: () => Boolean($("#apiStateCard.is-configured")),
-        doneTitle: "AI 已经配好了",
-        doneBody: "检测到接口已配置，这一步不用再做，点「下一步」往下看。",
-        doneAction: "下一步"
-      },
-      {
-        id: "generate",
-        target: "#generateWordButton",
-        title: "生成释义与例句",
-        body: "点「生成释义与例句」，AI 会按这个词的上下文给出释义、英文例句和例句翻译。",
-        mode: "wait",
-        allowSkip: true,
-        primary: "生成释义",
-        wait: () => visible("#wordResult"),
-        already: () => visible("#wordResult"),
-        doneTitle: "释义已经在了",
-        doneBody: "这个词已经有释义和例句，点「下一步」往下看。",
-        doneAction: "下一步"
-      },
-      {
-        id: "add",
-        target: "#addWordButton",
-        title: "加入遮词",
-        body: "点「加入遮词」，这个词就进词库了。回到首页就能看到它，用遮挡模式自测。",
-        mode: "wait",
-        allowSkip: true,
-        primary: "加入遮词",
-        wait: () => /已在词库|已加入/.test($("#addWordButton")?.textContent || ""),
-        already: () => /已在词库|已加入/.test($("#addWordButton")?.textContent || ""),
-        doneTitle: "已经在词库里了",
-        doneBody: "这个词已经在词库中，点「完成」收尾。",
-        doneAction: "完成"
+        id:"capture",target:"#addWordButton",title:"收下刚刚读到的句子",
+        body:"点击后会保存到你的词库。没有释义也可以先收下。如果只想试读，跳过这一步即可。",
+        mode:"wait",allowSkip:true,primary:"保存这句",
+        wait:()=>$("#addWordButton")?.textContent==="已收下",
+        already:()=>!$("#practiceThis")?.hidden,doneTitle:"词库里已经有这句了",
+        doneBody:"以后还可以继续收集同一个词在其他句子里的意思。",doneAction:"完成"
       }
     ]
   };

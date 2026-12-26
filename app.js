@@ -1,21 +1,8 @@
-(() => {
+window.CizheLibrary.ready.then(lib=>{
   "use strict";
+  const localStorage=lib.storage;
+  const learn=window.CizheLearning;
 
-  const WORDS_KEY = "cizhe.words.v1";
-  // 词库正文的存放位置：默认 localStorage（同步、启动快）；写满时整份搬到 IndexedDB，
-  // 并把 "idb" 记在这个很小的键上，启动时据此决定要不要先等数据库。
-  const WORD_STORE_KEY = "cizhe.words.store.v1";
-  const IDB_NAME = "cizhe-store";
-  const IDB_VERSION = 1;
-  const IDB_STORE = "kv";
-  const IDB_WORDS_KEY = "words";
-  // 词数到了这个量就主动提示搬去数据库，不等写满。三千词约 1.2MB，离 5MB 还有余量，
-  // 但整集扫词一次能进来几百个，早点搬走比撞上限后再救更省事。
-  const WORD_STORE_SUGGEST_AT = 3000;
-  // 提示只弹一次，点不点都记下来，免得每次开页都劝一遍。
-  const WORD_STORE_HINT_KEY = "cizhe.words.store.hint.v1";
-  // 搬回 localStorage 的门槛。真实上限约 5MB，留 1.5MB 给设置、分类、备份标记这些零碎。
-  const WORD_STORE_LOCAL_MAX_BYTES = 3.5 * 1024 * 1024;
   // 词汇页一次渲染多少个分组。按时间分组时一天一组，背半年就是一百多个盒子，
   // 一次全铺出来等于把上万行 DOM 一次塞进页面。
   const WORDS_GROUP_PAGE = 12;
@@ -39,7 +26,7 @@
   const VIDEO_SEEN_LIMIT = 400;
   // 英文单词或两三个词的短语；不接受数字、标点打头和超长串。
   const VIDEO_TERM_RE = /^[A-Za-z][A-Za-z'’\-]{0,29}(?: [A-Za-z][A-Za-z'’\-]{0,29}){0,2}$/;
-  const OCR_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+  const OCR_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
   const CROP_MAX_SIDE = 2400;
   const CROP_MIN_SIZE = 0.05;
   // 自动揭开的秒数上限。预设是 2 秒 / 5 秒，自定义落在这个区间里。
@@ -49,6 +36,15 @@
   // 更新日志的唯一数据源：发新版本时只在这张表最前面加一条，APP_VERSION 自动跟着走。
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
+    {
+      v:63,date:"2026-12-26",title:"从你读过的句子开始",
+      items:[
+        {kind:"new",module:"复习",text:"原句练习可以分步提示、对照两个语境、安排下一次复习，也可以专练论文里的搭配。"},
+        {kind:"new",module:"阅读",text:"手动收词、稍后补释义、读完练三句。文章和视频都有出处可回看。"},
+        {kind:"improve",module:"界面",text:"首页收起筛选和引导，在更多菜单里可找到已掌握、完整备份与示例。"},
+        {kind:"fix",module:"数据",text:"统一词库与恢复事务，访客和账号分开保存。初次登录前想带走本机内容，请先导出完整备份。"}
+      ]
+    },
     {
       v: 62,
       date: "2026-12-11",
@@ -648,9 +644,7 @@
   const BOOK_FREQ_FILE = "./data/wordbooks/exam-frequency.txt";
 
   const state = {
-    words: loadWords(),
-    // 词库正文存在哪儿："local"（默认）或 "idb"（写过一次配额上限后整份搬过去）。
-    wordStore: "local",
+    words: lib.snapshot.words.map(normalizeWord),
     // 分类列表单独存：空分类要能留着。启动时会用词上的分类补齐（见 initWordCategories）。
     wordCategories: [],
     settings: loadSettings(),
@@ -672,9 +666,9 @@
     studyLimit: STUDY_CARD_PAGE,
     candidates: [],
     // 视频里收到、还没确认入库的词。先攒着，用户回来再挑——扩展不应该替他决定收哪些。
-    videoPending: loadVideoPending(),
+    videoPending:lib.snapshot.pending || loadVideoPending(),
     // 最近处理过的「词 + 视频 + 秒数」，只用来防扩展重投，丢了最多多收一次。
-    videoSeen: loadVideoSeen(),
+    videoSeen:lib.snapshot.seen || loadVideoSeen(),
     candidateSource: "粘贴文本",
     // 上一次提取的统计（识别字数 / 新词数 / 已在词库数），用来解释「怎么只有几个词」。
     extractStats: null,
@@ -1126,18 +1120,7 @@
     return raw || "云同步暂时不可用，稍后再试。";
   }
 
-  function ensureCloud() {
-    if (sync.cloud) return sync.cloud;
-    const factory = window.CizheCloud && window.CizheCloud.createCloud;
-    if (typeof factory !== "function") return null;
-    try {
-      sync.cloud = factory(CLOUD_CONFIG);
-    } catch (error) {
-      sync.message = describeCloudError(error);
-      return null;
-    }
-    return sync.cloud;
-  }
+  function ensureCloud() { return lib.cloud; }
 
   function maskAccountLabel(user) {
     if (user && user.email) return String(user.email);
@@ -1341,30 +1324,13 @@
     if (sync.user) await enterSignedIn(user || sync.user);
   }
 
-  // 邮件里的链接形如 #access_token=…&type=recovery。消费掉之后立刻清 hash，
-  // 免得刷新页面时重复走一遍。
   async function detectRecoveryLink() {
-    const hash = location.hash || "";
-    if (!/type=recovery/.test(hash)) return false;
-    history.replaceState(null, "", `${location.pathname}${location.search}`);
-    const cloud = ensureCloud();
-    if (!cloud) {
-      showToast("重置链接处理失败，请重新申请一封");
-      return false;
-    }
-    sync.view = "newpass";
-    const result = await cloud.auth.adoptRecovery(hash);
-    if (result && result.error) {
-      sync.view = "forgot";
-      openAccountDialog();
-      setAccountForgotError("重置链接已失效或已被用过，请重新申请一封。");
-      return false;
-    }
-    const data = (result && result.data) || {};
-    const session = data.session || data;
-    const user = (session && session.user) || data.user || null;
-    if (user) sync.user = { ...(sync.user || {}), ...user };
+    const result=lib.recovery;
+    if(!result) return false;
+    sync.view=result.ok?"newpass":"forgot";
+    if(result.ok) sync.user=result.user;
     openAccountDialog();
+    if(!result.ok) setAccountForgotError("重置链接无效或已失效，请重新申请。");
     return true;
   }
 
@@ -1378,40 +1344,20 @@
     };
   }
 
-  function wordStamp(word) {
-    const raw = (word && (word.statusChangedAt || word.createdAt)) || 0;
-    const stamp = new Date(raw).getTime();
-    return Number.isFinite(stamp) ? stamp : 0;
-  }
-
-  function mergeWordLists(localWords, remoteWords) {
-    const merged = new Map();
-    const absorb = (list, preferNewer) => {
-      for (const word of list) {
-        const key = String(word.term || "").trim().toLowerCase();
-        if (!key) continue;
-        const existing = merged.get(key);
-        if (!existing) {
-          merged.set(key, word);
-          continue;
-        }
-        if (preferNewer && wordStamp(word) > wordStamp(existing)) merged.set(key, word);
-      }
-    };
-    absorb(localWords, false);
-    absorb(remoteWords, true);
-    return [...merged.values()].map(normalizeWord);
-  }
-
-  function applySnapshot(payload, { merge = false } = {}) {
-    if (!payload || !Array.isArray(payload.words)) return 0;
-    const remoteWords = payload.words.filter(isValidWord).map(normalizeWord);
+  function wordStamp(word) {return lib.stamp(word);}
+  function mergeWordLists(local,remote) {return lib.merge(local,remote).map(normalizeWord);}
+  async function applySnapshot(payload, { merge = false } = {}) {
+    if (!payload || !Array.isArray(payload.words)) throw new Error("云端快照格式不正确，已保留本机数据。");
+    await refreshWords();
+    const expected=lib.snapshot.revision;
+    const remoteWords=lib.parseList(payload.words).map(normalizeWord);
     const remoteCategories = Array.isArray(payload.categories)
       ? payload.categories.map(cleanCategoryName).filter(Boolean)
       : [];
     sync.suppress = true;
     try {
-      state.words = merge ? mergeWordLists(state.words, remoteWords) : remoteWords;
+      state.words=merge ? (needsPush()?mergeWordLists(state.words,remoteWords):mergeWordLists(remoteWords,state.words)) : remoteWords;
+      if(!await saveWords({replace:true,expected,remote:!merge})) throw new Error("本机词库发生变化，未覆盖。请重新同步。");
       if (merge) {
         for (const name of remoteCategories) {
           if (!categoryExists(name)) state.wordCategories.push(name);
@@ -1431,7 +1377,6 @@
         }
         state.settings.revealNextDelay = clampRevealSeconds(state.settings.revealNextDelay);
       }
-      saveWords();
       saveSettings();
     } finally {
       sync.suppress = false;
@@ -1462,167 +1407,111 @@
     return data || null;
   }
 
-  async function pushSnapshot({ baseRev = sync.rev, rowId = sync.rowId, retried = false } = {}) {
-    const cloud = ensureCloud();
-    if (!cloud) throw new Error("网络组件没有加载成功");
-    const payload = buildSnapshot();
-    sync.busy = true;
+  function needsPush(meta=readSyncMeta()){
+    return Boolean(lib.snapshot.dirty || meta.pending || Number(meta.localSavedAt || 0)>Number(meta.lastSyncedAt || 0));
+  }
+  async function pushSnapshot({baseRev=sync.rev,rowId=sync.rowId,retried=false}={}) {
+    const cloud=ensureCloud();
+    if(!cloud || !sync.user?.id || !lib.active || lib.account!==sync.user.id || !await lib.validate()) throw new Error("请重新登录后同步");
+    const {revision}=await refreshWords();
+    const generation=readSyncMeta().generation;
+    const payload=lib.clone(buildSnapshot());
+    sync.busy=true;
     setSyncStatus("syncing");
+    writeSyncMeta({pending:true});
     try {
-      if (!rowId) {
-        const { data, error } = await cloud.database
-          .from(SYNC_TABLE)
-          .insert({ rev: 1, payload })
-          .select("id, rev");
-        if (error) {
-          if (error.code === "23505" && !retried) {
-            const remote = await fetchRemoteMeta();
-            if (remote) {
-              sync.rowId = remote.id;
-              sync.rev = Number(remote.rev) || 0;
-              sync.busy = false;
-              return pushSnapshot({ baseRev: sync.rev, rowId: sync.rowId, retried: true });
-            }
-          }
-          throw error;
-        }
-        const row = Array.isArray(data) ? data[0] : data;
-        if (row) {
-          sync.rowId = row.id;
-          sync.rev = Number(row.rev) || 1;
-        }
-      } else {
-        const nextRev = Number(baseRev || 0) + 1;
-        const { data, error } = await cloud.database
-          .from(SYNC_TABLE)
-          .update({ rev: nextRev, payload, updated_at: new Date().toISOString() })
-          .eq("id", rowId)
-          .eq("rev", baseRev)
-          .select("id, rev");
-        if (error) throw error;
-        const rows = Array.isArray(data) ? data : [];
-        if (!rows.length) {
-          if (retried) throw new Error("云端刚刚更新过，稍后再同步一次。");
-          const remote = await fetchRemotePayload();
-          if (!remote) throw new Error("云端记录不存在了，请重新登录。");
-          sync.rowId = remote.id;
-          sync.rev = Number(remote.rev) || 0;
-          applySnapshot(remote.payload, { merge: true });
-          sync.busy = false;
-          return pushSnapshot({ baseRev: sync.rev, rowId: sync.rowId, retried: true });
-        }
-        sync.rev = Number(rows[0].rev) || nextRev;
+      const nextRev=rowId ? Number(baseRev)+1 : 1;
+      const query=cloud.database.from(SYNC_TABLE);
+      const result=rowId
+        ? await query.update({rev:nextRev,payload,updated_at:new Date().toISOString()}).eq("id",rowId).eq("rev",baseRev).select("id, rev")
+        : await query.insert({owner_id:lib.account,rev:1,payload}).select("id, rev");
+      const {data,error}=result;
+      if(error && error.code!=="23505") throw error;
+      const row=Array.isArray(data) ? data[0] : data;
+      if(!row?.id || error){
+        if(retried) throw new Error("云端刚刚更新过，稍后再同步一次。");
+        const remote=await fetchRemotePayload();
+        if (!remote || !lib.active) throw new Error("没有收到云端写入确认，请重试。");
+        await applySnapshot(remote.payload,{merge:true});
+        sync.rowId=remote.id;
+        sync.rev=Number(remote.rev) || 0;
+        return await pushSnapshot({baseRev:sync.rev,rowId:sync.rowId,retried:true});
       }
-      writeSyncMeta({ rev: sync.rev, lastSyncedAt: Date.now(), userId: (sync.user && sync.user.id) || null });
-      setSyncStatus("idle");
+      sync.rowId=row.id;
+      sync.rev=Number(row.rev) || nextRev;
+      const saved=await lib.confirmUpload(revision);
+      const current=saved && readSyncMeta().generation===generation && !applying();
+      writeSyncMeta({rev:sync.rev,userId:lib.account,pending:!current,...(current?{lastSyncedAt:Date.now()}:{})});
+      if(current) setSyncStatus("idle");
+      else {setSyncStatus("syncing");queueCloudPush();}
+      return current;
     } finally {
-      sync.busy = false;
+      sync.busy=false;
       renderAccount();
     }
   }
-
   function queueCloudPush() {
-    if (sync.suppress || !sync.user) return;
+    if (sync.suppress || !sync.user || !lib.active) return;
     window.clearTimeout(sync.timer);
-    sync.timer = window.setTimeout(() => {
-      pushSnapshot().catch((error) => setSyncStatus("error", describeCloudError(error)));
-    }, SYNC_DEBOUNCE);
+    setSyncStatus("syncing");
+    sync.timer=window.setTimeout(()=>{
+      if (sync.busy) {queueCloudPush();return;}
+      if(!needsPush()) {setSyncStatus("idle");return;}
+      pushSnapshot().catch(error=>setSyncStatus("error",describeCloudError(error)));
+    },SYNC_DEBOUNCE);
   }
-
   function markLocalChange() {
-    if (sync.suppress) return;
-    writeSyncMeta({ localSavedAt: Date.now() });
+    if(sync.suppress || !lib.account || !lib.active) return;
+    writeSyncMeta({localSavedAt:Date.now(),pending:true,generation:lib.uid()});
     queueCloudPush();
   }
-
   async function enterSignedIn(user) {
-    sync.user = user || {};
-    // 登录成功后清掉注册前探测留下的文案（探测是异步的，可能晚于这次登录返回）。
+    if(!user?.id || !await lib.changeProfile(user)) return;
+    sync.user=user;
     setAccountError("");
-    writeSyncMeta({ userId: sync.user.id || null });
+    await syncNow({silent:true});
+  }
+  async function syncNow({silent=false}={}) {
+    if(!sync.user || sync.busy || !lib.active) return;
+    sync.busy=true;
+    window.clearTimeout(sync.timer);
     setSyncStatus("syncing");
     try {
-      const remote = await fetchRemoteMeta();
-      if (!remote) {
-        sync.rowId = null;
-        sync.rev = 0;
-        if (state.words.length) {
-          await pushSnapshot({ rowId: null });
-        } else {
-          writeSyncMeta({ rev: 0, lastSyncedAt: Date.now() });
+      if(!await lib.validate()) return;
+      await refreshWords();
+      const remote=await fetchRemoteMeta();
+      if(!lib.active) return;
+      const meta=readSyncMeta();
+      sync.rowId=remote?.id || null;
+      sync.rev=Number(remote?.rev) || 0;
+      if(remote && (meta.userId!==lib.account || Number(meta.rev)!==sync.rev)) {
+        const full=await fetchRemotePayload();
+        if(!full || !lib.active) throw new Error("还没有取到最新备份，请重试。");
+        const combine=Boolean(state.words.length || needsPush());
+        await applySnapshot(full.payload,{merge:combine});
+        sync.rev=Number(full.rev) || sync.rev;
+        if(!combine) {
+          writeSyncMeta({rev:sync.rev,userId:lib.account,lastSyncedAt:Date.now(),pending:false});
           setSyncStatus("idle");
+          showToast(`已从账号恢复 ${state.words.length} 个词`);
+          return;
         }
-        return;
+        writeSyncMeta({pending:true});
       }
-      sync.rowId = remote.id;
-      sync.rev = Number(remote.rev) || 0;
-      const meta = readSyncMeta();
-      const localDirty = Number(meta.localSavedAt || 0) > Number(meta.lastSyncedAt || 0);
-      const sameAccount = meta.userId && sync.user.id && meta.userId === sync.user.id;
-      if (!localDirty && sameAccount && Number(meta.rev) === sync.rev) {
-        writeSyncMeta({ lastSyncedAt: Date.now() });
-        setSyncStatus("idle");
-        return;
-      }
-      const full = await fetchRemotePayload();
-      if (!full) {
-        setSyncStatus("idle");
-        return;
-      }
-      const remoteWords = Array.isArray(full.payload && full.payload.words) ? full.payload.words : [];
-      const localCount = state.words.filter((word) => word.status !== "deleted").length;
-      if (!localCount && remoteWords.length) {
-        applySnapshot(full.payload);
-        writeSyncMeta({ rev: sync.rev, lastSyncedAt: Date.now() });
-        // renderAll() 不含 renderAccount()，这里不显式收尾，顶部会一直停在「同步中」。
-        setSyncStatus("idle");
-        showToast(`已从账号恢复 ${remoteWords.length} 个词`);
-      } else if (localCount > 0) {
-        applySnapshot(full.payload, { merge: true });
-        await pushSnapshot({ baseRev: sync.rev, rowId: sync.rowId });
-        showToast("已把这台设备的词和云端合并");
+      if(needsPush() || !remote && state.words.length) {
+        const done=await pushSnapshot();
+        if(done && !silent) showToast("词库已同步");
       } else {
-        writeSyncMeta({ rev: sync.rev, lastSyncedAt: Date.now() });
+        writeSyncMeta({userId:lib.account,rev:sync.rev,lastSyncedAt:Date.now()});
         setSyncStatus("idle");
+        if(!silent) showToast("已经是最新的了");
       }
-    } catch (error) {
-      setSyncStatus("error", describeCloudError(error));
-    }
-  }
-
-  async function syncNow({ silent = false } = {}) {
-    if (!sync.user || sync.busy) return;
-    try {
-      setSyncStatus("syncing");
-      const remote = await fetchRemoteMeta();
-      if (!remote) {
-        if (state.words.length) await pushSnapshot({ rowId: null });
-        else setSyncStatus("idle");
-        return;
-      }
-      sync.rowId = remote.id;
-      const remoteRev = Number(remote.rev) || 0;
-      if (remoteRev > sync.rev) {
-        const full = await fetchRemotePayload();
-        if (full) {
-          applySnapshot(full.payload, { merge: true });
-          sync.rev = remoteRev;
-          if (!silent) showToast("已拉取云端的最新词库");
-        }
-      } else if (remoteRev === sync.rev) {
-        writeSyncMeta({ lastSyncedAt: Date.now() });
-        setSyncStatus("idle");
-        if (!silent) showToast("已经是最新的了");
-        return;
-      }
-      if (state.words.length) {
-        await pushSnapshot({ baseRev: sync.rev, rowId: sync.rowId });
-      } else {
-        setSyncStatus("idle");
-      }
-    } catch (error) {
-      setSyncStatus("error", describeCloudError(error));
-      if (!silent) showToast(sync.message);
+    } catch(error) {
+      setSyncStatus("error",describeCloudError(error));
+      if(!silent) showToast(sync.message);
+    } finally {
+      sync.busy=false;
+      renderAccount();
     }
   }
 
@@ -1686,9 +1575,9 @@
     try {
       // 覆盖前先在本机留一份，万一用户后悔了还能从自动备份里捞回来。
       const backup = await writeAutoBackup().catch(() => null);
-      const replaced = applySnapshot(plan.payload, { merge: false });
+      const replaced = await applySnapshot(plan.payload, { merge: false });
       sync.rev = plan.rev;
-      writeSyncMeta({ rev: plan.rev, lastSyncedAt: Date.now(), localSavedAt: Date.now() });
+      writeSyncMeta({ rev:plan.rev,pending:false,lastSyncedAt:Date.now(),localSavedAt:0 });
       sync.overwrite = null;
       setSyncStatus("idle");
       renderAccount();
@@ -1752,20 +1641,14 @@
   }
 
   async function signOutAccount() {
-    const cloud = ensureCloud();
-    try {
-      if (cloud) await cloud.auth.signOut();
-    } catch {
-      /* 退出失败也把本地状态清掉 */
-    }
-    sync.user = null;
-    sync.rowId = null;
-    sync.rev = 0;
     window.clearTimeout(sync.timer);
-    writeSyncMeta({ userId: null, rev: 0, lastSyncedAt: 0 });
-    setSyncStatus("signed-out");
-    closeAccountDialog();
-    showToast("已退出登录，本机词库还在");
+    try {
+      await refreshWords();
+      const answer=await ensureCloud()?.auth.signOut();
+      if(answer?.error) throw answer.error;
+      sync.user=null;
+      await lib.changeProfile(null);
+    } catch(error) { showToast("未能退出，请重试。"+describeCloudError(error)); }
   }
 
   function openAccountDialog() {
@@ -1839,14 +1722,6 @@
     }
   }
 
-  function loadWords() {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(WORDS_KEY) || "[]");
-      return Array.isArray(parsed) ? parsed.filter(isValidWord).map(normalizeWord) : [];
-    } catch {
-      return [];
-    }
-  }
 
   // ── 用户自己的分类 ──────────────────────────────────────────────
   // 分类不是文件夹路径，就是一层盒子：一个词归一处，名字用户自己起。
@@ -2052,7 +1927,7 @@
       baseUrl: API_PRESETS.deepseek.baseUrl,
       model: API_PRESETS.deepseek.model,
       apiKey: "",
-      saveKey: true,
+      saveKey:false,
       timeoutSec: 120,
       batchSize: 8,
       roles: {
@@ -2123,7 +1998,9 @@
       starred: word.starred === true,
       status: ["active", "known", "deleted"].includes(word.status) ? word.status : "active",
       createdAt: word.createdAt || new Date().toISOString(),
-      statusChangedAt: word.statusChangedAt || null
+      statusChangedAt: word.statusChangedAt || null,
+      updatedAt: word.updatedAt || word.statusChangedAt || word.createdAt || null,
+      ...learn.fields(word)
     };
   }
 
@@ -2185,236 +2062,76 @@
   // 免得 saveWords 在顶层初始化阶段被调到、撞上暂时性死区。
   let lemmaIndexCache = null;
 
-  // ── 词库正文的存放：localStorage 优先，写满就整份搬去 IndexedDB ──
-  // localStorage 只有 5MB 左右（医学词库上万词就撞上了），IndexedDB 按几百 MB 起算。
-  // 搬迁是「一次性的整体搬家」而不是双写：两个地方各存一份，迟早会分叉。
-  function wordStoreIsIdb() {
-    try {
-      return localStorage.getItem(WORD_STORE_KEY) === "idb";
-    } catch {
-      return false;
-    }
-  }
-
-  function idbAvailable() {
-    return typeof indexedDB !== "undefined" && Boolean(indexedDB);
-  }
-
-  let idbPromise = null;
-  function idbStore() {
-    if (idbPromise) return idbPromise;
-    idbPromise = new Promise((resolve, reject) => {
-      let request;
-      try {
-        request = indexedDB.open(IDB_NAME, IDB_VERSION);
-      } catch (error) {
-        reject(error);
-        return;
-      }
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(new Error("blocked"));
+  // state.words 在交互时先更新。基线只用于提取本页实际改过的字段，
+  // 成功后重用原对象，确保“撤销”回调仍作用于现在这张卡。
+  let baseline = lib.clone(state.words);
+  let pendingSaves=0, appliedRevision=lib.snapshot.revision;
+  let lastSave=Promise.resolve(true);
+  const applying = () => pendingSaves>0;
+  function adoptWords(record,draw=true) {
+    if (record.revision<appliedRevision) return;
+    const byId=new Map(state.words.map(w=>[w.id,w]));
+    state.words=record.words.filter(isValidWord).map(entry=>{
+      const next=normalizeWord(entry);
+      const old=byId.get(next.id);
+      if(!old) return next;
+      for(const field of Object.keys(old)) if(!(field in next)) delete old[field];
+      return Object.assign(old,next);
     });
-    // 失败不要缓存：下次可能就好了（比如用户关掉了无痕窗口）。
-    idbPromise.catch(() => { idbPromise = null; });
-    return idbPromise;
+    lemmaIndexCache=null;
+    baseline=lib.clone(state.words);
+    appliedRevision=record.revision;
+    reconcileWordCategories();
+    if (draw) renderAll();
   }
-
-  // 库建出来了、表却没有（版本号撞上过、升级被打断、或别的代码按 1 版开过库），
-  // 这时事务会抛 NotFoundError。删掉重来一次，别让词库永远搬不过去。
-  function idbReset() {
-    const drop = idbPromise
-      ? idbPromise.then((db) => new Promise((resolve) => { try { db.close(); } catch { /* 忽略 */ } resolve(); })).catch(() => {})
-      : Promise.resolve();
-    idbPromise = null;
-    return drop.then(() => new Promise((resolve) => {
-      let request;
-      try {
-        request = indexedDB.deleteDatabase(IDB_NAME);
-      } catch {
-        resolve(false);
-        return;
-      }
-      request.onsuccess = () => resolve(true);
-      request.onerror = () => resolve(false);
-      request.onblocked = () => resolve(false);
-    }));
-  }
-
-  function idbWithRetry(run) {
-    return run().catch((error) => {
-      if (!error || error.name !== "NotFoundError") throw error;
-      return idbReset().then(run);
-    });
-  }
-
-  function idbWordsGet() {
-    const read = () => idbStore().then((db) => new Promise((resolve, reject) => {
-      let tx;
-      try {
-        tx = db.transaction(IDB_STORE, "readonly");
-      } catch (error) {
-        reject(error);
-        return;
-      }
-      const request = tx.objectStore(IDB_STORE).get(IDB_WORDS_KEY);
-      request.onsuccess = () => resolve(typeof request.result === "string" ? request.result : "");
-      request.onerror = () => reject(request.error);
-    }));
-    return idbWithRetry(read);
-  }
-
-  function idbWordsPut(value) {
-    const write = () => idbStore().then((db) => new Promise((resolve, reject) => {
-      let tx;
-      try {
-        tx = db.transaction(IDB_STORE, "readwrite");
-      } catch (error) {
-        reject(error);
-        return;
-      }
-      tx.objectStore(IDB_STORE).put(value, IDB_WORDS_KEY);
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-    }));
-    return idbWithRetry(write);
-  }
-
-  // 启动时：标记说词库在数据库里，就先把它读回来再往下走。
-  // 这一步在首屏渲染之前完成（见文件末尾的启动块），否则会先铺一遍空词库，
-  // 云端同步还可能拿着空词库往上推。
-  async function restoreWordsFromIdb() {
-    if (!wordStoreIsIdb()) return;
-    if (!idbAvailable()) {
-      // 浏览器不支持（或隐私模式禁了）：退回 localStorage，标记留着反而危险。
-      try { localStorage.removeItem(WORD_STORE_KEY); } catch { /* 忽略 */ }
-      return;
-    }
-    state.wordStore = "idb";
-    try {
-      const json = await idbWordsGet();
-      if (!json) {
-        // 标记在、数据没了（用户清过站点数据）：退回 localStorage 模式，别把词库读成空。
-        state.wordStore = "local";
-        try { localStorage.removeItem(WORD_STORE_KEY); } catch { /* 忽略 */ }
-        return;
-      }
-      const parsed = JSON.parse(json);
-      if (!Array.isArray(parsed)) return;
-      const restored = parsed.filter(isValidWord).map(normalizeWord);
-      // 正常情况 localStorage 那边已经没有词库了（搬到一半就断的情况除外），
-      // 两边都有就取并集，宁可多一条也不要丢。
-      state.words = state.words.length ? mergeWordLists(state.words, restored) : restored;
-    } catch {
-      // 数据库打不开就先用手上这份，至少别白屏。
-    }
-  }
-
-  function saveWords() {
-    lemmaIndexCache = null;
-    const json = JSON.stringify(state.words);
-    if (state.wordStore === "idb") {
-      idbWordsPut(json).then(() => scheduleAutoBackup()).catch(() => {
-        showStorageBanner();
-      });
-      markLocalChange();
-      return;
-    }
-    try {
-      localStorage.setItem(WORDS_KEY, json);
+  lib.onChange((record,origin)=>{
+    if(record.pending) {state.videoPending=record.pending;renderVideoCaptureBar();}
+    if(record.seen) state.videoSeen=record.seen;
+    if(origin==="home" || origin==="remote" || applying()) return;
+    adoptWords(record);
+    if(record.dirty) queueCloudPush();
+    scheduleAutoBackup();
+  });
+  function saveWords({replace=false,expected,remote=false}={}) {
+    lemmaIndexCache=null;
+    const before=baseline;
+    const after=lib.clone(state.words);
+    const origin=remote ? "remote" : "home";
+    const dirty=!remote;
+    const startRevision=appliedRevision;
+    baseline=after;
+    pendingSaves++;
+    let ok=false, conflict=false;
+    const commit=lib.change(words=>replace
+      ? {words:lib.merge([],after)}
+      : lib.applyDelta(words,before,after),{origin,dirty,expected});
+    lastSave=commit.then(out=>{
+      ok=true;
+      conflict=out.conflict || !replace && startRevision+1!==out.record.revision;
+      if(dirty) markLocalChange();
       scheduleAutoBackup();
-    } catch (error) {
-      // 词库这份写不进去、但设置和分类还写得进去：这不是「没保存」，
-      // 换个大点的仓库而已，别弹「改动没保存」那种吓人的红条。
-      if (isQuotaError(error)) moveWordStoreToIdb(json);
-      else writeLocal(WORDS_KEY, json, "词库");
-    }
-    markLocalChange();
-  }
-
-  function idbWordsDelete() {
-    const write = () => idbStore().then((db) => new Promise((resolve, reject) => {
-      let tx;
-      try {
-        tx = db.transaction(IDB_STORE, "readwrite");
-      } catch (error) {
-        reject(error);
-        return;
-      }
-      tx.objectStore(IDB_STORE).delete(IDB_WORDS_KEY);
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-    }));
-    return idbWithRetry(write);
-  }
-
-  // 双向搬迁的唯一入口：写满时的自动搬、设置里的手动搬、以及搬回去，都走这里。
-  // 顺序永远是「新家落地 → 撤旧家标记 → 删旧副本」，中间断了最多是两份都在，
-  // 启动时 restoreWordsFromIdb 取并集，不会丢词。
-  function switchWordStore(target) {
-    const json = JSON.stringify(state.words);
-    if (target === "idb") {
-      if (state.wordStore === "idb") return Promise.resolve({ ok: true, moved: false });
-      if (!idbAvailable()) return Promise.resolve({ ok: false, reason: "no-idb" });
-      // 标记要能落地才敢删旧副本：标记写不进去（localStorage 一个字节都挤不出），
-      // 删了旧副本、刷新回来就是空词库。
-      try {
-        localStorage.setItem(WORD_STORE_KEY, "idb");
-      } catch {
-        return Promise.resolve({ ok: false, reason: "no-flag" });
-      }
-      return idbWordsPut(json).then(() => {
-        try { localStorage.removeItem(WORDS_KEY); } catch { /* 忽略 */ }
-        state.wordStore = "idb";
-        return { ok: true, moved: true, bytes: json.length * 2 };
-      }).catch((error) => {
-        try { localStorage.removeItem(WORD_STORE_KEY); } catch { /* 忽略 */ }
-        return { ok: false, reason: "idb-write", error };
-      });
-    }
-
-    if (state.wordStore !== "idb") return Promise.resolve({ ok: true, moved: false });
-    // UTF-16 每个字符两字节，是 localStorage 配额的实际算法。
-    const bytes = json.length * 2;
-    if (bytes > WORD_STORE_LOCAL_MAX_BYTES) {
-      return Promise.resolve({ ok: false, reason: "too-big", bytes });
-    }
-    try {
-      localStorage.setItem(WORDS_KEY, json);
-    } catch (error) {
-      return Promise.resolve({ ok: false, reason: isQuotaError(error) ? "quota" : "local-write" });
-    }
-    // 本地副本已经写回去了，这时才敢撤标记、删数据库里的那份。
-    try { localStorage.removeItem(WORD_STORE_KEY); } catch { /* 忽略 */ }
-    state.wordStore = "local";
-    idbWordsDelete().catch(() => {});
-    return Promise.resolve({ ok: true, moved: true, bytes });
-  }
-
-  function moveWordStoreToIdb(json) {
-    if (!idbAvailable()) {
-      writeLocal(WORDS_KEY, json, "词库");
-      return;
-    }
-    switchWordStore("idb").then((result) => {
-      if (result.ok) {
-        showToast("词库已转存到浏览器数据库，不再受 5MB 限制", "", null, 8000);
-        renderWordStoreCard();
-        return;
-      }
-      if (result.reason === "no-idb" || result.reason === "no-flag") {
-        writeLocal(WORDS_KEY, json, "词库");
-        return;
-      }
-      showStorageBanner();
+      if (out.conflict) showToast("其他页面已更改同一个词，已保留最新内容。");
+      return true;
+    }).catch(error=>{
+      if(isQuotaError(error)) showStorageBanner();
+      showToast(error?.message || "改动没有保存，已恢复上一次保存的词库。","",null,8500);
+      return false;
+    }).finally(()=>{
+      pendingSaves--;
+      if(!applying()) adoptWords(lib.snapshot,!ok || conflict);
     });
+    return lastSave;
   }
+  async function refreshWords() {
+    while(applying()) await lastSave;
+    await lib.refresh();
+    if(!applying() && lib.snapshot.revision>appliedRevision) adoptWords(lib.snapshot);
+    return lib.snapshot;
+  }
+  window.addEventListener("beforeunload",event=>{
+    if(!applying() || !lib.active) return;
+    event.preventDefault(); event.returnValue="";
+  });
 
   function saveSettings() {
     writeLocal(SETTINGS_KEY, JSON.stringify(state.settings), "设置");
@@ -2605,7 +2322,7 @@
     renderVideoCaptureBar();
     renderVideoGuideBar();
     renderStudy();
-    renderArchive();
+    if(state.currentView==="archive"){renderArchive();renderWordStoreCard();}
     if (state.currentView === "words") renderWordsView();
     renderBookShelf();
     applyMaskModeToButtons();
@@ -2626,7 +2343,6 @@
     elements.activeCount.textContent = active.length;
     elements.knownCount.textContent = known.length;
     elements.weekCount.textContent = thisWeek.length;
-    elements.heroCount.textContent = active.length ? `${active.length} 个词。` : "这几个词。";
   }
 
   // 分类筛选对生词卡和统计用同一张嘴：屏幕上怎么算，按钮上的数就怎么算。
@@ -2663,6 +2379,7 @@
         word.phonetic,
         word.meaning,
         word.context,
+        ...(word.contexts || []).map(c=>c.text+" "+c.meaning),
         word.example,
         word.exampleZh
       ].join(" ").toLowerCase().includes(query))
@@ -2719,7 +2436,7 @@
         button.classList.toggle("is-on", on);
         button.setAttribute("aria-pressed", on ? "true" : "false");
         button.title = on ? "取消重点" : "标为重点";
-        button.setAttribute("aria-label", `${on ? "取消" : "标为"}重点：${word.term}`);
+        button.setAttribute("aria-label",button.title);
       });
     });
   }
@@ -2811,6 +2528,154 @@
     state.studyLimit = STUDY_CARD_PAGE;
   }
 
+  const one=id=>document.getElementById(id);
+  let roundActive=false,practicePill=false;
+  const canPractice=w=>Boolean(w.meaning || learn.contexts(w).some(c=>learn.matches(c.text,w.term,c.surface).length));
+  const dueSelection=()=>{
+    const all=getStudyWords().visible.filter(canPractice);
+    if(state.studyStatus==="known" || one("roundScope").value==="all") return all;
+    return learn.schedule(all);
+  };
+  const recall=CizheRecall.make({
+    lib,host:one("recallHost"),
+    onExit(){
+      roundActive=false;
+      renderStudy();
+      one("startRecall").focus({preventScroll:true});
+    },
+    onLocate(c,w){
+      const url=new URL("./reader/",location.href);
+      url.searchParams.set("doc",c.docId);
+      if(c.blockId) url.searchParams.set("at",c.blockId);
+      url.searchParams.set("card",w.id);
+      url.searchParams.set("clip",String(Math.max(0,learn.contexts(w).findIndex(x=>learn.signature(x)===learn.signature(c)))));
+      window.open(url.href,"_blank","noopener,noreferrer");
+      return false;
+    },
+    onEdit(id){const item=getWordById(id);if(item) openEditDialog(item);},
+    onNext(check){const n=one("roundScope").value==="due" && state.studyStatus==="active"?dueSelection().length:0;
+      if(check) return n;if(n) startRound();
+    },
+    onLibrary(){setView("import");}
+  });
+  function startRound(options={}){
+    const {word,medical=false,pair=false,demo=false}=options;
+    let pool=word?[word]:dueSelection();
+    if(!demo && !pool.length) pool=getStudyWords().visible.filter(canPractice);
+    if(word && !canPractice(word) && !demo){openEditDialog(word);return;}
+    const picked=medical ? pool.filter(w=>w.medical || learn.medicalType(w)!=="term" || /医学|论文|medical/i.test(w.source+" "+w.category)) :pool;
+    const sample=demo || medical && !picked.length;
+    if(!sample && !picked.length){
+      const first=getStudyWords().visible[0];
+      if(!first) {showToast("当前筛选没有词卡，可以换一组。");return;}
+      openEditDialog(first);
+      return;
+    }
+    roundActive=true;
+    clearRevealTimer();
+    one("studyOptions").hidden=true;
+    one("openFilters").setAttribute("aria-expanded","false");
+    one("studyView").classList.add("practicing");
+    one("studyEmpty").hidden=true;
+    const limit=Number(one("roundSize").value) || 10;
+    recall.open(picked.slice(0,limit),{medical,pair,demo:sample});
+    one("recallHost").scrollIntoView({block:"start",behavior:"instant"});
+  }
+  function updateStudyTop(visible,narrowed){
+    const empty=!state.words.length;
+    if(!empty && recall.active() && recall.isDemo() && !roundActive) {recall.exit();return;}
+    one("studyView").classList.toggle("practicing",roundActive);
+    one("studyView").classList.toggle("is-first",empty && !roundActive);
+    if(empty && !roundActive && !recall.active()) recall.open([],{demo:true,welcome:true,focus:false});
+    const count=state.studyStatus==="known" ? visible.length : visible.filter(w=>learn.due(w)).length;
+    const total=visible.length;
+    one("studyTitle").textContent=state.studyStatus==="known"?"已掌握":narrowed?"筛选结果":"今天复习";
+    one("heroCount").textContent=String(narrowed ? total:count)+" 个词";
+    one("openFilters").classList.toggle("narrowed",narrowed);
+    const can=visible.filter(canPractice);
+    one("openFilters").setAttribute("aria-label","遮挡方式、搜索与筛选，当前"+one("openFilters").textContent.trim());
+    const current=state.studyStatus==="known" || one("roundScope").value==="all"?can:can.filter(w=>learn.due(w));
+    one("startRecall").disabled=!total;
+    one("startRecallText").textContent=!can.length && total?"补充释义":!current.length && total?"自由练习":"原句练习";
+    one("startRecall").title=current.length?"本轮最多 "+Math.min(current.length,Number(one("roundSize").value))+" 个词，找不到原句时改用普通词卡":"没有到期词卡时，可以自行选择练习";
+    one("studyDone").hidden=empty || narrowed || count>0 || roundActive;
+    if(!one("studyDone").hidden){
+      const next=Math.min(...visible.map(w=>Number(w.review?.due || Infinity)));
+      one("doneTitle").textContent=total?"今天的复习已完成":"生词卡已整理完";
+      one("doneDetail").textContent=total && Number.isFinite(next) ?
+        "下次复习 "+new Date(next).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})+"，也可以提前练习。" :
+        "你可以回看已掌握的词，或从阅读中收下新词。";
+    }
+    one("roundSummary").textContent="本轮最多 "+one("roundSize").value+" 个词，先练到期词，再练新词。";
+    if(roundActive) clearRevealTimer();
+  }
+  function refreshAccessibility(card){
+    if(!card)return;
+    const hidden=card.classList.contains("is-en-hidden");
+    for(const node of card.querySelectorAll(".maskable")){
+      const covered=node.classList.contains("is-hidden"), content=node.querySelector(".mask-block-content");
+      content.setAttribute("aria-hidden",String(covered));
+      const name=node.dataset.maskGroup==="en"?"英文":"中文";
+      node.setAttribute("aria-label",node.querySelector(".missing-meaning")?"补充释义，打开编辑":covered?"显示"+name:content.textContent.replace(/\s+/g," ").trim()+"，点按遮住"+name);
+      const speak=node.querySelector("[data-speak]"); if(speak) speak.tabIndex=covered?-1:0;
+    }
+    card.querySelectorAll(".example-panel").forEach(el=>el.setAttribute("aria-hidden",String(el.classList.contains("is-hidden"))));
+    card.querySelectorAll("mark").forEach(el=>{
+      el.setAttribute("aria-hidden",String(hidden));
+      if(hidden && !el.previousElementSibling?.classList.contains("ux-spoken-blank")) {
+        const blank=document.createElement("span");
+        blank.className="ux-spoken-blank";blank.textContent="（填空）";el.before(blank);
+      } else if(!hidden && el.previousElementSibling?.classList.contains("ux-spoken-blank")) {
+        el.previousElementSibling.remove();
+      }
+    });
+    const source=card.querySelector(".source-chip");
+    if(source) source.textContent=(hidden?source.dataset.covered:source.dataset.source) || "未注明来源";
+  }
+  function focusAfterCard(index){
+    const cards=elements.wordGrid.querySelectorAll(".word-card");
+    const card=cards[Math.min(index,cards.length-1)];
+    const target=card?.querySelector(".maskable.is-hidden") || card?.querySelector(".maskable") ||
+      (!one("studyDone").hidden?one("doneTitle"):!elements.searchEmpty.hidden?elements.clearSearchButton:one("openFilters"));
+    target?.focus({preventScroll:true});
+  }
+  function bindStudyUi(){
+    const panel=one("studyOptions"),trigger=one("openFilters");
+    trigger.addEventListener("click",()=>{
+      panel.hidden=!panel.hidden;trigger.setAttribute("aria-expanded",String(!panel.hidden));
+      if(!panel.hidden) elements.searchInput.setAttribute("aria-label","搜索单词、释义或原句");
+    });
+    one("startRecall").addEventListener("click",()=>startRound());
+    one("paperRound").addEventListener("click",()=>startRound({medical:true}));
+    one("sampleRound").addEventListener("click",()=>startRound({demo:true}));
+    one("paperDemo").addEventListener("click",()=>startRound({demo:true,medical:true}));
+    one("roundSize").value=localStorage.getItem("cizhe.round.size") || "10";
+    one("roundSize").addEventListener("change",()=>{writeLocal("cizhe.round.size",one("roundSize").value);renderStudy();});
+    one("roundScope").addEventListener("change",renderStudy);
+    one("layoutChoice").value=localStorage.getItem("cizhe.card.layout") || "auto";
+    one("layoutChoice").addEventListener("change",()=>{writeLocal("cizhe.card.layout",one("layoutChoice").value);resetStudyPaging();renderStudy();});
+    window.matchMedia("(max-width: 680px)").addEventListener("change",()=>{if(!roundActive) renderStudy();});
+    document.addEventListener("click",e=>{
+      for(const popup of document.querySelectorAll(".ux-more[open],.ux-card-menu[open]")){
+        if(!popup.contains(e.target) || e.target.closest("button,a")) popup.open=false;
+      }
+    });
+    document.addEventListener("keydown",event=>{
+      if(event.key!=="Escape" || document.querySelector("dialog[open]")) return;
+      const popup=document.querySelector(".ux-more[open],.ux-card-menu[open]");
+      if(popup){popup.open=false;popup.querySelector("summary").focus();}
+      else if(roundActive && state.currentView==="study") recall.exit();
+      else if(!panel.hidden){panel.hidden=true;trigger.setAttribute("aria-expanded","false");trigger.focus();}
+    });
+    document.addEventListener("visibilitychange",()=>{
+      if(!document.hidden && !roundActive && state.currentView==="study") renderStudy();
+    });
+    const refreshDue=()=>{if(!roundActive && state.currentView==="study" && !document.hidden) {
+      const {visible,query}=getStudyWords();
+      updateStudyTop(visible,Boolean(query || state.studyTag || state.studyStarred || state.studyCategory!=="all" || state.studyStatus==="known"));
+    }};
+    window.setInterval(refreshDue,60000);
+  }
   function renderStudy() {
     renderStudyCategoryOptions();
     renderStudyTagOptions();
@@ -2818,7 +2683,9 @@
     updateStarFilterCounts();
     const { visible, query } = getStudyWords();
     // 开了自动揭开也进单张卡视图：一次只背一张，倒数才有意义。
-    const focus = (Boolean(state.settings.autoNext) || revealDelaySeconds() > 0) && visible.length > 0;
+    const layout=one("layoutChoice").value;
+    const compact=layout==="single" || layout==="auto" && window.matchMedia("(max-width: 680px)").matches;
+    const focus=(compact || Boolean(state.settings.autoNext) || revealDelaySeconds()>0) && visible.length>0;
     const narrowed = Boolean(query) || Boolean(state.studyTag) || Boolean(state.studyStarred)
       || state.studyCategory !== "all" || state.studyStatus === "known";
     const hasAnyWord = state.words.length > 0;
@@ -2841,7 +2708,7 @@
         if (clear) clear.textContent = "清除筛选";
       } else if (state.studyStatus === "known") {
         if (title) title.textContent = "还没有已掌握的词";
-        if (text) text.textContent = "在生词卡上点「已会，移走」，词就会来这里。";
+        if (text) text.textContent = "在生词卡上点「移入已掌握」，词就会来这里。";
         if (clear) clear.textContent = "回未掌握";
       } else if (state.studyStarred && !state.studyTag && !query) {
         if (title) title.textContent = "还没有标重点的词";
@@ -2857,6 +2724,8 @@
         if (clear) clear.textContent = "清除搜索";
       }
     }
+    updateStudyTop(visible,narrowed);
+    if(roundActive){elements.studyEmpty.hidden=true;return;}
     elements.studyPager.hidden = !focus;
     elements.wordGrid.classList.toggle("is-focus", focus);
 
@@ -2868,6 +2737,7 @@
       const shown = visible.slice(0, limit);
       const rest = visible.length - shown.length;
       elements.wordGrid.innerHTML = shown.map(renderWordCard).join("");
+      elements.wordGrid.querySelectorAll(".word-card").forEach(refreshAccessibility);
       if (elements.studyMore) {
         elements.studyMore.hidden = rest <= 0;
         elements.studyMore.textContent = rest > 0
@@ -2882,6 +2752,7 @@
 
     state.studyIndex = Math.min(Math.max(0, state.studyIndex), visible.length - 1);
     elements.wordGrid.innerHTML = renderWordCard(visible[state.studyIndex]);
+    refreshAccessibility(elements.wordGrid.firstElementChild);
     elements.pagerCount.textContent = `${state.studyIndex + 1} / ${visible.length}`;
     elements.pagerPrev.disabled = state.studyIndex === 0;
     elements.pagerNext.disabled = state.studyIndex >= visible.length - 1;
@@ -2900,7 +2771,7 @@
 
   function renderWordCard(word) {
     const hiddenEnglish = state.settings.maskMode === "hide-en" || state.settings.maskMode === "hide-both";
-    const hiddenChinese = state.settings.maskMode === "hide-zh" || state.settings.maskMode === "hide-both";
+    const hiddenChinese=Boolean(word.meaning) && ["hide-zh","hide-both"].includes(state.settings.maskMode);
     const show = {
       phonetic: state.settings.showPhonetic !== false,
       source: state.settings.showSource !== false,
@@ -2911,9 +2782,11 @@
     };
     const meaning = word.meaning || "释义待补充 · 点按编辑";
     const phonetic = show.phonetic ? normalizePhonetic(word.phonetic) : "";
-    const context = word.context
-      ? `<p class="context-text">${highlightTerm(word.context, word.term)}</p>`
-      : `<p class="context-text">还没有保存原句。点右上角编辑，把遇见它的那句话补上。</p>`;
+    const contexts=learn.contexts(word);
+    const primary=contexts[0];
+    const context=word.context ? `<p class="context-text">${learn.highlight(word.context,word.term,primary?.surface)}</p>`:"";
+    const next=word.review?.due && !learn.due(word) ? new Date(word.review.due).toLocaleDateString("zh-CN",{month:"numeric",day:"numeric"})+" 复习":"";
+    const media=primary && learn.media(primary);
     const example = word.example && show.example
       ? `
         <div class="example-panel ${hiddenChinese ? "is-hidden" : ""}" data-mask-partner="zh">
@@ -2921,7 +2794,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
             </svg>
-            AI EXAMPLE
+            补充例句
           </span>
           <p class="example-text">${highlightTerm(word.example, word.term)}</p>
           ${word.exampleZh && show.exampleZh ? `<p class="example-translation">${escapeHtml(word.exampleZh)}</p>` : ""}
@@ -2930,8 +2803,10 @@
       : "";
     const aiLoading = state.generatingWordIds.has(word.id);
     const starred = Boolean(word.starred);
+    const originalSource=word.source || "未注明来源";
+    const coveredSource=learn.decorate(originalSource,learn.matches(originalSource,word.term,primary?.surface),()=>"···");
     const sourceChip = show.source
-      ? `<span class="source-chip">${escapeHtml(word.source || "未注明来源")}</span>`
+      ? `<span class="source-chip" data-source="${escapeHtml(originalSource)}" data-covered="${coveredSource}">${hiddenEnglish?coveredSource:escapeHtml(originalSource)}</span>`
       : "";
     const speakTool = show.tools
       ? `
@@ -2953,24 +2828,26 @@
           <div class="card-top-actions">
             <button class="icon-button star-button ${starred ? "is-on" : ""}" data-action="star"
               aria-pressed="${starred ? "true" : "false"}"
-              aria-label="${starred ? "取消" : "标为"}重点：${escapeHtml(word.term)}"
+              aria-label="${starred ? "取消" : "标为"}重点"
               title="${starred ? "取消重点" : "标为重点"}">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="m12 3.4 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.6l5.9-.9Z"></path>
               </svg>
             </button>
-            <button class="icon-button ai-enrich-button ${aiLoading ? "is-loading" : ""}" data-action="ai-enrich" aria-label="用 AI 生成 ${escapeHtml(word.term)} 的释义和例句" title="AI 生成释义和例句" ${aiLoading ? "disabled" : ""}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
-                <path d="m18.5 15 .9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6Z"></path>
-              </svg>
-            </button>
-            <button class="icon-button" data-action="edit" aria-label="编辑 ${escapeHtml(word.term)}" title="编辑单词卡">
+            <button class="icon-button" data-action="edit" aria-label="编辑当前词" title="编辑单词卡">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="m4 16-.5 4.5L8 20 19 9l-4-4L4 16Z"></path>
                 <path d="m13.5 6.5 4 4"></path>
               </svg>
             </button>
+            <details class="ux-card-menu"><summary class="ux-card-more" aria-label="更多词卡操作">•••</summary>
+              <div class="ux-card-list">
+                <button data-action="practice">练这张卡</button>
+                <button data-action="research">论文练习</button>
+                <button data-action="ai-enrich" class="ai-enrich-button" ${aiLoading?"disabled":""}>${aiLoading?"正在生成…":"AI 补充释义"}</button>
+                <button class="remove-button" data-action="delete">移出词库</button>
+              </div>
+            </details>
           </div>
         </div>
 
@@ -3009,14 +2886,19 @@
           </div>
         </div>
 
-        ${show.context ? `
+        ${show.context && context ? `
         <div class="context-row">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M5 6h14M5 11h14M5 16h9"></path>
           </svg>
           ${context}
         </div>` : ""}
-        ${example}
+        <div class="card-context-actions">
+          ${word.context?'<button data-action="practice">练这句</button>':'<button data-action="edit">补充原句</button>'}
+          ${contexts.length>1?`<button data-action="compare">${contexts.length} 个语境 · 对照</button>`:""}
+          ${media?`<a href="${escapeHtml(media)}" rel="noopener noreferrer" target="_blank">回看 ${videoClock(primary.at)}</a>`:primary?.docId?'<button data-action="source">回到原文</button>':""}
+          ${next?`<small>${next}</small>`:""}
+        </div>
 
         <div class="card-actions">
           ${word.status === "known" ? `
@@ -3031,20 +2913,16 @@
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="m5 12 4.2 4.2L19 6.5"></path>
             </svg>
-            已会，移走
+            移入已掌握
           </button>`}
-          <button class="remove-button" data-action="delete">移除</button>
         </div>
+        ${example}
       </article>
     `;
   }
 
   function highlightTerm(context, term) {
-    const safe = escapeHtml(context);
-    const safeTerm = escapeHtml(term);
-    if (!safeTerm) return safe;
-    const pattern = new RegExp(escapeRegex(safeTerm), "gi");
-    return safe.replace(pattern, (match) => `<mark>${match}</mark>`);
+    return learn.highlight(context,term);
   }
 
   function archiveStamp(word) {
@@ -3096,6 +2974,7 @@
     });
   }
 
+  let archiveLimit=80;
   function renderArchive() {
     const archived = state.words
       .filter((word) => word.status === state.archiveFilter)
@@ -3103,23 +2982,24 @@
 
     syncArchiveGroupControl();
     elements.archiveBigCount.textContent = archived.length;
+    elements.archiveBigCount.nextElementSibling.textContent=state.archiveFilter==="deleted"?"个词已移除":"个词已掌握";
     elements.archiveEmpty.hidden = archived.length > 0;
 
     if (!archived.length) {
       elements.archiveList.innerHTML = "";
     } else if (state.archiveGroup === "alpha") {
       const ordered = archived.slice().sort((a, b) => a.term.localeCompare(b.term, "en", { sensitivity: "base" }));
-      elements.archiveList.innerHTML = `<div class="archive-list">${ordered.map((word) => renderArchiveRow(word, true)).join("")}</div>`;
+      elements.archiveList.innerHTML = `<div class="archive-list">${ordered.slice(0,archiveLimit).map((word) => renderArchiveRow(word, true)).join("")}</div>`;
     } else {
       // 归档本来就按时间倒序，分组用 Map 的插入顺序，不用再排一遍。
       const byDay = new Map();
-      for (const word of archived) {
+      for (const word of archived.slice(0,archiveLimit)) {
         const key = archiveDayKey(word);
         if (!byDay.has(key)) byDay.set(key, []);
         byDay.get(key).push(word);
       }
       const keys = [...byDay.keys()];
-      const span = renderArchiveSpan(keys, archived.length);
+      const span=renderArchiveSpan([...new Set(archived.map(archiveDayKey))],archived.length);
       elements.archiveList.innerHTML = `<div class="archive-days">${span}${keys.map((key) => {
         const dayWords = byDay.get(key);
         return `
@@ -3134,11 +3014,14 @@
       }).join("")}</div>`;
     }
 
+    const more=document.getElementById("archiveNext");
+    more.hidden=archived.length<=archiveLimit;
+    more.textContent=`再看 ${Math.min(80,archived.length-archiveLimit)} 个 · 剩余 ${archived.length-archiveLimit} 个`;
     const emptyTitle = elements.archiveEmpty.querySelector("h2");
     const emptyText = elements.archiveEmpty.querySelector("p");
     if (state.archiveFilter === "known") {
-      emptyTitle.textContent = "这里还是空的";
-      emptyText.textContent = "在生词卡上点击“已会，移走”，词就会来到这里。";
+      emptyTitle.textContent="还没有标记为已掌握的词";
+      emptyText.textContent="在生词卡上选择“移入已掌握”，词就会来到这里。";
     } else {
       emptyTitle.textContent = "没有移除的单词";
       emptyText.textContent = "从生词卡或已掌握页面移除的单词会暂存在这里。";
@@ -3882,7 +3765,7 @@
     renderAll();
     showToast(`“${word.term}”已移入已掌握`, "撤销", () => {
       word.status = "active";
-      word.statusChangedAt = null;
+      word.statusChangedAt = new Date().toISOString();
       saveWords();
       renderAll();
     });
@@ -3895,7 +3778,7 @@
     renderAll();
     showToast(`“${word.term}”已移除`, "撤销", () => {
       word.status = "active";
-      word.statusChangedAt = null;
+      word.statusChangedAt = new Date().toISOString();
       saveWords();
       renderAll();
     });
@@ -3903,7 +3786,8 @@
 
   function restoreWord(word) {
     word.status = "active";
-    word.statusChangedAt = null;
+    if(word.review) word.review={...word.review,due:0};
+    word.statusChangedAt = new Date().toISOString();
     saveWords();
     renderAll();
     showToast(`“${word.term}”已放回生词卡`);
@@ -4071,7 +3955,7 @@
     const root = scope || elements.wordGrid;
     root
       .querySelectorAll(`[data-mask-group="${group}"], [data-mask-partner="${group}"]`)
-      .forEach((node) => node.classList.toggle("is-hidden", hidden));
+      .forEach(node=>node.classList.toggle("is-hidden",hidden && !node.querySelector(".missing-meaning")));
 
     const cards = scope ? [scope] : Array.from(elements.wordGrid.querySelectorAll(".word-card"));
     // 遮英文时，把原句和例句里出现的这个词一起涂掉，避免直接看到答案
@@ -4081,6 +3965,7 @@
         card.classList.toggle("is-en-hidden", Boolean(block?.classList.contains("is-hidden")));
       });
     }
+    cards.forEach(refreshAccessibility);
   }
 
   function applyMaskMode(mode) {
@@ -4193,6 +4078,7 @@
         button.setAttribute("aria-pressed", active ? "true" : "false");
       });
     });
+    one("maskCaption").textContent=elements.maskModeControl.querySelector(".is-selected")?.textContent || "筛选";
   }
 
   function speak(text) {
@@ -4215,10 +4101,11 @@
       status: "active",
       createdAt: new Date(now - index * 60000).toISOString()
     }));
-    state.words.push(...demo);
+    const more=demo.filter(w=>!state.words.some(item=>lib.key(item)===lib.key(w)));
+    if(!more.length){showToast("这组示例已在词库中。");return;}
+    state.words.push(...more);
     saveWords();
     renderAll();
-    showToast("已放入 4 张示例卡，可以直接点按测试");
   }
 
   // ---------- 词书 ----------
@@ -4537,7 +4424,7 @@
     const allSelected = selectable.length > 0 && selectable.every((row) => state.books.selected.has(row.key));
 
     elements.bookAddButton.disabled = selectedCount === 0;
-    elements.bookAddButton.textContent = selectedCount ? `加入生词卡（${selectedCount}）` : "加入生词卡";
+    elements.bookAddButton.textContent=selectedCount>200?`先加 200 个 · 剩 ${selectedCount-200} 个`:selectedCount?`加入生词卡（${selectedCount}）`:"加入生词卡";
     elements.bookSelectPageButton.disabled = selectable.length === 0;
     elements.bookSelectPageButton.textContent = allSelected ? "取消本页" : "选中本页";
   }
@@ -4575,7 +4462,7 @@
     renderBookList();
   }
 
-  function addBookSelection() {
+  async function addBookSelection() {
     const view = computeBookView();
     if (!view) return;
     const picked = view.rows.filter((row) => state.books.selected.has(row.key) && !view.library.has(row.key));
@@ -4595,17 +4482,19 @@
       example: "",
       exampleZh: "",
       source: view.book.title,
+      medical:view.book.id==="medical"?learn.medicalType(row):undefined,
       category,
       status: "active",
       createdAt: new Date(now + index).toISOString()
     }));
 
     state.words.push(...newWords);
-    saveWords();
-    state.books.selected.clear();
+    elements.bookAddButton.disabled=true;
+    if(!await saveWords()) { renderBookList();return; }
+    for(const row of limited) state.books.selected.delete(row.key);
     renderAll();
     renderBookList();
-    const suffix = picked.length > limited.length ? `（一次最多 200 个，本次先加入 ${limited.length} 个）` : "";
+    const suffix=picked.length>limited.length?`，还选着 ${picked.length-limited.length} 个，可继续加入`:"";
     showToast(`已从${view.book.title}加入 ${newWords.length} 个单词${suffix}`, "去复习", () => setView("study"));
   }
 
@@ -4657,12 +4546,13 @@
   }
 
   function extractCandidates(text, source, options = {}) {
+    state.videoSelection=null;
     const wordList = Boolean(options.wordList);
     const minLength = wordList ? 2 : 3;
     const limit = wordList ? 400 : 100;
     const tokenRegex = /[A-Za-z]+(?:[’'-][A-Za-z]+)*/g;
     // 去重只比「单词卡」（state.words），不跟词书比：词书里的词没进卡之前就该被提出来。
-    const existing = new Set(state.words.map((word) => word.term.toLowerCase()));
+    const existing=new Map(state.words.map(w=>[w.term.toLowerCase(),w]));
     // 页眉/页码只在词表样文本上判断：散文的首末行就是正文，按「字少」当页眉会误伤。
     // 粘贴路径不传 wordList，这里用同一套判据补上（只影响勾选，不改候选集合）。
     const chromeKeys = (wordList || looksLikeWordList(text)) ? findChromeKeys(text) : new Set();
@@ -4680,7 +4570,10 @@
       if (original.length < minLength || !/[A-Za-z]/.test(original)) continue;
       // 词表本来就是一串单词，套散文的停用词表会把 use / one / may 这类真词剔掉。
       if (!wordList && STOP_WORDS.has(key)) continue;
-      if (existing.has(key)) {
+      const old=existing.get(key);
+      const quote=old && !wordList && old.status!=="deleted" ? getContextSentence(text,match.index,match[0].length):"";
+      const attach=Boolean(quote && quote.length>original.length+3 && !learn.contexts(old).some(c=>c.text===quote));
+      if(old && !attach){
         if (!skippedKeys.has(key)) {
           skippedKeys.add(key);
           if (skippedTerms.length < 200) skippedTerms.push(original);
@@ -4697,13 +4590,14 @@
         key,
         term: original,
         count: 1,
+        origin:attach?"已收过 · 加上这句":"",
         meaning: BUILT_IN_MEANINGS[key] || "",
         context: getContextSentence(text, match.index, match[0].length),
         example: "",
         exampleZh: "",
         // 页首/页尾那一行里出现的词默认不勾：用户要背的是词表，不是章名和页码。
         chrome: chromeKeys.has(key),
-        selected: !chromeKeys.has(key),
+        selected: !chromeKeys.has(key) && !attach,
         existing: false
       });
     }
@@ -4748,7 +4642,7 @@
     // 用户就以为只认出了候选那几个。
     const bits = [`识别到 ${state.extractStats.identified} 个词`];
     if (skippedKeys.size) bits.push(`${skippedKeys.size} 个已在单词卡`);
-    bits.push(`新词 ${candidates.length} 个`);
+    bits.push(`候选 ${candidates.length} 个`);
     if (all.length > limit) bits.push(`另有 ${all.length - limit} 个超出单次上限`);
     if (chromeCount) bits.push(`${chromeCount} 个页眉/页码已自动划掉`);
     showToast(bits.join("，"), "", null, 6000);
@@ -4759,11 +4653,10 @@
     renderCandidates();
     translateCandidateMeanings(candidates);
     elements.candidateSection.hidden = false;
-    updateProofreadBar("正在准备校对识别结果…", "busy", "校对中");
+    updateProofreadBar("需要时可用已配置的 AI 校对所选内容。","","AI 校对");
     requestAnimationFrame(() => {
       elements.candidateSection.scrollIntoView({ behavior: "smooth", block: "start" });
     });
-    proofreadCandidates({ auto: true });
   }
 
   function getContextSentence(text, matchIndex, matchLength) {
@@ -4927,7 +4820,7 @@
     } else if (expired && left) {
       setMeaningFillStatus(`已补 ${done} 个，跑到 90 秒先停，还剩 ${left} 个可点「补全释义」继续`);
     } else if (left) {
-      setMeaningFillStatus(`已自动补全 ${done} 个释义，还剩 ${left} 个没查到，可点「补全释义」再试一次`);
+      setMeaningFillStatus(onlineMeanings() ? `已补全 ${done} 个，还剩 ${left} 个，可重试或手填。` : `已查本机词表，${left} 个待补。可手填或允许联网后再点补全。`);
     } else {
       setMeaningFillStatus(`已自动补全 ${done} 个释义，逐条检查一下再入库。`);
     }
@@ -5295,15 +5188,33 @@
   // 返回 { text, limited }：limited=true 表示免费翻译接口的额度用完了。
   // 两个调用点（候选补全、入库后补全）都要能区分「这个词查不到」和「接口不给你查了」——
   // 后者继续往下请求只是白等，还会把剩下的词全部判成「没查到」。
+  const onlineMeanings=()=>localStorage.getItem("cizhe.consent.mymemory.v1")==="yes";
+  const offlineMeaning=learn.dictionary;
+  const meaningRequests=new Map();
   async function translateWord(term) {
+    const key=String(term || "").trim().toLowerCase();
+    const known=meaningRequests.get(key);
+    if(known) return known;
+    const promise=lookupMeaning(term);
+    meaningRequests.set(key,promise);
+    try{
+      const result=await promise;
+      if(!result?.text) meaningRequests.delete(key);
+      else if(meaningRequests.size>1200) meaningRequests.delete(meaningRequests.keys().next().value);
+      return result;
+    }catch(error){meaningRequests.delete(key);throw error;}
+  }
+  async function lookupMeaning(term) {
     const builtIn = BUILT_IN_MEANINGS[term.toLowerCase()];
     if (builtIn) return { text: builtIn, limited: false };
+    const offline=await offlineMeaning(term);
+    if(offline || !onlineMeanings() || !lib.active) return {text:offline,limited:false};
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
     try {
       const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(term)}&langpair=en%7Czh-CN`;
-      const response = await fetch(url, { signal: controller.signal });
+      const response=await fetch(url,{signal:controller.signal,referrerPolicy:"no-referrer",credentials:"omit"});
       if (response.status === 429) return { text: "", limited: true };
       if (!response.ok) return { text: "", limited: false };
       const data = await response.json();
@@ -5512,14 +5423,7 @@
       return;
     }
     updateChangelogDot();
-    if (seen === APP_VERSION) return;
-    // 同一天只弹一次：一天里连发几版，合并成一条，不连着打扰。
-    if (readStorage(RELEASE_POP_KEY) === todayStamp()) return;
-    if (document.querySelector("dialog[open]")) return;
-    // 新手引导正挡在页面上时先让路，下次进来再提示（红点还在）。
-    const tour = document.querySelector(".cz-tour");
-    if (tour && !tour.hidden && !tour.classList.contains("is-suppressed")) return;
-    openReleaseDialog();
+    // 更新记录保留在更多菜单，打开网页时不打断当前任务。
   }
 
   function applyApiPreset(presetName) {
@@ -6135,7 +6039,7 @@
     }
   }
 
-  function addSelectedCandidates() {
+  async function addSelectedCandidates() {
     const selected = state.candidates.filter((candidate) => candidate.selected);
     if (!selected.length) return;
 
@@ -6152,6 +6056,7 @@
       phonetic: candidate.phonetic || "",
       meaning: candidate.meaning || BUILT_IN_MEANINGS[candidate.key] || "",
       context: candidate.context,
+      contexts:candidate.contexts,
       example: candidate.example || "",
       exampleZh: candidate.exampleZh || "",
       // 视频来的候选各自带来源（哪一集、第几分钟），粘贴文本那批共用一个。
@@ -6161,8 +6066,15 @@
       createdAt: new Date(now + index).toISOString()
     }));
 
-    state.words.push(...newWords);
-    saveWords();
+    const results=newWords.map(w=>learn.store(state.words,w));
+    elements.addCandidatesButton.disabled=true;
+    if(!await saveWords()) {updateCandidateSummary();return;}
+    if(state.videoSelection){
+      const accepted=new Set(selected.map(c=>c.key));
+      const resolved=state.videoSelection.filter(item=>accepted.has(normalizeBookTerm(item.term)));
+      await changePending(resolved).catch(()=>showToast("词卡已保存，待选区未清除，可重新核对。"));
+      state.videoSelection=null;
+    }
     state.candidates = [];
     state.review.issues = [];
     state.extractStats = null;
@@ -6171,10 +6083,10 @@
     elements.importText.value = "";
     renderAll();
     setView("study");
-    showToast(category
-      ? `已加入 ${newWords.length} 个单词，归到「${category}」`
-      : `已加入 ${newWords.length} 个单词`);
-    hydrateMissingMeanings(newWords);
+    const added=results.filter(x=>x.kind==="new").length;
+    const attached=results.filter(x=>x.kind==="attached" || x.kind==="updated").length;
+    showToast(`新增 ${added} 个词${attached?" · 更新 "+attached+" 个旧词":""}${category?" · "+category:""}`);
+    hydrateMissingMeanings(results.map(x=>x.word).filter(w=>w.status!=="deleted"));
   }
 
   /* ---------------- 视频取词：扩展把词递过来 ---------------- */
@@ -6190,9 +6102,6 @@
     }
   }
 
-  function saveVideoPending() {
-    writeLocal(VIDEO_CAPTURE_KEY, JSON.stringify(state.videoPending), "视频里收的词");
-  }
 
   function loadVideoSeen() {
     try {
@@ -6203,19 +6112,6 @@
     }
   }
 
-  // 幂等记录只防重复投递；写不进去就算了，不值得为它弹配额横幅。
-  function rememberVideoKey(key) {
-    if (!key) return;
-    state.videoSeen.push(key);
-    if (state.videoSeen.length > VIDEO_SEEN_LIMIT) {
-      state.videoSeen = state.videoSeen.slice(-VIDEO_SEEN_LIMIT);
-    }
-    try {
-      localStorage.setItem(VIDEO_SEEN_KEY, JSON.stringify(state.videoSeen));
-    } catch (error) {
-      // 隐私模式或写满：本次会话仍能防重，入库不受影响。
-    }
-  }
 
   function videoItemKey(item) {
     return `${normalizeBookTerm(item.term)}|${item.videoId || ""}|${Math.round(Number(item.at) || 0)}`;
@@ -6334,100 +6230,63 @@
     return null;
   }
 
-  function addVideoWords(items) {
-    const category = ensureCategory(VIDEO_CATEGORY);
-    const now = Date.now();
-    const newWords = items.map((item, index) => normalizeWord({
-      id: makeId(),
-      term: item.term,
-      context: item.sentence,
-      source: videoSourceLabel(item),
-      category,
-      status: "active",
-      createdAt: new Date(now + index).toISOString()
-    }));
-    state.words.push(...newWords);
-    saveWords();
-    renderAll();
-    hydrateMissingMeanings(newWords);
-    return newWords;
-  }
-
-  // 扩展递过来的一批词：单条点词立即入库，整集扫出来的先攒着等确认。
-  // 返回的 added / queued / skipped 会原样回给扩展，它据此显示「已收 / 已在卡」。
-  function ingestVideoItems(rawItems, options = {}) {
-    const result = { added: [], queued: [], skipped: [] };
-    const list = Array.isArray(rawItems) ? rawItems.slice(0, VIDEO_MAX_ITEMS) : [];
-    const accepted = [];
-
-    list.forEach((raw) => {
-      const item = sanitizeVideoItem(raw);
-      if (!item) {
-        result.skipped.push({ id: String(raw?.id || ""), reason: "invalid" });
-        return;
-      }
-      const key = videoItemKey(item);
-      if (state.videoSeen.includes(key)) {
-        result.skipped.push({ id: item.id, term: item.term, reason: "dup" });
-        return;
-      }
-      const duplicate = findVideoDuplicate(item.term);
-      if (duplicate) {
-        rememberVideoKey(key);
-        result.skipped.push({
-          id: item.id,
-          term: item.term,
-          reason: duplicate.status === "deleted" ? "removed" : "known"
-        });
-        return;
-      }
-      const termKey = normalizeBookTerm(item.term);
-      if (state.videoPending.some((pending) => normalizeBookTerm(pending.term) === termKey)) {
-        result.skipped.push({ id: item.id, term: item.term, reason: "dup" });
-        return;
-      }
-      // 同一集里同一个词出现多次：只排一条，把次数累计上去——
-      // 扫一整集时这是判断「值不值得收」最有用的信号，比重复排 20 条有用。
-      const sameTerm = accepted.find((entry) => normalizeBookTerm(entry.term) === termKey);
-      if (sameTerm) {
-        if (item.mode === "scan") {
-          sameTerm.count = Math.min((sameTerm.count || 1) + (item.count || 1), 999);
-          // 合并掉的这条也得回给扩展：它的 id 要能从队列里删掉，
-          // 否则每次打开词库都会把同一批重递一遍。
-          result.skipped.push({ id: item.id, term: item.term, reason: "merged" });
+  // 先在事务中记下已收的词或候选，再向扩展确认相应 ID。写失败时扩展仍保留原任务。
+  async function ingestVideoItems(rawItems,options={}) {
+    const list=Array.isArray(rawItems) ? rawItems.slice(0,VIDEO_MAX_ITEMS) : [];
+    const empty={added:[],queued:[],skipped:[]};
+    if(!list.length || !lib.active) return empty;
+    await refreshWords();
+    const {ack,inserted}=await lib.change((words,tx,record)=>{
+      const ack={added:[],queued:[],skipped:[]},inserted=[];
+      const seen=new Set(record.seen || loadVideoSeen()),pending=[...(record.pending || loadVideoPending())];
+      const exact=new Map(words.map(w=>[normalizeBookTerm(w.term),w]));
+      const lemmas=new Map(exact);
+      for (const [key,word] of exact) for(const lemma of videoLemmaCandidates(key)) if(!lemmas.has(lemma)) lemmas.set(lemma,word);
+      let changed=false;
+      for (const raw of list) {
+        const item=sanitizeVideoItem(raw);
+        if(!item){ack.skipped.push({id:String(raw?.id || ""),reason:"invalid"});continue;}
+        const token=videoItemKey(item), key=normalizeBookTerm(item.term),reply={id:item.id,term:item.term};
+        const duplicate=lemmas.get(key) || videoLemmaCandidates(key).map(x=>lemmas.get(x)).find(Boolean);
+        if(seen.has(token)) {ack.skipped.push({...reply,reason:"dup"});continue;}
+        if(duplicate?.status==="deleted") {ack.skipped.push({...reply,reason:"removed"});continue;}
+        if(item.mode==="click" || options.auto===true) {
+          const source=videoSourceLabel(item);
+          const ctx=learn.clip({...item,text:item.sentence,surface:item.term,source,createdAt:new Date().toISOString()});
+          if(duplicate) {
+            if(ctx && learn.append(duplicate,ctx)!=="same"){
+              duplicate.updatedAt=lib.dateAfter(duplicate);changed=true;ack.added.push(reply);
+            } else ack.skipped.push({...reply,reason:"known"});
+          } else {
+            const word=normalizeWord({id:makeId(),term:item.term,context:item.sentence,contexts:ctx?[ctx]:[],source,
+              category:VIDEO_CATEGORY,status:"active",createdAt:new Date().toISOString()});
+            words.push(word);lemmas.set(key,word);inserted.push(word.id);changed=true;
+            ack.added.push(reply);
+          }
         } else {
-          result.skipped.push({ id: item.id, term: item.term, reason: "dup" });
+          const same=pending.find(old=>videoItemKey(old)===token);
+          if(same) ack.skipped.push({...reply,reason:"dup"});
+          else {pending.push(item);ack.queued.push(reply);}
         }
-        return;
+        seen.add(token);
       }
-      accepted.push(item);
-    });
-
-    if (!accepted.length) return result;
-
-    // 点词是一次一个的动作，收完就该在词库里看见；整集扫词是一次几十个，
-    // 必须让人过一眼再决定——误收的词清起来比收起来麻烦。
-    const auto = options.auto === true || (accepted.length === 1 && accepted[0].mode === "click");
-    if (auto) {
-      const words = addVideoWords(accepted);
-      words.forEach((word, index) => {
-        rememberVideoKey(videoItemKey(accepted[index]));
-        result.added.push({ id: accepted[index].id, term: word.term });
-      });
-      showToast(accepted.length === 1
-        ? `已收 ${accepted[0].term}，归到「${VIDEO_CATEGORY}」`
-        : `已收 ${accepted.length} 个词，归到「${VIDEO_CATEGORY}」`);
-      return result;
+      return {words,pending,seen:[...seen].slice(-VIDEO_SEEN_LIMIT),queueOnly:!changed,ack,inserted};
+    },{origin:"video"});
+    if(ack.added.length) {
+      ensureCategory(VIDEO_CATEGORY);
+      const fresh=inserted.map(getWordById).filter(Boolean);
+      hydrateMissingMeanings(fresh);
+      showToast(`已收 ${ack.added.length} 条视频原句`);
     }
-
-    state.videoPending = state.videoPending.concat(accepted);
-    accepted.forEach((item) => {
-      rememberVideoKey(videoItemKey(item));
-      result.queued.push({ id: item.id, term: item.term });
-    });
-    saveVideoPending();
-    renderVideoCaptureBar();
-    return result;
+    return ack;
+  }
+  async function changePending(items,undo=false) {
+    const keys=new Set(items.map(videoItemKey));
+    return lib.change((words,tx,record)=>{
+      const list=record.pending || loadVideoPending();
+      const rest=list.filter(item=>!keys.has(videoItemKey(item)));
+      return {words,pending:undo?[...items,...rest]:rest,queueOnly:true};
+    },{origin:"video"});
   }
 
   function renderVideoCaptureBar() {
@@ -6480,23 +6339,17 @@
   function openVideoPending() {
     const items = state.videoPending.slice();
     if (!items.length) return;
-    state.videoPending = [];
-    saveVideoPending();
-    renderVideoCaptureBar();
+    state.videoSelection=items;
     showVideoCandidates(items);
   }
 
-  function discardVideoPending() {
-    const items = state.videoPending.slice();
-    if (!items.length) return;
-    state.videoPending = [];
-    saveVideoPending();
-    renderVideoCaptureBar();
-    showToast(`已丢弃 ${items.length} 个词`, "撤销", () => {
-      state.videoPending = items.concat(state.videoPending);
-      saveVideoPending();
-      renderVideoCaptureBar();
-    }, 8000);
+  async function discardVideoPending(){
+    const items=state.videoPending.slice();
+    if(!items.length) return;
+    try {
+      await changePending(items);
+      showToast(`已丢弃 ${items.length} 个词`,"撤销",()=>changePending(items,true).catch(()=>showToast("未能恢复，请重试")),8000);
+    } catch {showToast("没有丢弃，请重试。");}
   }
 
   function showVideoCandidates(items) {
@@ -6504,8 +6357,10 @@
     const merged = new Map();
     items.forEach((item) => {
       const key = normalizeBookTerm(item.term);
+      const c=learn.clip({...item,text:item.sentence,surface:item.term,source:videoSourceLabel(item),createdAt:new Date().toISOString()});
       const existing = merged.get(key);
       if (existing) {
+        if(c) existing.contexts.push(c);
         existing.count += item.count || 1;
         return;
       }
@@ -6514,6 +6369,7 @@
         term: item.term,
         meaning: "",
         phonetic: "",
+        contexts:c?[c]:[],
         context: item.sentence,
         example: "",
         exampleZh: "",
@@ -6575,7 +6431,7 @@
   // 扩展与站点之间只走 window.postMessage：不需要后端，也不跨域。
   // 只认本窗口，别的站点嵌进来的 iframe 摸不到这条通道。
   function installVideoBridge() {
-    window.addEventListener("message", (event) => {
+    window.addEventListener("message",async event=>{
       if (event.source !== window) return;
       const data = event.data;
       if (!data || data.channel !== "cizhe" || data.v !== 1) return;
@@ -6590,7 +6446,9 @@
         return;
       }
       if (data.type === "ingest") {
-        const result = ingestVideoItems(data.items, { auto: data.auto === true });
+        let result;
+        try {result=await ingestVideoItems(data.items,{auto:data.auto===true});}
+        catch {result={added:[],queued:[],skipped:[]};showToast("视频词没有保存，请保留扩展中的待办并重试。");}
         replyToVideoBridge(event, {
           type: "ingest-ack",
           requestId: String(data.requestId || ""),
@@ -6632,13 +6490,13 @@
         if (!target || target.meaning) continue;
         target.meaning = meaning;
         filled += 1;
-        saveWords();
-        if (state.currentView === "study") renderStudy();
       }
     };
     await Promise.all(Array.from({ length: Math.min(MEANING_FILL_WORKERS, missing.length) }, worker));
 
     if (filled) {
+      if(!await saveWords()) return;
+      if(state.currentView==="study") renderStudy();
       updateCounts();
       showToast(
         limited
@@ -6657,9 +6515,9 @@
       script.src = OCR_SCRIPT_URL;
       script.async = true;
       script.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject(new Error("OCR 引擎加载失败"));
-      script.onerror = () => reject(new Error("无法下载 OCR 引擎，请检查网络"));
+      script.onerror=()=>{script.remove();reject(new Error("无法下载 OCR 引擎，请检查网络"));};
       document.head.appendChild(script);
-    });
+    }).catch(error=>{tesseractLoadPromise=null;throw error;});
     return tesseractLoadPromise;
   }
 
@@ -7711,37 +7569,75 @@
     elements.ocrDetail.textContent = detail;
   }
 
-  function openEditDialog(word) {
-    elements.editWordId.value = word.id;
-    elements.editTerm.value = word.term;
-    elements.editPhonetic.value = word.phonetic || "";
-    elements.editMeaning.value = word.meaning;
-    elements.editContext.value = word.context;
-    elements.editExample.value = word.example;
-    elements.editExampleZh.value = word.exampleZh;
-    elements.editSource.value = word.source;
+  let editList=[],editIndex=0,editVersion=0;
+  function stageEditor(){
+    const text=elements.editContext.value.trim(),meaning=elements.editMeaning.value.trim(),source=elements.editSource.value.trim() || "未注明来源";
+    const old=editList[editIndex] || {};
+    const row={...old,text,source,meaning};
+    if(text!==old.text){delete row.start;delete row.end;delete row.surface;delete row.quoteAt;}
+    if(source!==old.source){for(const k of ["videoId","at","site","docId","title","blockId","section","page"]) delete row[k];}
+    editList[editIndex]=row;
+  }
+  function chooseEditor(index) {
+    editIndex=index;
+    const current=editList[editIndex] || {};
+    elements.editContext.value=current.text || "";
+    elements.editMeaning.value=current.meaning || "";
+    elements.editSource.value=current.source || "手动添加";
+    const picker=one("contextChoice");
+    picker.replaceChildren(...editList.map((c,i)=>new Option((i+1)+" · "+(c.text || c.source || "未填写").slice(0,42),String(i))),new Option("＋ 添加另一句","add"));
+    picker.value=String(index);
+    one("dropContext").hidden=editList.length<2;
+  }
+  function bindContextEditor(){
+    one("contextChoice").addEventListener("change",e=>{
+      const choice=e.target.value;
+      stageEditor();
+      if(choice==="add") {
+        editList.push({text:"",source:"手动添加",meaning:"",createdAt:new Date().toISOString()});
+        chooseEditor(editList.length-1);elements.editContext.focus();
+      } else chooseEditor(Number(choice));
+    });
+    one("dropContext").addEventListener("click",()=>{
+      if(editList.length<2 || !window.confirm("删除当前语境？保存修改后生效，其他原句保留。")) return;
+      editList.splice(editIndex,1);chooseEditor(Math.min(editIndex,editList.length-1));
+    });
+  }
+  function openEditDialog(word){
+    editVersion=lib.stamp(word);one("editorNotice").hidden=true;
+    elements.editWordId.value=word.id;
+    elements.editTerm.value=word.term;
+    elements.editPhonetic.value=word.phonetic || "";
+    elements.editExample.value=word.example || "";
+    elements.editExampleZh.value=word.exampleZh || "";
+    editList=learn.contexts(word);
+    if(!editList.length) editList=[{text:word.context,source:word.source,meaning:word.meaning}];
+    else if(!editList[0].meaning)editList[0].meaning=word.meaning;
+    chooseEditor(0);
     elements.editDialog.showModal();
   }
-
-  function saveEditedWord() {
-    const word = getWordById(elements.editWordId.value);
-    if (!word) return;
-    const term = elements.editTerm.value.trim();
-    if (!term) {
-      showToast("英文不能为空");
-      return false;
-    }
-    word.term = term;
-    word.phonetic = normalizePhonetic(elements.editPhonetic.value);
-    word.meaning = elements.editMeaning.value.trim();
-    word.context = elements.editContext.value.trim();
-    word.example = elements.editExample.value.trim();
-    word.exampleZh = elements.editExampleZh.value.trim();
-    word.source = elements.editSource.value.trim() || "未注明来源";
-    saveWords();
-    renderAll();
-    showToast("单词卡已更新");
-    return true;
+  async function saveEditedWord(){
+    const word=getWordById(elements.editWordId.value),term=elements.editTerm.value.trim();
+    const warn=message=>{one("editorNotice").textContent=message;one("editorNotice").hidden=false;return false;};
+    if(!word || lib.stamp(word)!==editVersion) return warn("这张卡在其他页面更新过，请复制未保存的内容，重新打开再编辑。");
+    if(!term) return warn("英文不能为空。");
+    if(state.words.some(w=>w.id!==word.id && lib.key(w)===term.toLowerCase())) return warn("已有这个词，请在对应词卡的“切换语境”中加上这句。");
+    stageEditor();
+    const rows=editList.map(raw=>learn.clip(raw)).filter(Boolean);
+    if(new Set(rows.map(learn.signature)).size!==rows.length) return warn("有重复的原句和来源，请核对后再保存。");
+    const first=rows[0] || editList[0];
+    if(!editList[editIndex].text && editIndex>0 && !editList[editIndex].videoId) return warn("请填写新原句，或删除这条空白的语境。");
+    learn.recordEdits(word,rows);
+    word.term=term;
+    word.phonetic=normalizePhonetic(elements.editPhonetic.value);
+    word.meaning=first.meaning || "";
+    word.context=first.text || "";
+    word.source=first.source || "未注明来源";
+    word.contexts=rows;
+    word.example=elements.editExample.value.trim();
+    word.exampleZh=elements.editExampleZh.value.trim();
+    if(!await saveWords()) return warn("未能保存，请检查存储空间后重试。");
+    renderAll();showToast("单词卡已更新");return true;
   }
 
   // iOS Safari 会清掉「七天没再访问」的站点存储，词库、译文和批注会一起消失。
@@ -7771,7 +7667,7 @@
   // ---- 自动备份 -------------------------------------------------------------
   // 词库放在 localStorage 里，一次误清理就全没了。这里每周在本机留一份快照，
   // 存在 IndexedDB 而不是 localStorage，避免备份本身把剩下的空间吃掉。
-  const BACKUP_DB_NAME = "cizhe.backups";
+  const BACKUP_DB_NAME = lib.personal("cizhe.backups");
   const BACKUP_STORE = "snapshots";
   const BACKUP_INTERVAL = 7 * 24 * 60 * 60 * 1000;
   const BACKUP_KEEP = 3;
@@ -7923,90 +7819,18 @@
       .join("");
   }
 
-  // ── 词库存放位置 ───────────────────────────────────────────────
-  // 不等 5MB 撞上来才搬：三千词就提示一次，卡片上的按钮一直在，想搬随时搬。
-  function wordStoreBytes() {
-    return JSON.stringify(state.words).length * 2;
-  }
-
   function renderWordStoreCard() {
-    if (!elements.wordStoreNote || !elements.wordStoreSwitch) return;
-    const count = state.words.length;
-    const idb = state.wordStore === "idb";
-    const bytes = wordStoreBytes();
-    const mib = bytes / 1024 / 1024;
-    elements.wordStoreBadge.textContent = idb ? "数据库" : "本机";
-    elements.wordStoreBadge.classList.toggle("is-idb", idb);
-    elements.wordStoreNote.textContent = idb
-      ? `${count.toLocaleString("zh-CN")} 个词存在浏览器数据库里，受本机剩余空间限制，不再是 5MB。`
-      : `${count.toLocaleString("zh-CN")} 个词存在这台浏览器的 localStorage 里，已用约 ${mib.toFixed(1)}MB，上限约 5MB。`;
-
-    const button = elements.wordStoreSwitch;
-    if (idb) {
-      // 搬回来要重新挤进 5MB，词太多就不给按——按了也是白按。
-      const tooBig = bytes > WORD_STORE_LOCAL_MAX_BYTES;
-      button.textContent = "搬回 localStorage";
-      button.disabled = tooBig;
-      button.title = tooBig ? "词库已经超过 5MB 的一半多，搬回去会写不进去" : "词少的时候可以搬回去";
-    } else {
-      button.textContent = "搬到浏览器数据库";
-      button.disabled = !idbAvailable();
-      button.title = idbAvailable() ? "" : "这个浏览器不支持 IndexedDB";
-    }
-
-    const oldHint = elements.wordStoreCard?.querySelector(".word-store-hint");
-    if (oldHint) oldHint.remove();
-    if (!idb && count >= WORD_STORE_SUGGEST_AT) {
-      const hint = document.createElement("p");
-      hint.className = "word-store-hint";
-      hint.textContent = `词已经有 ${count.toLocaleString("zh-CN")} 个，离 5MB 上限不远了。搬到数据库后，整集扫词一次推进几百个也不会写不进去。`;
-      elements.wordStoreCard?.appendChild(hint);
-    }
-  }
-
-  async function switchWordStoreFromUi() {
-    const target = state.wordStore === "idb" ? "local" : "idb";
-    const button = elements.wordStoreSwitch;
-    if (button) button.disabled = true;
-    const result = await switchWordStore(target);
-    renderWordStoreCard();
-    if (result.ok) {
-      showToast(
-        target === "idb"
-          ? "词库已经搬到浏览器数据库，不再受 5MB 限制"
-          : "词库已经搬回 localStorage",
-        "", null, 7000
-      );
-      return;
-    }
-    const reasons = {
-      "no-idb": "这个浏览器不支持本地数据库，词库只能留在 localStorage",
-      "no-flag": "连存放位置的标记都写不进去，空间真的满了，先导出一份备份",
-      "idb-write": "数据库写入失败，词库还留在原处，没有改动",
-      "too-big": `词库约 ${(result.bytes / 1024 / 1024).toFixed(1)}MB，搬回 5MB 的 localStorage 会写不进去`,
-      quota: "localStorage 已经放不下这份词库了，还是留在数据库里吧",
-      "local-write": "写 localStorage 失败，词库还留在数据库里，没有改动"
-    };
-    showToast(reasons[result.reason] || "搬迁没成功，词库还留在原处");
-  }
-
-  // 词过三千时提醒一次。只在真的快装满时出现，用户不理就记下来，不再提第二遍。
-  function maybeSuggestWordStoreMove() {
-    if (state.wordStore === "idb") return;
-    if (state.words.length < WORD_STORE_SUGGEST_AT) return;
-    if (!idbAvailable()) return;
-    try {
-      if (localStorage.getItem(WORD_STORE_HINT_KEY)) return;
-      localStorage.setItem(WORD_STORE_HINT_KEY, "1");
-    } catch {
-      return;
-    }
-    showToast("词库快到 localStorage 的上限了，建议搬到浏览器数据库", "搬过去", switchWordStoreFromUi, 12000);
+    if (!elements.wordStoreNote) return;
+    elements.wordStoreBadge.textContent = lib.account ? "账号空间" : "本机访客";
+    elements.wordStoreBadge.classList.add("is-idb");
+    elements.wordStoreNote.textContent = `共 ${state.words.length.toLocaleString("zh-CN")} 个词。阅读器和生词卡共用本机数据库。完整备份还包括文档、批注与阅读进度。`;
+    elements.wordStoreSwitch.textContent="完整备份";
   }
 
   // 导入与恢复都先问一句「合并还是替换」，不再一言不合覆盖整个词库。
   function openBackupDialog(words, meta = {}) {
-    pendingBackup = { words, meta };
+    pendingBackup = { words:lib.merge([],words).map(normalizeWord), meta,revision:lib.snapshot.revision };
+    words=pendingBackup.words;
     const existing = new Map(
       state.words.map((word) => [String(word.term || "").trim().toLowerCase(), word])
     );
@@ -8019,12 +7843,17 @@
         added += 1;
         return;
       }
-      if (wordStamp(word) > wordStamp(current)) updated += 1;
+      const combined=lib.merge([current],[word])[0];
+      if(wordStamp(word)>wordStamp(current) ||
+         JSON.stringify(learn.contexts(combined))!==JSON.stringify(learn.contexts(current)) ||
+         JSON.stringify(combined.review)!==JSON.stringify(current.review) ||
+         JSON.stringify(combined.removedClips)!==JSON.stringify(current.removedClips)) updated++;
+
       existing.delete(key);
     });
     elements.backupAddCount.textContent = String(added);
     elements.backupUpdateCount.textContent = String(updated);
-    elements.backupStayCount.textContent = String(existing.size);
+    elements.backupStayCount.textContent = String(Math.max(0,state.words.length-updated));
     elements.backupLead.textContent = meta.from === "auto"
       ? `这份自动备份来自 ${formatBackupTime(meta.createdAt)}，共 ${words.length} 个词。`
       : `这份备份共 ${words.length} 个词，当前词库有 ${state.words.length} 个。`;
@@ -8036,13 +7865,17 @@
     elements.backupDialog.close();
   }
 
-  function applyBackup(mode) {
+  async function applyBackup(mode) {
     if (!pendingBackup) return;
     const incoming = pendingBackup.words;
     const before = state.words.length;
     state.words = mode === "replace"
       ? incoming
       : mergeWordLists(state.words, incoming);
+    if(!await saveWords({replace:true,expected:pendingBackup.revision})) {
+      closeBackupDialog();
+      showToast("词库未改动，请检查存储空间或重新选择备份。");return;
+    }
     // 分类跟着备份走：替换时以备份里的为准，合并时两边并集。
     // 旧备份里没有 categories 字段的，不动本机分类，只按词上的分类补齐。
     const hasCategories = Array.isArray(pendingBackup.meta?.categories);
@@ -8058,7 +7891,6 @@
     }
     reconcileWordCategories();
     saveWordCategories();
-    saveWords();
     renderAll();
     renderAutoBackups();
     const after = state.words.length;
@@ -8069,7 +7901,8 @@
     showToast(label, "", null, 5000);
   }
 
-  function exportBackup() {
+  async function exportBackup() {
+    await refreshWords();
     const payload = {
       app: "遮词",
       version: 1,
@@ -8140,6 +7973,7 @@
   }
 
   function bindEvents() {
+    bindStudyUi();bindContextEditor();
     // 视频扩展的通道和取词入口：先装上，之后由扩展发消息推动。
     installVideoBridge();
     elements.videoCaptureOpen?.addEventListener("click", openVideoPending);
@@ -8303,6 +8137,11 @@
       if (maskBlock) {
         // 手动点开了就别再倒数，免得几秒后又自动「揭开」一次看着像抽风。
         clearRevealTimer();
+        if(maskBlock.querySelector(".missing-meaning")){
+          const word=getWordById(maskBlock.closest("[data-word-id]")?.dataset.wordId);
+          if(word) openEditDialog(word);
+          return;
+        }
         dropCountingState(maskBlock.closest(".word-card"));
         setMaskGroup(
           maskBlock.dataset.maskGroup,
@@ -8317,7 +8156,21 @@
       const card = actionButton.closest("[data-word-id]");
       const word = getWordById(card?.dataset.wordId);
       if (!word) return;
-      if (actionButton.dataset.action === "known") markKnown(word);
+      const action=actionButton.dataset.action;
+      if(action==="practice" || action==="compare" || action==="research") startRound({word,pair:action==="compare",medical:action==="research"});
+      if(action==="source"){
+        const c=learn.contexts(word)[0];
+        if(c?.docId) {
+          const url=new URL("./reader/",location.href);
+          url.search=new URLSearchParams({doc:c.docId,at:c.blockId || "",card:word.id,clip:"0"});
+          window.open(url.href,"_blank","noopener,noreferrer");
+        }
+      }
+      if(action==="known") {
+        const pos=Array.from(elements.wordGrid.children).indexOf(card);
+        markKnown(word);
+        focusAfterCard(pos);
+      }
       if (actionButton.dataset.action === "restore") restoreWord(word);
       if (actionButton.dataset.action === "star") setWordStar(word.id);
       if (actionButton.dataset.action === "delete") removeWord(word);
@@ -8336,6 +8189,11 @@
       if (maskBlock && (event.key === "Enter" || event.key === " ")) {
         event.preventDefault();
         clearRevealTimer();
+        if(maskBlock.querySelector(".missing-meaning")){
+          const word=getWordById(maskBlock.closest("[data-word-id]")?.dataset.wordId);
+          if(word) openEditDialog(word);
+          return;
+        }
         dropCountingState(maskBlock.closest(".word-card"));
         setMaskGroup(
           maskBlock.dataset.maskGroup,
@@ -8390,7 +8248,7 @@
     elements.pagerNext.addEventListener("click", () => moveStudy(1));
 
     document.addEventListener("keydown", (event) => {
-      if (!state.settings.autoNext || state.currentView !== "study") return;
+      if(elements.studyPager.hidden || state.currentView!=="study" || roundActive || document.querySelector("dialog[open]")) return;
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.target.closest("input, textarea, select, [contenteditable='true']")) return;
@@ -8455,6 +8313,13 @@
       renderCandidates();
     });
 
+    const consent=document.getElementById("externalMeanings");
+    consent.checked=onlineMeanings();
+    consent.addEventListener("change",()=>{
+      if(!writeLocal("cizhe.consent.mymemory.v1",consent.checked?"yes":"no","联网选项")) consent.checked=onlineMeanings();
+      meaningRequests.clear();
+      showToast(consent.checked?"本机查不到时可向 MyMemory 查询词条。点补全释义开始查询。":"仅使用本机词表。");
+    });
     elements.addCandidatesButton.addEventListener("click", addSelectedCandidates);
     elements.generateCandidatesAIButton.addEventListener("click", aiEnrichSelectedCandidates);
     // 自动补全撞上翻译接口限流、或者单词本身查不到时，用户不用重新导入，点这个续补。
@@ -8666,18 +8531,21 @@
         status: "active",
         createdAt: new Date().toISOString()
       });
-      state.words.push(word);
-      saveWords();
+      const result=learn.store(state.words,word);
+      if(result.kind==="same" || result.kind==="deleted"){showToast(result.kind==="same"?"词库中已经有这条记录，填写新原句可追加。":"此词已移除，可从归档恢复。");return;}
+      if(!await saveWords()) return;
       renderAll();
       elements.manualWordForm.reset();
-      showToast(`“${word.term}”已加入生词卡`);
+      showToast(result.kind==="new"?`“${word.term}”已加入生词卡`:`已更新“${word.term}”的语境`);
       setView("study");
-      if (!word.meaning) hydrateMissingMeanings([word]);
+      if(!result.word.meaning) hydrateMissingMeanings([result.word]);
     });
 
+    document.getElementById("archiveNext").addEventListener("click",()=>{archiveLimit+=80;renderArchive();});
     elements.archiveFilterControl.addEventListener("click", (event) => {
       const button = event.target.closest("[data-archive-filter]");
       if (!button) return;
+      archiveLimit=80;
       state.archiveFilter = button.dataset.archiveFilter;
       elements.archiveFilterControl.querySelectorAll("button").forEach((item) => {
         item.classList.toggle("is-selected", item === button);
@@ -8688,6 +8556,7 @@
     elements.archiveGroupControl?.addEventListener("click", (event) => {
       const button = event.target.closest("[data-archive-group]");
       if (!button) return;
+      archiveLimit=80;
       state.archiveGroup = button.dataset.archiveGroup === "alpha" ? "alpha" : "time";
       saveArchiveGroup(state.archiveGroup);
       renderArchive();
@@ -8857,13 +8726,13 @@
       pendingCategory = null;
     });
 
-    elements.editForm.addEventListener("submit", (event) => {
+    elements.editForm.addEventListener("submit",async event=>{
       event.preventDefault();
       if (event.submitter?.value === "cancel") {
         elements.editDialog.close();
         return;
       }
-      if (saveEditedWord()) elements.editDialog.close();
+      if(await saveEditedWord()) elements.editDialog.close();
     });
 
     elements.editDialog.addEventListener("click", (event) => {
@@ -8899,7 +8768,7 @@
     });
 
     elements.wordStoreSwitch?.addEventListener("click", () => {
-      switchWordStoreFromUi().catch(() => showToast("搬迁没成功，词库还留在原处"));
+      location.href="./reader/?backup=1";
     });
 
     elements.autoBackupList?.addEventListener("click", (event) => {
@@ -8958,32 +8827,20 @@
 
   function applyPreviewParameters() {
     const params = new URLSearchParams(location.search);
-    if (params.get("demo") === "1" && !state.words.length) {
-      const now = Date.now();
-      state.words = DEMO_WORDS.map((word, index) => normalizeWord({
-        ...word,
-        id: makeId(),
-        status: "active",
-        createdAt: new Date(now - index * 60000).toISOString()
-      }));
-    }
     return params.get("view");
   }
 
-  // 启动：词库正文若已搬到 IndexedDB，先等它读回来再铺首屏。
-  // 否则会先渲染一遍空词库，云端同步还可能拿着空词库往上推。
-  // 没搬过的时候 restoreWordsFromIdb 立刻返回，启动不多等一毫秒。
-  (async () => {
-    await restoreWordsFromIdb();
+  (() => {
     initWordCategories();
     bindEvents();
     refreshImportCategorySelects();
     const apiDeepLink = new URLSearchParams(location.search).get("api") === "1";
     const requestedView = applyPreviewParameters();
     renderAll();
-    if (["study", "import", "archive"].includes(requestedView)) {
+    if (["study","import","archive","words","books"].includes(requestedView)) {
       setView(requestedView);
     }
+    if(new URLSearchParams(location.search).get("demo")==="1" && state.words.length) startRound({demo:true});
     if (apiDeepLink) {
       window.setTimeout(openApiDialog, 100);
     }
@@ -8994,8 +8851,6 @@
     runAutoBackupIfDue().catch(() => {});
     renderAutoBackups().catch(() => {});
     renderWordStoreCard();
-    // 三千词这道线只在真超了的那一次提醒，而且等首屏铺完再提，不跟过场动画抢帧。
-    window.setTimeout(maybeSuggestWordStoreMove, 2600);
     initAccount();
   })();
-})();
+}).catch(window.CizheLibrary.problem);

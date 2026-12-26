@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=62">
+  <link rel="stylesheet" href="./styles.css?v=63">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -166,6 +166,8 @@
       }
     }
   </style>
+  <link rel="stylesheet" href="./vendor/recall.css?v=63">
+  <link rel="stylesheet" href="./study.css?v=63">
 </head>
 <body>
   <div class="paper-noise" aria-hidden="true"></div>
@@ -192,18 +194,15 @@
         <a class="nav-button reader-nav-link" href="./reader/">阅读</a>
         <button class="nav-button" data-view-target="books">词书</button>
         <button class="nav-button" data-view-target="import">导入单词</button>
-        <button class="nav-button" data-view-target="archive">已掌握</button>
+        <button class="nav-button" data-view-target="archive">已掌握与备份</button>
       </nav>
 
       <div class="topbar-actions">
-        <a class="topbar-guide" href="./guide.html" aria-label="使用教程" title="使用教程（含配 AI 步骤）">
+        <button class="topbar-add" data-view-target="import" aria-label="导入新单词">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="9"></circle>
-            <path d="M9.6 9.2a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .9-1 1.6v.4"></path>
-            <path d="M12 17.2h.01"></path>
+            <path d="M12 5v14M5 12h14"></path>
           </svg>
-          <span>教程</span>
-        </a>
+        </button>
         <button class="topbar-account" id="accountButton" aria-label="账号与同步" title="账号与同步">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="8.4" r="3.6"></circle>
@@ -218,12 +217,29 @@
           </svg>
           <span>设置</span>
         </button>
-        <button class="topbar-settings topbar-changelog" id="changelogButton" aria-label="更新日志" title="更新日志">
+        <details class="ux-more" id="topMore">
+          <summary class="ux-more-trigger">更多<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <div class="ux-more-body">
+            <div class="quick-actions">
+              <button data-view-target="archive">已掌握与备份</button>
+              <a href="./reader/?backup=1">完整备份</a>
+              <button id="sampleRound" type="button">示例练习</button>
+              <button id="paperDemo" type="button">论文示例</button>
+            </div>
+            <div class="quick-links">
+        <a class="topbar-guide" href="./guide.html" aria-label="使用教程" title="使用教程（含配 AI 步骤）">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M9.6 9.2a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .9-1 1.6v.4"></path>
+            <path d="M12 17.2h.01"></path>
+          </svg>
+          <span>教程</span>
+        </a>        <button class="topbar-settings topbar-changelog" id="changelogButton" aria-label="更新日志" title="更新日志">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M7 4h10a2 2 0 0 1 2 2v14l-3.5-2-3.5 2-3.5-2L5 20V6a2 2 0 0 1 2-2Z"></path>
             <path d="M9 9h6M9 13h4"></path>
           </svg>
-          <span>更新</span>
+          <span>更新日志</span>
           <i class="changelog-dot" id="changelogDot" aria-hidden="true" hidden></i>
         </button>
         <button class="topbar-api" id="apiSettingsButton" aria-label="配置 AI 接口" title="配置 AI 接口">
@@ -231,21 +247,13 @@
             <path d="m12 3 1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"></path>
             <path d="m18.5 15 .9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6Z"></path>
           </svg>
-          <span>AI</span>
+          <span>AI 设置</span>
           <i class="api-status-dot" id="apiStatusDot" aria-hidden="true"></i>
         </button>
-        <button class="topbar-add" data-view-target="import" aria-label="导入新单词">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 5v14M5 12h14"></path>
-          </svg>
-        </button>
-      </div>
-    </header>
-
-    <main>
+            </div>
       <div class="guide-tipbar" id="guideTipbar">
         <span class="guide-tipbar-text">
-          <strong>第一次用？</strong>花三分钟看一遍教程——第 2 节教你把 AI 配好，之后的释义、识别校对和翻译才都能用。
+          <strong>第一次用？</strong>不登录也能收词、练习，或从一本词书开始。
         </span>
         <span class="guide-tipbar-actions">
           <a class="guide-tipbar-link" href="./guide.html">看教程</a>
@@ -266,6 +274,12 @@
           <button class="guide-tipbar-close" type="button" id="videoGuideClose" aria-label="关闭提示">×</button>
         </span>
       </div>
+          </div>
+        </details>
+      </div>
+    </header>
+
+    <main>
 
       <div class="video-capture-bar" id="videoCaptureBar" hidden>
         <span class="video-capture-badge" aria-hidden="true">
@@ -283,15 +297,15 @@
 
       <section class="view is-active" id="studyView" data-view="study">
         <div class="study-intro">
-          <div>
-            <p class="eyebrow">YOUR READING WORDS</p>
-            <h1>今天，先认出<br><em id="heroCount">这几个词。</em></h1>
+          <h1><span id="studyTitle">今天复习</span><span id="heroCount"></span></h1>
+          <div class="study-starters">
+            <button class="ux-pref" type="button" aria-expanded="false" aria-controls="studyOptions" id="openFilters" title="遮挡方式、搜索与筛选">
+              <svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="2.7"/><circle cx="15" cy="17" r="2.7"/></svg><span id="maskCaption">遮中文</span><span class="ui-long"> · 筛选</span>
+            </button>
+            <button class="primary-button" id="startRecall" type="button"><span id="startRecallText">原句练习</span><span class="ui-long" aria-hidden="true"> →</span></button>
           </div>
-          <p class="intro-copy">
-            会的词随时移走，没把握的留下来。<br>
-            点一下被遮住的部分即可查看答案。
-          </p>
         </div>
+        <div class="ux-panel" id="studyOptions" hidden>
 
         <section class="study-toolbar" aria-label="复习设置">
           <div class="mask-control">
@@ -349,10 +363,17 @@
           </button>
         </div>
 
+        <div class="round-options">
+          <label>每轮<select id="roundSize" class="text-field"><option value="3">3 个</option><option value="5">5 个</option><option value="10" selected>10 个</option><option value="20">20 个</option><option value="30">30 个</option></select></label>
+          <label>范围<select id="roundScope" class="text-field"><option value="due">到期和新词</option><option value="all">全部筛选结果</option></select></label>
+          <label>排版<select id="layoutChoice" class="text-field"><option value="auto">跟随屏幕</option><option value="single">单张</option><option value="grid">多张</option></select></label>
+          <button id="paperRound" class="secondary-button" type="button" title="练习论文词、短语和缩写，无符合词卡时显示示例">论文练习</button>
+          <p id="roundSummary"></p>
+        </div>
         <div class="summary-row">
           <div class="summary-item">
             <strong id="activeCount">0</strong>
-            <span>待复习</span>
+            <span>未掌握</span>
           </div>
           <div class="summary-item">
             <strong id="knownCount">0</strong>
@@ -364,6 +385,12 @@
           </div>
           <p class="summary-hint">数据保存在当前浏览器</p>
         </div>
+        </div>
+        <div id="recallHost" class="recall-host" hidden></div>
+        <section id="studyDone" hidden class="round-complete">
+          <div><h2 id="doneTitle" tabindex="-1">今天的复习已完成</h2><p id="doneDetail"></p></div>
+          <div class="done-links"><a href="./reader/">继续阅读</a><button data-view-target="archive">回看已掌握</button><button data-view-target="import">添加新词</button></div>
+        </section>
 
         <div class="study-pager" id="studyPager" hidden>
           <div class="pager-controls">
@@ -379,16 +406,11 @@
         <button class="words-more study-more" type="button" id="studyMore" hidden></button>
 
         <div class="empty-state" id="studyEmpty" hidden>
-          <div class="empty-illustration" aria-hidden="true">
-            <span class="empty-word">word</span>
-            <span class="empty-mask"></span>
-          </div>
-          <h2>这里还没有生词卡</h2>
-          <p>粘贴一段英文文章，或直接拍下书页，挑选你想记的词。</p>
           <div class="empty-actions">
-            <button class="primary-button" data-view-target="import">导入我的单词</button>
+            <button class="primary-button" data-view-target="import">导入我的词</button>
+            <a class="text-button" href="./reader/">读文章收词</a>
             <button class="text-button" data-view-target="books">从词书挑词</button>
-            <button class="text-button" id="loadDemoButton">先放几张示例卡</button>
+            <button class="text-button" id="loadDemoButton">添加 4 张示例卡</button>
           </div>
         </div>
 
@@ -403,12 +425,12 @@
         <div class="page-heading books-heading" id="booksHeading">
           <div>
             <p class="eyebrow">WORD BOOKS</p>
-            <h1>从一本词书开始。</h1>
-            <p>按考试范围和专业方向整理好的词书。挑一本，选中想背的词，一键放进生词卡；释义可以随时改，也可以让 AI 补充例句。</p>
+            <h1>挑选词书</h1>
+            <p>按考试或专业选一本，只勾选想练的词。</p>
           </div>
           <div class="archive-count-card">
             <strong id="bookTotalCount">0</strong>
-            <span>个词书单词已入库</span>
+            <span>个词来自词书</span>
           </div>
         </div>
 
@@ -484,8 +506,8 @@
       <section class="view" id="importView" data-view="import" hidden>
         <div class="page-heading">
           <p class="eyebrow">ADD WORDS</p>
-          <h1>把陌生的词留下来。</h1>
-          <p>先识别文字，再由你决定哪些词值得进入词库。</p>
+          <h1>导入单词</h1>
+          <p>贴一段原文、拍张照片，或手动写下一张词卡。</p>
         </div>
 
         <div class="import-layout">
@@ -644,6 +666,7 @@
               </button>
             </div>
           </div>
+          <label class="online-opt"><input type="checkbox" id="externalMeanings"> 允许联网查词 · 本机查不到时将词条发给 MyMemory，不发送原句。此选择仅在本机当前空间生效。</label>
           <div class="candidate-list" id="candidateList"></div>
           <p class="candidate-footnote">AI 生成的内容会先显示在预览中，加入词库后仍可手动修改。</p>
         </section>
@@ -653,8 +676,8 @@
         <div class="page-heading archive-heading">
           <div>
             <p class="eyebrow">YOUR ARCHIVE</p>
-            <h1>已经认出的词。</h1>
-            <p>这里不是终点。忘记时，可以随时把它们放回生词卡。</p>
+            <h1>已掌握与备份</h1>
+            <p>在这里回看或恢复词卡，也可以备份整个词库。</p>
           </div>
           <div class="archive-count-card">
             <strong id="archiveBigCount">0</strong>
@@ -681,6 +704,7 @@
         </div>
 
         <div class="archive-body" id="archiveList"></div>
+          <button class="secondary-button archive-more" id="archiveNext" hidden>显示更多</button>
         <div class="empty-state compact" id="archiveEmpty" hidden>
           <h2>这里还是空的</h2>
           <p>在生词卡上点击“已会”，词就会来到这里。</p>
@@ -690,7 +714,7 @@
         <section class="backup-note">
           <div>
             <strong>词库默认只在这台设备</strong>
-            <p>登录账号会自动同步到其他设备；没登录时，换设备或清理浏览器数据前请先导出备份。</p>
+            <p>账号和访客分别保存。想在账号内继续使用访客资料，请先导出完整备份，再登录并合并导入。</p>
           </div>
           <span class="local-badge">LOCAL FIRST</span>
         </section>
@@ -715,7 +739,7 @@
             <span class="word-store-badge" id="wordStoreBadge">本机</span>
           </div>
           <div class="word-store-actions">
-            <button class="small-text-button" type="button" id="wordStoreSwitch">搬到浏览器数据库</button>
+            <button class="small-text-button" type="button" id="wordStoreSwitch">完整备份</button>
           </div>
         </section>
       </section>
@@ -724,12 +748,12 @@
         <div class="page-heading words-heading">
           <div>
             <p class="eyebrow">YOUR WORD INDEX</p>
-            <h1>全部词汇。</h1>
-            <p>按状态筛、按自己的分类分组，一个词能挂好几条标签——回头找词时不用翻文章。</p>
+            <h1>全部词汇</h1>
+            <p>按状态、标签或来源，找到想复习的词。</p>
           </div>
           <div class="archive-count-card">
             <strong id="wordsBigCount">0</strong>
-            <span>个词在筛选里</span>
+            <span>个词符合条件</span>
           </div>
         </div>
 
@@ -830,11 +854,11 @@
       </dialog>
 
       <footer class="site-footer">
-        <p>遮词 · 纯前端工具，词库和文档只存在本机。</p>
+        <p>遮词 · 访客资料保存在本机，登录后可同步账号内的资料。</p>
         <nav aria-label="项目链接">
           <a href="./guide.html">使用教程</a>
-          <a href="https://github.com/shiganxi-haha/cizhe" target="_blank" rel="noopener">源码</a>
-          <a href="https://github.com/shiganxi-haha/cizhe/releases/latest" target="_blank" rel="noopener">下载完整包</a>
+          <a href="https://github.com/shiganxi-haha/cizhe" target="_blank" rel="noopener">原项目源码</a>
+          <a href="https://github.com/shiganxi-haha/cizhe/releases/latest" target="_blank" rel="noopener">原项目版本</a>
           <a href="https://github.com/shiganxi-haha/cizhe/blob/main/LICENSE" target="_blank" rel="noopener">MIT 许可</a>
         </nav>
       </footer>
@@ -896,6 +920,11 @@
       <input class="text-field" id="editTerm" type="text" required>
       <label class="field-label" for="editPhonetic">音标</label>
       <input class="text-field" id="editPhonetic" type="text" placeholder="例如 /rɪˈzɪliənt/，留空则不显示">
+      <div class="context-editor">
+        <label class="field-label" for="contextChoice">切换语境</label>
+        <select id="contextChoice" class="text-field"></select>
+        <button class="text-button" type="button" id="dropContext">删除这句</button>
+      </div>
       <label class="field-label" for="editMeaning">中文释义</label>
       <input class="text-field" id="editMeaning" type="text" placeholder="补充或修正释义">
       <label class="field-label" for="editContext">原句</label>
@@ -906,6 +935,7 @@
       <textarea class="text-area compact" id="editExampleZh" rows="2" placeholder="例句的中文翻译"></textarea>
       <label class="field-label" for="editSource">来源</label>
       <input class="text-field" id="editSource" type="text">
+      <p role="alert" id="editorNotice" hidden></p>
       <div class="dialog-actions">
         <button class="secondary-button" value="cancel">取消</button>
         <button class="primary-button" value="default" id="saveEditButton">保存修改</button>
@@ -1164,7 +1194,7 @@
           <p class="field-hint is-warn" id="apiKeyHint" hidden></p>
 
           <label class="api-save-key">
-            <input id="apiSaveKey" type="checkbox" checked>
+            <input id="apiSaveKey" type="checkbox">
             <span>在此设备保存密钥</span>
           </label>
 
@@ -1516,7 +1546,7 @@
         <button class="small-text-button account-switch" type="button" id="accountSwitchMode">还没有账号？注册一个</button>
         <button class="small-text-button account-switch" type="button" id="accountForgot">忘记密码？</button>
 
-        <p class="account-note">邮箱只作为账号，不会显示给其他人。建议把密码存进密码管理器。</p>
+          <p class="account-note">账号与访客分别保存。要带入访客资料，请先导出完整备份，登录后手动导入。</p>
       </div>
 
       <div id="accountForgotPanel" hidden>
@@ -1566,7 +1596,7 @@
         </div>
         <p class="account-note" id="accountOverwriteNote">覆盖后，本机多出来的词会被删掉。建议先在已掌握页导出一份备份。</p>
       </div>
-      <p class="account-note">退出后本机词库会保留，只是不再自动同步。</p>
+          <p class="account-note">退出会切回访客空间。登录这个账号后才能在本机再次看到它的词库。</p>
     </div>
   </dialog>
 
@@ -1575,10 +1605,154 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=62"></script>
-  <script src="./cloud.config.js?v=62"></script>
-  <script src="./vendor/cloud-adapter.js?v=62"></script>
-  <script src="./app.js?v=62"></script>
-  <script src="./vendor/onboard.js?v=62"></script>
+  <script src="./vendor/supabase.js?v=63"></script>
+  <script src="./cloud.config.js?v=63"></script>
+  <script src="./vendor/cloud-adapter.js?v=63"></script>
+  <script src="./vendor/learning.js?v=63"></script>
+  <script src="./vendor/library.js?v=63"></script>
+    <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+            <symbol id="ci-notes" viewBox="0 0 380 236">
+        <path fill="#ebe2c5" d="M0 0h380v236H0z"/>
+        <path fill="#a7beb0" d="M204 0h176v147H204z"/>
+        <circle fill="#fff2bb" cx="265" cy="58" r="31"/>
+        <path fill="#769890" d="M204 97q64-48 105-16t71-15v61H204Z"/>
+        <path fill="#466e62" d="M204 78q54-5 92 18t84-7v42H204Z"/>
+        <path fill="#f9edcf" d="M204 105h176v12H192V0h13zM303 0h9v107h-9z"/>
+        <path fill="#c38255" d="M0 135l380-17v118H0Z"/>
+        <path fill="#e3ae75" d="M22 136l354-17-101 117H55Z"/>
+        <path fill="#a96644" d="M109 138l252-15 19 46v67H167Z"/>
+        <path fill="#173d34" d="M49 67l58-7 8 83-52 5z"/>
+        <path fill="#f7ddaa" d="M55 77l52-8 1 5-52 8zm9 56l48-7 1 4-48 7z"/>
+        <path fill="#dd6843" d="M106 42l24-2 14 99-25 4z"/>
+        <path fill="#668c78" d="M134 62l31-7 22 81-38 6z"/>
+        <path fill="#faedc4" d="M142 75l21-4 3 10-21 5zm6 20l20-4 .8 3-20 4z"/>
+        <path fill="#477361" d="M20 96C10 51-6 50-6 50Q23 43 23 85Q26 49 10 8Q51 28 31 80Q42 47 81 31Q64 73 31 89Z"/>
+        <path fill="#f9e9c7" d="M3 87h50l-6 64H10Z"/>
+        <path fill="#d9bf94" d="M32 87h21l-6 64H30Z"/>
+        <path fill="#27554b" d="M56 149l198-15 71 71-106 19-5 4-14-2-124-3Z"/>
+        <path fill="#c6c8a3" d="M65 140l185-10 65 71-103 20-128-5Z"/>
+        <path fill="#fffae6" d="M56 141q43-16 109 1 44-30 91-10l50 62q-54-12-97 23-53-21-128-8Z"/>
+        <path fill="#efe5ca" d="M165 142q44-30 91-10l50 62q-54-12-97 23Z"/>
+        <path fill="#dfcfac" d="M159 141l6 1 44 75-12-6z"/>
+        <path fill="none" stroke="#8d9f8c" stroke-width="2.7" d="M87 153q30-6 65 1m-62 10q30-7 70 1m-66 9q31-5 71 2m-67 8q23-4 51 0m52-43q24-11 51-6m-47 14q23-8 53-5m-45 14q22-8 49-4m-43 14q23-9 51-4m-44 14q13-5 29-6"/>
+        <path fill="#e7764d" d="M116 163l56 2 1.5 5-56-2z"/>
+        <path fill="#1e4e44" d="M246 211l93-46 5 8-98 45-16 1z"/>
+        <path fill="#f6cb93" d="M245 211l3 6-18 2z"/>
+        <path fill="#123d3a" d="M311 90h49l-3 59h-44z"/>
+        <ellipse fill="#286958" cx="335" cy="90" rx="25" ry="6"/>
+        <path fill="#f5dbad" d="M321 88l-7-38 4-1 7 39zM339 87l6-49 5 1-7 48z"/>
+        <path fill="#e76f45" d="M331 90l-2-23 6-1 2 23z"/>
+      </symbol>
+      <symbol id="ci-film" viewBox="0 0 380 236">
+        <path fill="#193f39" d="M0 0h380v236H0z"/>
+        <path fill="#2e5b52" d="M0 0h380L0 200z"/>
+        <rect x="43" y="26" width="294" height="166" rx="10" fill="#b2c8b5"/>
+        <circle cx="241" cy="86" r="38" fill="#fae1a4"/>
+        <path fill="#537d70" d="M43 126l62-46 59 44 88-24 40 13 45-16v79H43z"/>
+        <path fill="#345c51" d="M43 128l55-15 110 31 128-27v68H43z"/>
+        <rect x="73" y="148" width="230" height="31" rx="6" fill="#193f39"/>
+        <path fill="#f5ead1" d="M88 160h36v6H88zm47 0h43v6h-43zm110 0h41v6h-41z"/>
+        <rect x="187" y="157" width="47" height="12" rx="4" fill="#e88054"/>
+        <circle cx="190" cy="90" r="32" fill="#fff3d9"/>
+        <path fill="#24574b" d="M182 75l22 15-22 15z"/>
+        <path fill="#679286" d="M43 211h294v4H43z"/>
+        <path fill="#e88054" d="M43 211h84v4H43z"/>
+        <circle cx="128" cy="213" r="7" fill="#f9deaa"/>
+      </symbol>
+      <symbol id="ci-harbor" viewBox="0 0 380 236">
+        <path fill="var(--sky)" d="M0 0h380v236H0z"/>
+        <circle cx="244" cy="78" r="42" fill="var(--sun)"/>
+        <g fill="var(--cloud)">
+          <path d="M0 47Q23 41 42 45q22-17 47-6q8-4 18 2q23-3 36 6zM17 53h112v2H17zM250 42q18-5 27-4q16-11 29-1q16-4 31 5zM138 73q14-7 29-5q20-13 35 0l31 5zM272 86q14-5 26-4q12-10 26-1q8-4 20-2l36 8z"/>
+          <path d="M246 50h79v1.3h-79zM155 77h45v1.3h-45zM326 52h54v1.7h-54z"/>
+        </g>
+        <path fill="var(--hill1)" d="m0 76 16 6 14-2 24 9 18 3 21-9 21 1 14 4 12-3 31 4 9 6 36 7 21 6 23-5 9-8 14-3 4-3 28-1 29 5 36-14v68H0Z"/>
+        <path fill="var(--hill2)" d="m0 84 29 12 13-3 19 5 22 1 13 6 21-3 20 4 17-2 49 14 12 4 48-7 32-7 19 1 43-16 23 5v42H0Z"/>
+        <path fill="var(--sea)" d="M0 121h380v115H0z"/>
+        <path fill="var(--gleam)" d="M211 122h60l-24 3 34 2-17 1-27 2 35 2-61 1 35 3-19 2 24 1-1 3 24 3-87-1 43-4-35-6 27-4-16-2 23-2zM206 148h64l-28 3 24 3-39 1-6-3zM210 159l72 1-49 2-13-1zM200 166h54l-18 2zM222 173h55l-36 2zM243 181h28v2h-28z"/>
+        <g stroke="var(--wave)" stroke-width="1.3" stroke-linecap="round" fill="none">
+          <path d="M47 130h62m33 1h30m12-3h19m77 1h60M92 139h38m18 3h44m-86 12h58m37 0h10m73-3h52m-25-8h49m-78 23h68M104 166h68m-27 15h56m11 9h78m-11-12h25m40-6h29m-86 22h33M78 205h44m10 4h31m70-4h41m-51 13h112"/>
+        </g>
+        <path fill="var(--bank)" d="M0 80q15 7 27 9l6 4 13-1 26 13 17 4 22 3 24 9 45 4-46 4-33-1-47 6-54 8zm380 13-24 5-9 5-21 3-9 4-18-1-19 9-7 4 52 3 55 4z"/>
+        <g fill="var(--deep)">
+          <path d="M0 103l24 4 7 7 21 3 33 10 22 3 34 5-45 4-39 1-57 14zM380 117l-28-6-34 4-17 5-20 3 31 3 35 1 33 5z"/>
+          <path d="M330 119l4-38h10l5 39zM331 78h16v5h-16zM330 73l9-9 10 9zM335 73h8v6h-8z"/>
+          <path d="m316 111 8-8 8 8v7h-16zM353 114l11-11 11 11v6h-22z"/>
+        </g>
+        <path fill="var(--light)" d="M334 74h10v5h-10zm2 10h6l3 33h-11zM318 111h12v6h-12zm37 2h12v5h-12z"/>
+        <path fill="var(--sun)" d="M335 91h8l1 6h-10zM316 111l8-8 8 8zM354 112l9-8 8 8z"/>
+        <g stroke="var(--deep)" stroke-width="1.35" fill="none" stroke-linecap="round">
+          <path d="M339 67v-6m-1 25v3m0 12v3m-13 9v4M133 43q8-4 14 3q3-8 12-8m1 20q5-3 11 1q1-5 8-6m-66 7q5-1 9 3q2-7 8-6"/>
+        </g>
+        <g fill="var(--deep)">
+          <path d="m183 150 71-1-7 8-44 2-12-2z"/>
+          <path d="M195 143h45v8h-45zm9-7h28v8h-28zm4-11h2v15h-2zm12 3h5v8h-5z"/>
+        </g>
+        <path fill="var(--light)" d="M195 145h47v5h-47zm10-8h25v5h-25z"/>
+        <path fill="var(--sun)" d="M218 129h8v4h-8zM191 151h56l-2 2h-50zM209 125h11l-5 4h-6z"/>
+        <path stroke="var(--deep)" stroke-width="2.2" stroke-dasharray="3 3" d="M201 147h38m-30-8h18"/>
+        <path d="M187 153q-31 7-71 5m83 2q-26 6-74 5m118-8 26-1m-13-2 32-1" fill="none" stroke="var(--light)" stroke-width="1.7"/>
+        <path fill="var(--bank)" d="M380 149c-39 9-50 26-85 35l-27 11 49 1 63-9z"/>
+        <path fill="var(--deep)" d="M380 172c-42 4-48 15-71 20-7 0-12 6-29 9l-31 4 44 4 51-2 36-1zm-380 1 43 3 39 9 28 21 37 12 71 8 23 10H0zm0-110 12 46-5-1 15 27-10-2 20 36H0z"/>
+        <g stroke="var(--deep)" stroke-linecap="round" fill="none">
+          <path stroke-width="5" d="M0 170l209 12m-192 14 194-11m-7-7v17m-33-20v29m-41-30v36m-63-43v52M10 158v49"/>
+          <path stroke-width="4" d="M0 165l210 17M0 210l210-24"/>
+          <path stroke-width="2.5" d="M21 194l72-19-23 18 60-15-23 12 54-10-16 8 49-6"/>
+        </g>
+        <path fill="var(--jetty)" d="M0 164l212 16v4L0 195z"/>
+        <path stroke="var(--deep)" stroke-width="1.7" d="M23 165l-9 30m42-27-9 25m41-22-8 19m34-17-7 15m29-13-5 13m25-12-4 11m22-9-4 8m20-7-4 6"/>
+        <g fill="var(--deep)">
+          <path d="M28 145h10v58H28zm50 10h9v40h-9zm46 7h7v31h-7zm37 5h6v20h-6zm29 4h5v15h-5z"/>
+          <path d="M0 198q29-8 84 16l49 22H0zM380 214q-52 1-98 22h98z"/>
+        </g>
+        <path fill="none" stroke="var(--deep)" stroke-width="1.7" d="M34 150q28 27 49 10 16 18 44 7 13 13 36 4 14 9 28 3"/>
+        <g stroke="var(--deep)" fill="none" stroke-width="2.5" stroke-linecap="round">
+          <path d="M352 234q-7-38-33-47m42 43q7-45-2-62m-12 64q-23-25-43-24m62 26q9-36 15-40m-70 38q-26-16-47-14M63 235q-6-30-15-36m44 39q-4-21-15-28m18 27q9-17 28-24"/>
+        </g>
+        <path fill="var(--deep)" d="M352 211q-22-11-26-21 23 7 26 21m9-11q-12-11-13-31 11 8 13 31m6 11q0-24 13-32v14zM327 226q-25 0-32-13 22-1 32 13m-28 0q-13-13-31-8l18 6z"/>
+      </symbol>
+      <symbol id="ci-morning" viewBox="0 0 380 236">
+        <path fill="var(--wall)" d="M0 0h380v236H0z"/>
+        <path fill="var(--sky)" d="M114 0h266v161H114z"/>
+        <circle cx="286" cy="48" r="38" fill="var(--sun)"/>
+        <path fill="var(--cloud)" d="M143 51q16-10 29-7 18-14 43-2 9-4 23 3l21 6zm101 10 20-3q23-6 41 4zm76-41q13-9 28-4 13-7 32-2v6z"/>
+        <path fill="var(--hill1)" d="M114 107q38-28 71-23 30-18 49-7 12-5 25-4l43 18 78-34v109H114z"/>
+        <path fill="var(--hill2)" d="M115 130c70-5 84-45 137-26 39 6 78-14 128-16v81H115z"/>
+        <path fill="var(--bank)" d="M120 144q61-37 108-24 21-19 42-9 13-9 32 0 40-23 78-20v74H120z"/>
+        <path fill="var(--deep)" d="M105 0h14v162h-14zm113 0h6v157h-6zM106 66h274v7H106zM327 0h6v144h-6z"/>
+        <path fill="var(--jetty)" d="M98 146h282v16H98z"/>
+        <path fill="var(--deep)" d="M0 165l380-9v80H0z"/>
+        <ellipse cx="227" cy="216" rx="104" ry="12" fill="var(--bank)"/>
+        <path fill="var(--light)" d="M129 199q76-12 156 1l-9 9q-73 22-137-1z"/>
+        <path fill="var(--jetty)" d="M129 199q82 16 156 1l-9 9q-73 22-137-1z"/>
+        <path d="M254 141q39-12 40 12c1 16-20 27-42 22" fill="none" stroke="var(--light)" stroke-width="9"/>
+        <path d="M150 132q-4 82 54 77 64 3 62-77z" fill="var(--light)"/>
+        <path d="M150 132q-4 82 54 77 19 1 34-9-53 8-56-68z" fill="var(--jetty)" opacity=".6"/>
+        <ellipse cx="208" cy="132" rx="58" ry="13" fill="var(--light)"/>
+        <ellipse cx="208" cy="133" rx="53" ry="9" fill="var(--deep)"/>
+        <path d="M191 118c-39-33 31-27-1-69m28 62c23-32-16-22 4-56m-14 45c3-19-19-25 4-64" fill="none" stroke="var(--light)" stroke-width="3" stroke-linecap="round"/>
+        <path fill="var(--sun)" d="M26 129h66l-11 65q-17 8-43 0z"/>
+        <path d="M53 138Q41 50 13 26m44 107Q60 28 97 15M57 132q2-56 60-62M49 122Q13 98 5 65" fill="none" stroke="var(--deep)" stroke-width="3"/>
+        <path d="M35 73Q2 61 6 14q31 22 29 59m29 6Q46 42 90 13q11 24-26 66m9 23q13-38 64-40-11 38-64 40m-30 11Q4 116 2 66q37 7 41 47m-1-35q-4-27 15-55 14 27-15 55m27 50q6-23 37-27-12 23-37 27" fill="var(--bank)"/>
+        <path d="M290 202l91-23m-79 29 78-20m-43 19 43-11" stroke="var(--jetty)" stroke-width="2"/>
+      </symbol>
+      <symbol id="ci-leaves" viewBox="0 0 24 24"><path d="M4 4.5c2.6-1 5.4-.6 8 1.2 2.6-1.8 5.4-2.2 8-1.2V19c-2.6-1-5.4-.6-8 1.2C9.4 18.4 6.6 18 4 19zM12 6v13"/></symbol>
+      <symbol id="ci-card" viewBox="0 0 24 24"><rect x="5.5" y="5" width="15" height="14" rx="2.5"/><path d="m3 9-1 9a2 2 0 0 0 2 2l10 1M9 10h8m-8 4h5"/></symbol>
+      <symbol id="ci-list" viewBox="0 0 24 24"><path d="M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11"/></symbol>
+      <symbol id="ci-arr" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+      <symbol id="ci-next" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+      <symbol id="ci-idea" viewBox="0 0 24 24"><path d="M9 17c0-3-3.5-3.6-3.5-8a6.5 6.5 0 0 1 13 0c0 4.4-3.5 5-3.5 8ZM10 21h4M12 17v-5m-2-2 2 2 2-2"/></symbol>
+      <symbol id="ci-loop" viewBox="0 0 24 24"><path d="M3 8h15l-3.5-3.5M21 16H6l3.5 3.5"/></symbol>
+      <symbol id="ci-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+      <symbol id="ci-undo" viewBox="0 0 24 24"><path d="m8 4-5 5 5 5M4 9h10a5 5 0 0 1 0 10h-3"/></symbol>
+      <symbol id="ci-repeat" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 1.6 6M4 5v6h6"/></symbol>
+      <symbol id="ci-tick" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></symbol>
+      <symbol id="ci-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    </defs>
+  </svg>
+  <script src="./vendor/recall.js?v=63"></script>
+  <script src="./app.js?v=63"></script>
+  <script src="./vendor/onboard.js?v=63"></script>
 </body>
 </html>

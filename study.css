@@ -1,0 +1,294 @@
+body{background:var(--paper)}
+.topbar{min-height:72px;background:var(--paper)}
+.ux-more{position:relative;align-self:center}
+.ux-more-trigger,.ux-pref{border:1px solid var(--line);background:var(--surface);display:flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;min-height:44px;color:var(--green-deep);font-weight:600;font-size:14px;border-radius:12px;list-style:none}
+.ux-more-body{position:absolute;right:0;top:calc(100% + 8px);padding:14px;width:min(360px,calc(100vw - 32px));border-radius:16px;border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow)}
+.ux-more-body :is(.topbar-guide,.topbar-api,.topbar-settings){display:inline-flex;min-width:58px;min-height:44px;width:auto;padding:0 9px;font-size:13px}
+.ux-more-body :is(.topbar-guide,.topbar-api,.topbar-settings) span{display:inline}
+.ux-more-body :is(.topbar-guide,.topbar-api,.topbar-settings) svg{display:none}
+.ux-panel[hidden]{display:none}
+.study-intro{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:26px 2px 20px}
+.study-intro h1{font-size:30px;letter-spacing:.01em;line-height:1.3;font-family:var(--sans);font-weight:650}
+.study-intro h1 span{margin-left:6px;color:var(--green);font-weight:500;font-size:.8em}
+.study-intro h1 b{font-size:1.06em}
+.topbar-actions .topbar-add{position:static}
+.word-grid{gap:18px}
+.word-card{border-radius:20px;box-shadow:0 2px 4px rgba(70,42,11,.025),0 10px 32px rgba(70,42,11,.038);padding:18px 22px 20px;border:1px solid var(--line)}
+.word-card::before{height:3px;width:54px;left:23px}
+.source-chip,.word-card .icon-button{color:var(--muted)}
+.word-card .icon-button{height:44px;width:44px;min-height:44px;min-width:44px}
+.word-card .icon-button svg{width:18px;height:18px}
+.source-chip{font-size:13px}
+.english-block{padding:6px 0 10px;min-height:0}
+.english-word{font-size:clamp(42px,4vw,54px);text-align:center}
+.word-phonetic{font-size:15px;letter-spacing:0;color:var(--muted)}
+.word-tools{justify-content:center;margin-top:4px}
+.speak-button{font-size:13px;background:transparent;color:var(--green);min-height:44px}
+.speak-button svg{width:16px;height:16px}
+.word-card .mask-placeholder{font-size:14px}
+.meaning-block{min-height:62px;margin-top:0;border-radius:12px}
+.word-card .meaning-text{text-align:center;font-size:18px}
+.word-card .context-row{padding:15px 0 0;align-items:flex-start}
+.word-card .context-row svg{display:none}
+.word-card .context-text{font-size:18px;line-height:1.55;color:var(--ink)}
+.word-card .example-panel p{font-size:15px;color:var(--ink)}
+.word-card .card-actions{margin-top:21px}
+.word-card .card-actions button{min-height:46px;font-size:15px;border-radius:12px}
+.word-card .remove-button{color:var(--muted);font-size:14px}
+.word-card .card-actions{grid-template-columns:minmax(0,1fr)}
+.ux-card-menu{position:relative}
+.ux-card-more{display:grid;place-items:center;min-width:44px;height:44px;color:var(--muted);list-style:none;letter-spacing:2px;font-size:14px}
+.ux-card-list{position:absolute;right:0;top:42px;z-index:6;border:1px solid var(--line);background:var(--surface);padding:6px;box-shadow:var(--shadow);border-radius:12px}
+.ux-card-list :is(.ai-enrich-button,.remove-button){display:flex;justify-content:center;min-height:44px;align-items:center;color:var(--ink);font-size:14px;width:128px;background:var(--surface);border:none;gap:6px}
+.ux-card-list .ai-enrich-button svg{display:none}
+.ux-card-list .remove-button{color:var(--coral-deep)}
+.word-card .example-panel{background:var(--surface-soft);margin-top:15px;border-color:var(--line)}
+.word-card .example-panel mark{background:var(--coral-soft);color:var(--ink)}
+.word-card .example-label{font-size:11px}
+.word-card .source-chip{min-width:0}
+@media(max-width:680px){
+.topbar{min-height:62px;padding:0 14px;border-bottom-color:var(--line)}
+.topbar-actions{gap:6px}.topbar-actions :is(.topbar-account,#settingsButton,.topbar-add){width:44px;height:44px;min-height:44px;box-shadow:none;border:none;background:none;color:var(--green-deep)}
+.topbar-actions .topbar-add{display:none}
+.topbar-actions :is(.topbar-account,#settingsButton) svg{width:20px;height:20px}
+.ux-more-trigger{background:none;border:none;font-size:14px;padding:0 7px}
+.brand{padding:0;gap:9px}.brand-mark{width:36px;height:36px}
+.study-intro{padding:16px 2px 14px}
+.study-intro h1{font-size:23px;letter-spacing:-.015em}
+.ux-pref{padding:0 12px}
+.word-card{padding:14px 20px 20px}
+.word-card .word-stage{padding:9px 0 10px}
+.english-word{font-size:clamp(39px,11.8vw,50px)}
+.meaning-block{min-height:60px}
+.word-card .context-text{font-size:18px}
+.mobile-nav{border-radius:17px;left:10px;right:10px}
+.mobile-nav button,.mobile-nav a{font-size:12px;color:var(--muted)}
+}
+@media(max-width:358px){
+main{padding-inline:12px}
+.topbar{min-height:54px;padding:0 12px}
+.word-card{padding:5px 14px 14px;min-height:0}
+.word-card .word-stage{padding:0 0 8px}
+.study-intro{padding:5px 0 8px}
+.study-intro h1{font-size:21px}
+.word-card .context-text{font-size:16px}
+.word-card .context-row{padding:9px 0 0}
+.english-block{padding:0 0 5px}
+.english-word{font-size:36px}
+.word-card .word-phonetic{font-size:13px}
+.word-card .card-actions{margin-top:12px}
+.meaning-block{min-height:52px}
+.word-tools{margin-top:0}
+}
+/* 生词卡工作区，保留原来的主题、字号、密度与交互设置 */
+:root:not([data-theme=night]):not([data-theme=black]):not([data-theme=plain]){--muted:#69645b;--green:#255d49;--coral-deep:#a34b31}
+[hidden]{display:none!important}
+[tabindex]:focus-visible,a:focus-visible,summary:focus-visible,button:focus-visible{outline:3px solid var(--coral-deep);outline-offset:3px}
+summary{cursor:pointer}
+.ux-more-trigger::-webkit-details-marker,.ux-card-more::-webkit-details-marker{display:none}
+body .topbar{z-index:60;overflow:visible}
+.ux-more-body{z-index:50;max-height:calc(100dvh - 96px);overflow:auto;background:var(--surface);padding:14px}
+.ux-more[open] .ux-more-trigger{color:var(--green);background:var(--green-soft)}
+.ux-more[open] .ux-more-trigger svg{transform:rotate(180deg)}
+.ux-more-body .quick-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-bottom:9px}
+.ux-more-body .quick-links{display:flex;justify-content:space-between;gap:4px;padding-block:8px;border-top:1px solid var(--line)}
+.ux-more .quick-actions :is(a,button),.ux-more .quick-links :is(button,a){position:relative;inset:auto;display:flex;align-items:center;justify-content:center;border-radius:10px;color:var(--green-deep);background:var(--surface-soft);font:550 14px var(--sans);min-height:44px;text-decoration:none;border:1px solid transparent}
+.ux-more .quick-actions :is(a,button):hover,.ux-more .quick-links :is(button,a):hover{background:var(--green-soft);border-color:var(--line)}
+.ux-more .quick-links :is(button,a){background:none;flex:1;padding:0}
+.ux-more .quick-links span{display:inline}
+.ux-more-body :is(.guide-tipbar,.video-guide-bar){display:flex;position:static;flex-wrap:wrap;text-align:left;margin:8px 0 0;padding:12px;gap:7px;font-size:14px;line-height:1.6;border-radius:12px;align-items:flex-start}
+.ux-more-body :is(.guide-tipbar-text,.video-guide-text){width:100%;flex:1 1 180px;white-space:normal}
+.ux-more-body .video-guide-badge{display:none}
+.ux-more-body :is(.guide-tipbar-actions,.video-guide-actions){gap:12px;display:flex;justify-content:space-between;width:100%}
+.ux-more-body :is(.guide-tipbar-link,.guide-tipbar-close){min-height:40px;min-width:40px;display:inline-flex;align-items:center;justify-content:center}
+.study-intro{border:none;min-height:0;margin:0}
+.study-intro h1 #studyTitle{font-size:inherit;color:var(--ink);margin:0;font-weight:660}
+.study-intro h1 #heroCount{white-space:nowrap}
+.study-starters,.round-options,.round-options label,.done-links,.card-context-actions{display:flex;align-items:center;gap:10px}
+.study-starters{flex:none}
+.study-starters #startRecall{margin:0;min-height:44px;border-radius:12px;font-size:14px;padding-inline:16px}
+.ux-pref{gap:5px}
+.ux-pref.narrowed,.ux-pref[aria-expanded=true]{background:var(--green-soft);color:var(--green-deep)}
+.round-options{flex-wrap:wrap;gap:8px 18px;color:var(--muted);font-size:14px;border-top:1px solid var(--line);margin-top:12px;padding-top:16px}
+.round-options p{margin:0;font-size:13px}
+.round-options select{width:auto;min-height:42px}
+.ux-panel{padding:0 0 16px}
+.ux-panel .summary-row{margin:14px 0 0;min-height:65px}
+.ux-panel .study-toolbar{margin-top:0}
+#studyView.practicing>:not(#recallHost),#studyView.is-first>:not(#studyEmpty,#recallHost){display:none!important}
+#studyEmpty{max-width:1040px;border:none;background:none;padding:12px 0 26px;box-shadow:none;margin:0 auto;border-top:1px solid var(--line);border-radius:0;min-height:0}
+#studyEmpty .empty-actions{margin:0;display:flex;align-items:center;justify-content:flex-start;gap:8px 18px;flex-wrap:wrap}
+#studyEmpty .empty-actions>*{display:inline-flex;align-items:center;justify-content:center;padding:0 8px;min-height:44px;font-size:14px;text-decoration:none}
+#studyEmpty .empty-actions .primary-button{padding:0 15px}
+#studyEmpty #loadDemoButton{margin-left:auto;color:var(--muted)}
+#studyDone{background:var(--surface);border:1px solid var(--line);padding:22px 25px;border-radius:18px;display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;margin-bottom:20px}
+#studyDone h2{font-size:21px;margin:0 0 6px}
+#studyDone p{margin:0;font-size:15px;color:var(--muted)}
+.done-links :is(a,button){font:560 14px var(--sans);background:var(--green-soft);color:var(--green-deep);border:none;border-radius:10px;text-decoration:none;display:inline-flex;align-items:center;min-height:44px;padding:0 12px}
+.ux-card-list{width:148px;box-sizing:border-box}
+.ux-card-list button{font:500 14px var(--sans);background:none;min-height:44px;color:var(--ink);border:none;width:100%;border-radius:8px}
+.ux-card-list button:hover{background:var(--surface-soft)}
+.word-card .ux-card-menu[open] .ux-card-more{background:var(--green-soft);border-radius:11px;color:var(--green-deep)}
+.word-card .card-top-actions{flex:none;gap:1px}
+.word-card .english-word{overflow-wrap:anywhere;word-break:normal;max-width:100%}
+.word-card .context-text{overflow-wrap:anywhere}
+.word-card .card-context-actions{flex-wrap:wrap;gap:0 10px;margin-top:4px}
+.card-context-actions button,.card-context-actions a{font:550 13px var(--sans);color:var(--green);min-height:44px;background:none;border:none;display:inline-flex;align-items:center;text-decoration:none;padding:0 4px}
+.card-context-actions small{font-size:12px;color:var(--muted);margin-left:auto}
+.card-context-actions :is(button,a):hover{text-decoration:underline}
+.word-card .card-actions{margin-top:auto;padding-top:5px}
+.word-card .meaning-block:not(.is-hidden) .missing-meaning{font:500 15px var(--sans);color:var(--muted)}
+.word-card .example-panel.is-hidden{display:none}
+.word-card .maskable.is-hidden .mask-block-content{visibility:hidden}
+.word-card .maskable:not(.is-hidden) .mask-placeholder{visibility:hidden}
+.word-card .source-chip{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.word-card .maskable:focus-visible{outline-offset:3px}
+#studyPager{margin:0 auto 13px}
+.ux-spoken-blank{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+:root[data-theme=night] .word-card.is-en-hidden :is(.context-text,.example-text) mark,:root[data-theme=black] .word-card.is-en-hidden :is(.context-text,.example-text) mark{background:#38594f;border-bottom:2px solid var(--green)}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+#studyView .word-grid.is-focus .word-card{max-width:700px}
+.archive-more{display:flex;margin:auto}
+.context-editor{display:flex;gap:8px;align-items:center;margin:16px 0}
+.context-editor label,.context-editor button{flex:none;margin:0;min-height:42px;display:flex;align-items:center}
+.context-editor select{min-width:0}
+.online-opt{display:flex;align-items:center;gap:10px;text-align:left;line-height:1.6;color:var(--muted);font-size:14px;padding:10px 0;cursor:pointer}
+.online-opt input{width:20px;height:20px;flex:none;accent-color:var(--green)}
+@media(max-width:900px){
+.study-starters .ui-long{display:none}
+.round-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.round-options label{justify-content:space-between;gap:6px}
+.round-options select{min-width:0;max-width:78%;padding:0 7px}
+.round-options p{grid-column:1/-1}
+}
+@media(max-width:680px){
+  body .topbar{padding-inline:13px}
+  .ux-more-body{right:0;width:min(360px,calc(100vw - 26px))}
+  .study-intro{gap:5px;padding:13px 1px}
+  .study-intro h1 #studyTitle{font-size:21px}
+  .study-intro h1 #heroCount{font-size:15px;margin-left:5px}
+  .study-starters{gap:6px}
+  .ux-pref,.study-starters #startRecall{padding-inline:10px;font-size:13px;min-height:44px;white-space:nowrap}
+  .ux-panel .summary-row{padding-inline:8px}
+  .study-starters .ux-pref svg{width:16px;height:16px}
+  #studyView .word-grid.is-focus .word-card{padding:12px 18px 18px}
+  #studyEmpty .empty-actions{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px}
+  #studyEmpty .empty-actions>*{min-width:0;width:100%}
+  #studyEmpty .empty-actions #loadDemoButton{font-size:13px}
+  #studyDone{padding:17px;gap:9px}
+  .done-links{gap:5px;flex-wrap:wrap}
+  .done-links :is(a,button){padding-inline:8px;font-size:13px}
+  main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+  .mobile-nav :is(a,button){min-height:48px}
+}
+@media(max-width:365px){
+  .study-intro h1 #studyTitle{font-size:18px}
+  .study-intro h1 #heroCount{font-size:13px}
+  .ux-pref,.study-starters #startRecall{padding:0 8px}
+  .study-starters .ux-pref svg{display:none}
+  .round-options{grid-template-columns:1fr}
+  .round-options select{width:74%}
+  .word-card .card-top{gap:0}
+  .word-card .card-top-actions button,.word-card .ux-card-more{min-width:40px;width:40px}
+}
+.word-card .word-stage{flex:0 0 auto}
+.word-card .context-row{margin-top:11px}
+#studyEmpty .empty-actions{width:100%}
+#studyEmpty .empty-actions .text-button{color:var(--green-deep)}
+@media(max-height:635px) and (max-width:680px){
+ #studyView.is-active:not(.practicing):not(.is-first){display:flex;flex-direction:column}
+ #studyPager{order:5;margin:1px auto 16px}
+ #studyView.is-active #wordGrid{margin-bottom:0}
+ #studyView.is-active #wordGrid.is-focus{padding-bottom:0}
+ .study-intro{padding:6px 0 9px}
+ #studyView .word-grid.is-focus .word-card{padding:5px 14px 14px;min-height:0;display:grid;grid-template-columns:1fr 1.5fr;gap:0 5px}
+ .word-card :is(.card-top,.word-stage,.context-row,.example-panel){grid-column:1/-1}
+ .word-card .context-row{margin:6px 0 5px;padding-top:6px}
+ .word-card .context-text{line-height:1.4;font-size:16px}
+ .word-card .word-stage{padding:2px 0 4px}
+ .word-card .english-block{padding:2px 0}
+ .word-card .card-context-actions{gap:2px;align-self:start}
+ .word-card .card-actions{padding-top:3px;align-self:start;margin:0}
+ .word-card .card-actions button{font-size:13px;padding-inline:5px}
+ .word-card .card-actions button svg{width:15px}
+ .word-card .source-chip{max-width:42vw}
+ .word-card .word-tools{margin:0}
+ .word-card .speak-button{min-height:38px}
+ .word-card:has(.card-context-actions > :nth-child(2)) .card-context-actions,.word-card:has(.card-context-actions > :nth-child(2)) .card-actions{grid-column:1/-1}
+}
+
+/* 二级页沿用首页的字号、按钮高度与标题间距 */
+:is(#archiveView,#booksView,#importView,#wordsView) .page-heading{padding:32px 0 24px}
+.page-heading .eyebrow{display:none}
+:is(#archiveView,#booksView,#importView,#wordsView) .page-heading h1{font:650 clamp(26px,2.55vw,34px)/1.36 var(--sans);letter-spacing:.015em;margin:0}
+.page-heading>p:last-child,.page-heading>div>p:last-child{margin-top:7px;line-height:1.6;font-size:15px}
+.page-heading .archive-count-card{padding:0 0 0 17px;align-items:center;justify-content:center;flex-direction:row;gap:7px;min-height:35px}
+.page-heading .archive-count-card strong{font:580 24px/1.2 var(--sans);font-variant-numeric:tabular-nums;color:var(--green)}
+.page-heading .archive-count-card span{margin:2px 0 0;font-size:14px}
+:is(#archiveView,#wordsView,#booksView,#importView) :is(.segmented button,.import-tabs button,.small-text-button){min-height:43px;font-size:14px}
+:is(#archiveView,#wordsView) .empty-state.compact{min-height:0;padding:32px 15px}
+:is(#archiveView,#wordsView) .empty-state.compact h2{font:600 21px/1.55 var(--sans);margin:0 0 7px}
+:is(#archiveView,#wordsView) .empty-state.compact p{font-size:15px;line-height:1.6}
+#archiveView .archive-backup-actions{display:flex;gap:9px}
+#archiveView .archive-backup-actions button{font-size:14px;padding:8px 15px;min-height:44px;border:1px solid var(--line);background:var(--surface);color:var(--green);border-radius:12px}
+#archiveView .archive-backup-actions button:first-child{background:var(--green-soft);color:var(--green-deep);border-color:transparent}
+#archiveView .archive-backup-actions button:hover{border-color:var(--green)}
+#archiveView .archive-count-card{justify-content:flex-start}
+:is(#archiveView,#wordsView) .segmented button{font-weight:550}
+#archiveView :is(.auto-backup-head,.word-store-copy) p{font-size:14px;line-height:1.6}
+:is(#archiveView,#wordsView) .page-heading:not([hidden]),#booksView .books-heading:not([hidden]){display:flex;align-items:center;flex-flow:row wrap;justify-content:space-between;gap:12px}
+:is(#archiveView,#wordsView,#booksView) .page-heading>div:first-child{min-width:0;flex:1 1 335px}
+#wordsView #wordsSearch{font-size:16px}
+:is(#importView,#booksView) :is(.text-field,.text-area){font-size:16px}
+#importView .import-tabs button{font-weight:550;min-height:46px}
+#importView .field-label{font-size:14px}
+@media(max-width:820px){
+ :is(#archiveView,#wordsView,#booksView,#importView) .page-heading{padding:22px 0 16px}
+ .page-heading>p:last-child,.page-heading>div>p:last-child{margin:6px 0 0;font-size:14px}
+ .page-heading .archive-count-card{padding:0;border:none;gap:4px;min-height:29px}
+ .page-heading .archive-count-card strong{font-size:18px}
+ .page-heading .archive-count-card span{font-size:14px}
+ #archiveView .archive-toolbar{flex-wrap:wrap}
+ #archiveView .archive-toolbar-main{flex:1 1 450px}
+ #archiveView .archive-backup-actions{min-width:max-content}
+ #archiveView .archive-toolbar-main .segmented{flex:1 1 174px}
+ #archiveView .archive-toolbar-main .segmented button{flex:1;padding-inline:8px;white-space:nowrap}
+}
+@media(max-width:680px){
+ :is(#archiveView,#wordsView,#booksView) .page-heading>div:first-child{flex-basis:100%}
+ #archiveView .archive-backup-actions{width:100%;min-width:0}
+ #archiveView .archive-backup-actions button{flex:1;padding-inline:6px}
+ #archiveView .archive-toolbar{margin-bottom:14px;gap:10px}
+ #archiveView .archive-toolbar-main{flex:0 1 auto;display:flex;flex-direction:row;width:100%;gap:7px}
+ #archiveView .archive-toolbar-main .segmented{width:auto;min-width:0}
+ #archiveView .archive-toolbar-main .segmented button{font-size:14px;padding-inline:4px}
+ #archiveView .page-heading{gap:5px}
+ :is(#archiveView,#wordsView) .empty-state.compact{padding:27px 14px}
+ #wordsView .segmented button{padding-inline:7px;font-size:14px}
+ #importView .import-tabs button{font-size:14px;padding-inline:4px;min-width:0}
+}
+@media(max-width:359px){
+ #importView .import-tabs button{font-size:13px}
+ #wordsView .segmented button{padding-inline:4px;font-size:13px}
+}
+#archiveView .archive-toolbar-main :is(#archiveFilterControl,#archiveGroupControl){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#archiveView .archive-toolbar-main .segmented button{width:100%;min-width:0}
+#wordsView #wordsStatusControl{grid-template-columns:repeat(4,minmax(0,1fr))}
+#wordsView #wordsGroupByControl{grid-template-columns:repeat(3,minmax(0,1fr))}
+#wordsView .words-toolbar{margin-top:0}
+#manualWordForm button[type="submit"],#manualWordForm .primary-button{margin-top:14px}
+@media(min-width:821px){
+ #archiveView .archive-toolbar-main .segmented{width:195px}
+}
+@media(max-width:680px){
+ #wordsView .words-toolbar{padding-top:0}
+ #archiveView .archive-toolbar-main .segmented{flex:1 1 180px}
+ #archiveView .archive-toolbar-main #archiveFilterControl{flex-basis:190px}
+ #archiveView .archive-toolbar-main #archiveGroupControl{flex-basis:155px}
+ #importView #importText{height:clamp(150px,29dvh,255px);min-height:140px}
+ #wordsView #wordsStatusControl,#wordsView #wordsGroupByControl{width:100%}
+ .words-filters :is(.text-field,button){min-height:44px;font-size:14px}
+}
+@media(max-width:406px){
+ #archiveView .archive-toolbar-main :is(#archiveFilterControl,#archiveGroupControl){flex:1 1 100%}
+}

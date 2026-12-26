@@ -9,8 +9,9 @@
  * - 删除走墓碑（deleted = true），避免"这台删了、那台又推回来"。
  * - 冲突一律取较新的一方：阅读进度单独取较大值，避免回退。
  */
-(() => {
+window.CizheLibrary.ready.then(lib=>{
   "use strict";
+  const localStorage=lib.storage;
 
   const bridge = window.CizheReaderBridge;
   if (!bridge) return;
@@ -219,18 +220,7 @@
 
   /* ---------------- 云客户端 ---------------- */
 
-  function ensureCloud() {
-    if (state.cloud) return state.cloud;
-    const factory = window.CizheCloud && window.CizheCloud.createCloud;
-    if (typeof factory !== "function") return null;
-    try {
-      state.cloud = factory(CLOUD_CONFIG);
-    } catch (error) {
-      state.message = describeError(error);
-      return null;
-    }
-    return state.cloud;
-  }
+  function ensureCloud(){return lib.cloud;}
 
   function userId() {
     return (state.user && state.user.id) || "";
@@ -248,14 +238,35 @@
     return map.get(type);
   }
 
-  function noteChange(kind, payload) {
+  function noteChange(kind,payload={}) {
+    if(!lib.account || !lib.active) return;
+    const tx=lib.db.transaction(lib.LOG,"readwrite");
+    tx.objectStore(lib.LOG).add({kind,payload});
+    lib.settle(tx).then(()=>schedulePush()).catch(()=>bridge.toast("同步队列未保存，请检查空间。"));
+  }
+  // 只有整批上传确认后才删除相应的日志编号。同步中新增的改动留给下一轮。
+  async function readLog(){
+    const store=lib.db.transaction(lib.LOG).objectStore(lib.LOG);
+    const [ids,items]=await Promise.all([lib.valueOf(store.getAllKeys()),lib.valueOf(store.getAll())]);
+    for (const item of items) for(const entry of item.batch || [item]) remember(entry.kind,entry.payload);
+    return ids;
+  }
+  async function acknowledge(ids) {
+    if(!ids.length) return;
+    const tx=lib.db.transaction(lib.LOG,"readwrite");
+    for (const id of ids) tx.objectStore(lib.LOG).delete(id);
+    await lib.settle(tx);
+  }
+  function remember(kind,payload) {
     const docId = payload && payload.docId;
     switch (kind) {
       case "doc":
+        state.dirty.docDeletes.delete(docId);
         if (docId) state.dirty.docs.add(docId);
         break;
       case "doc-file":
       case "doc-content":
+        state.dirty.docDeletes.delete(docId);
         if (docId) state.dirty.content.add(docId);
         break;
       case "doc-delete":
@@ -268,12 +279,14 @@
       case "record": {
         const type = payload && payload.type;
         const id = payload && payload.id;
+        state.dirty.recordDeletes.get(type)?.delete(id);
         if (KIND_STORE[type] && id) queueFor(state.dirty.records, type).add(id);
         break;
       }
       case "record-delete": {
         const type = payload && payload.type;
         const id = payload && payload.id;
+        state.dirty.records.get(type)?.delete(id);
         if (KIND_STORE[type] && id) queueFor(state.dirty.recordDeletes, type).add(id);
         break;
       }
@@ -288,7 +301,6 @@
       default:
         return;
     }
-    schedulePush();
   }
 
   function hasQueueWork() {
@@ -358,7 +370,7 @@
     const cloud = ensureCloud();
     const { error } = await cloud.database
       .from(TABLE_DOCS)
-      .upsert(rows, { onConflict: DOC_CONFLICT });
+      .upsert(rows.map(row=>({...row,owner_id:lib.account})),{onConflict:DOC_CONFLICT});
     if (error) throw error;
   }
 
@@ -369,7 +381,7 @@
       const batch = rows.slice(index, index + 200);
       const { error } = await cloud.database
         .from(TABLE_RECORDS)
-        .upsert(batch, { onConflict: RECORD_CONFLICT });
+        .upsert(batch.map(row=>({doc_id:"",...row,owner_id:lib.account})),{onConflict:RECORD_CONFLICT});
       if (error) throw error;
     }
   }
@@ -388,6 +400,7 @@
       const { data, error } = await query;
       if (error) throw error;
       const page = Array.isArray(data) ? data : [];
+      if(!lib.active || page.some(row=>row.owner_id && row.owner_id!==lib.account)) throw new Error("账号已切换，请刷新。");
       rows.push(...page);
       if (page.length < PAGE_SIZE) break;
       from += PAGE_SIZE;
@@ -490,7 +503,6 @@
     }
 
     const row = await buildDocRow(doc, version);
-    row.content_bytes = new Blob([doc.text || ""]).size;
     await upsertDocs([row]);
     setDocMeta(docId, {
       contentVersion: version,
@@ -506,7 +518,7 @@
     const known = docMeta(docId);
     // 还没上传过正文：交给正文流程，避免先建一条没有内容的行
     if (!known || !known.contentVersion) {
-      state.dirty.content.add(docId);
+      await pushDocContent(docId);
       return;
     }
     const row = await buildDocRow(doc, known.contentVersion);
@@ -568,9 +580,8 @@
       const rows = list.map((record) => ({
         kind: type,
         record_id: recordKeyOf(type, record),
-        doc_id: record.docId || null,
+        doc_id:record.docId || "",
         payload: record,
-        created_at_ms: stampOf(type, record),
         updated_at_ms: stampOf(type, record) || Date.now(),
         deleted: false,
         updated_at: new Date().toISOString()
@@ -638,9 +649,8 @@
     await upsertRecords([{
       kind: "prefs",
       record_id: PREFS_ID,
-      doc_id: null,
+      doc_id:"",
       payload,
-      created_at_ms: savedAt,
       updated_at_ms: savedAt,
       deleted: false,
       updated_at: new Date().toISOString()
@@ -654,7 +664,7 @@
       if (snapshot.docDeletes.length) await pushDocDeletes(snapshot.docDeletes);
       // 正文先于元数据，保证第一次上传就能带上内容版本
       for (const docId of snapshot.content) await pushDocContent(docId);
-      for (const docId of snapshot.docs) await pushDocMeta(docId);
+      for(const docId of snapshot.docs) if(!snapshot.content.includes(docId)) await pushDocMeta(docId);
       if (snapshot.cleared.length) await pushCleared(snapshot.cleared);
       if (snapshot.records.size) await pushRecords(snapshot.records);
       if (snapshot.recordDeletes.size) await pushRecordDeletes(snapshot.recordDeletes);
@@ -670,11 +680,12 @@
   async function applyRemoteDoc(row, changed) {
     const cloud = ensureCloud();
     const docId = row.doc_id;
+    if(state.dirty.docDeletes.has(docId)) return;
     const local = await bridge.getDocument(docId).catch(() => null);
 
     if (row.deleted) {
       if (local) {
-        await bridge.deleteDocumentCascade(docId).catch(() => {});
+        await bridge.deleteDocumentCascade(docId,true);
         changed.push(docId);
       }
       dropDocMeta(docId);
@@ -844,8 +855,10 @@
         const writes = [];
         const removals = [];
         for (const row of list) {
+          if(state.dirty.recordDeletes.get(kind)?.has(row.record_id) || state.dirty.docDeletes.has(row.doc_id) || state.dirty.cleared.has(kind+":"+row.doc_id)) continue;
           const local = localMap.get(row.record_id);
           const localStamp = stampOf(kind, local);
+          if(row.deleted && local && state.dirty.records.get(kind)?.has(row.record_id) && localStamp>Number(row.updated_at_ms || 0)) continue;
           if (row.deleted) {
             if (local) removals.push(row.record_id);
             continue;
@@ -862,7 +875,7 @@
         for (const key of removals) await bridge.deleteRecord(storeName, key).catch(() => {});
       }
 
-      if (prefsRow && prefsRow.payload) {
+      if(prefsRow?.payload && !state.dirty.prefs){
         const remotePrefsAt = Number(prefsRow.payload.savedAt) || Number(prefsRow.updated_at_ms) || 0;
         const localPrefsAt = Number(readMeta().prefsAt) || 0;
         if (remotePrefsAt > localPrefsAt + 800) {
@@ -892,7 +905,7 @@
   /* ---------------- 同步入口 ---------------- */
 
   async function runSync({ reason = "auto" } = {}) {
-    if (!state.user) return;
+    if(!state.user || !lib.active || userId()!==lib.account) return;
     if (state.busy) {
       state.pending = true;
       return;
@@ -901,8 +914,12 @@
     state.busy = true;
     setStatus("syncing");
     try {
+      if(!await lib.validate()) return;
+      const ids=await readLog();
       if (reason !== "push") await pullAll();
       await flushQueues();
+      if(!lib.active) return;
+      await acknowledge(ids);
       state.retryDelay = 4000;
       writeMeta({ lastSyncedAt: Date.now(), userId: userId() });
       setStatus("idle");
@@ -914,7 +931,7 @@
       renderUi();
       if (state.pending) {
         state.pending = false;
-        if (hasQueueWork()) schedulePush(500);
+        schedulePush(500);
       }
     }
   }
@@ -1031,25 +1048,13 @@
     if (state.user) await enterSignedIn(user || state.user);
   }
 
-  async function detectRecoveryLink() {
-    const hash = location.hash || "";
-    if (!/type=recovery/.test(hash)) return false;
-    history.replaceState(null, "", `${location.pathname}${location.search}`);
-    const cloud = ensureCloud();
-    if (!cloud) return false;
-    state.view = "newpass";
-    const result = await cloud.auth.adoptRecovery(hash);
-    if (result && result.error) {
-      state.view = "forgot";
-      openDialog();
-      setForgotError("重置链接已失效或已被用过，请重新申请一封。");
-      return false;
-    }
-    const data = (result && result.data) || {};
-    const session = data.session || data;
-    const user = (session && session.user) || data.user || null;
-    if (user) state.user = { ...(state.user || {}), ...user };
+  async function detectRecoveryLink(){
+    const result=lib.recovery;
+    if(!result) return false;
+    state.view=result.ok?"newpass":"forgot";
+    if(result.ok) state.user=result.user;
     openDialog();
+    if(!result.ok) setForgotError("重置链接无效或已失效，请重新申请。");
     return true;
   }
 
@@ -1176,6 +1181,7 @@
   }
 
   async function enterSignedIn(user) {
+    if(!user?.id || !await lib.changeProfile(user)) return;
     state.user = user || {};
     writeMeta({ userId: userId() });
     setStatus("syncing");
@@ -1188,20 +1194,14 @@
     }
   }
 
-  async function signOut() {
-    const cloud = ensureCloud();
+  async function signOut(){
     try {
-      if (cloud) await cloud.auth.signOut();
-    } catch {
-      /* 退出失败也把本地状态清掉 */
-    }
-    state.user = null;
-    window.clearTimeout(state.timer);
-    window.clearTimeout(state.retryTimer);
-    writeMeta({ userId: null, lastSyncedAt: 0 });
-    setStatus("signed-out");
-    closeDialog();
-    bridge.toast("已退出登录，本机数据保持不变");
+      window.clearTimeout(state.timer);window.clearTimeout(state.retryTimer);
+      const answer=await ensureCloud()?.auth.signOut();
+      if(answer?.error) throw answer.error;
+      state.user=null;
+      await lib.changeProfile(null);
+    } catch(error){bridge.toast("未能退出，请重试。"+describeError(error));}
   }
 
   function bindEvents() {
@@ -1251,6 +1251,8 @@
   }
 
   window.CizheReaderSync = {
+    wake:()=>schedulePush(),
+    reloadQueue:(replace)=>{if(replace) takeQueue();schedulePush(300);},
     noteChange,
     syncNow,
     state,
@@ -1268,4 +1270,4 @@
   });
 
   window.setTimeout(init, 900);
-})();
+}).catch(window.CizheLibrary.problem);
