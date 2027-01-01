@@ -1,24 +1,26 @@
 // 遮词 · reader · 离线文件列表
 const APP = "reader";
-const VERSION = "101";
+const VERSION = "102";
 const SHELL = [
   "./index.html",
   "./manifest.webmanifest",
   "../icon.svg",
   "../icon-180.png",
-  "./styles.css?v=101",
-  "./reading.css?v=101",
+  "./styles.css?v=102",
+  "./reading.css?v=102",
   "../vendor/recall.css?v=63",
-  "../vendor/supabase.js?v=101",
-  "../cloud.config.js?v=101",
-  "../vendor/cloud-adapter.js?v=101",
+  "../vendor/selection-translate.css?v=64",
+  "../vendor/supabase.js?v=102",
+  "../cloud.config.js?v=102",
+  "../vendor/cloud-adapter.js?v=102",
   "../vendor/learning.js?v=63",
   "../vendor/library.js?v=63",
   "../vendor/recall.js?v=63",
-  "./app.js?v=101",
-  "./sync.js?v=101",
-  "./onboard-steps.js?v=101",
-  "../vendor/onboard.js?v=101",
+  "../vendor/selection-translate.js?v=64",
+  "./app.js?v=102",
+  "./sync.js?v=102",
+  "./onboard-steps.js?v=102",
+  "../vendor/onboard.js?v=102",
   "../icon-512.png"
 ];
 // 只操作当前目录、当前应用自己的缓存。资源变更时同步更新 HTML 与版本号。

@@ -39,7 +39,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=63">
+  <link rel="stylesheet" href="./styles.css?v=64">
   <title>遮词 · 阅读生词卡</title>
   <style>
     /* 页面切换：阅读器 → 生词卡。
@@ -166,8 +166,9 @@
       }
     }
   </style>
-  <link rel="stylesheet" href="./vendor/recall.css?v=63">
-  <link rel="stylesheet" href="./study.css?v=63">
+  <link rel="stylesheet" href="./vendor/recall.css?v=64">
+  <link rel="stylesheet" href="./study.css?v=64">
+  <link rel="stylesheet" href="./vendor/selection-translate.css?v=64">
 </head>
 <body>
   <div class="paper-noise" aria-hidden="true"></div>
@@ -1501,15 +1502,16 @@
       <p><span class="video-guide-mark">①</span>字幕里<strong>点一个词</strong>，当场入库，不弹提示。</p>
       <p><span class="video-guide-mark">②</span>播放器右上角菜单选<strong>「收本集生词」</strong>，整条字幕轨扫一遍，按出现次数排好。</p>
       <p><span class="video-guide-mark">③</span>扫出来的词会先攒在首页顶上，回来说一句<strong>「挑一下」</strong>再决定收哪些。</p>
+      <p><span class="video-guide-mark">④</span>任意英文网页上<strong>选中一个词或短语</strong>，旁边会弹出中文释义，点<strong>「＋ 生词卡」</strong>就收进来，归到「划词」。</p>
     </div>
 
     <p class="video-guide-note">
-      现在只支持 YouTube。Edge 浏览器同样能装，步骤一样。装完首次会看到「开发者模式扩展」的提示，这是 Chrome 对未上架扩展的常规提醒，关掉就行。
+      视频字幕只支持 YouTube；网页划词任何网站都能用。Edge 浏览器同样能装，步骤一样。装完首次会看到「开发者模式扩展」的提示，这是 Chrome 对未上架扩展的常规提醒，关掉就行。
     </p>
 
     <div class="video-guide-download">
-      <a class="primary-button video-guide-download-button" id="videoGuideDownload" href="./download/cizhe-video.zip?ext=3.7.3" download="cizhe-video-3.7.3.zip">
-        下载扩展（v3.7.3）
+      <a class="primary-button video-guide-download-button" id="videoGuideDownload" href="./download/cizhe-video.zip?ext=3.7.4" download="cizhe-video-3.7.4.zip">
+        下载扩展（v3.7.4）
       </a>
       <span class="video-guide-size" id="videoGuideSize">压缩包 .zip</span>
     </div>
@@ -1605,11 +1607,11 @@
     <button id="toastAction" hidden>撤销</button>
   </div>
 
-  <script src="./vendor/supabase.js?v=63"></script>
-  <script src="./cloud.config.js?v=63"></script>
-  <script src="./vendor/cloud-adapter.js?v=63"></script>
-  <script src="./vendor/learning.js?v=63"></script>
-  <script src="./vendor/library.js?v=63"></script>
+  <script src="./vendor/supabase.js?v=64"></script>
+  <script src="./cloud.config.js?v=64"></script>
+  <script src="./vendor/cloud-adapter.js?v=64"></script>
+  <script src="./vendor/learning.js?v=64"></script>
+  <script src="./vendor/library.js?v=64"></script>
     <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <defs>
             <symbol id="ci-notes" viewBox="0 0 380 236">
@@ -1751,8 +1753,9 @@
       <symbol id="ci-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
     </defs>
   </svg>
-  <script src="./vendor/recall.js?v=63"></script>
-  <script src="./app.js?v=63"></script>
-  <script src="./vendor/onboard.js?v=63"></script>
+  <script src="./vendor/recall.js?v=64"></script>
+  <script src="./vendor/selection-translate.js?v=64"></script>
+  <script src="./app.js?v=64"></script>
+  <script src="./vendor/onboard.js?v=64"></script>
 </body>
 </html>

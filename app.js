@@ -26,6 +26,9 @@ window.CizheLibrary.ready.then(lib=>{
   const VIDEO_SEEN_LIMIT = 400;
   // 英文单词或两三个词的短语；不接受数字、标点打头和超长串。
   const VIDEO_TERM_RE = /^[A-Za-z][A-Za-z'’\-]{0,29}(?: [A-Za-z][A-Za-z'’\-]{0,29}){0,2}$/;
+  // 划词（扩展在任意网页上收的词）：短语最多 6 个词，和划词浮层的上限一致；分类单独一个「划词」。
+  const SELECTION_CATEGORY = "划词";
+  const SELECTION_TERM_RE = /^[A-Za-z][A-Za-z'’\-]{0,29}(?: [A-Za-z][A-Za-z'’\-]{0,29}){0,5}$/;
   const OCR_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
   const CROP_MAX_SIDE = 2400;
   const CROP_MIN_SIZE = 0.05;
@@ -36,6 +39,14 @@ window.CizheLibrary.ready.then(lib=>{
   // 更新日志的唯一数据源：发新版本时只在这张表最前面加一条，APP_VERSION 自动跟着走。
   // 每条只填三个字段——kind 限 new / improve / fix，module 限五个模块名，text 一句话。
   const CHANGELOG = [
+    {
+      v:64,date:"2027-01-01",title:"划词就查，顺手进生词卡",
+      items:[
+        {kind:"new",module:"词库",text:"首页和阅读器里选中一个英文词或短语，选区旁直接弹出中文释义，点「＋ 生词卡」就收进词库，来源记为划词。"},
+        {kind:"new",module:"词库",text:"装上新版扩展后，任意网页上也能这样划词：译文随即弹出，收下的词回到遮词时自动进「划词」分类，可继续用原句练习复习。"},
+        {kind:"improve",module:"阅读",text:"划词只认英文词和短语（最多 6 个词），整句拖选不打扰；词已在卡里会直接显示「已在生词卡」并给出入口。"}
+      ]
+    },
     {
       v:63,date:"2026-12-26",title:"从你读过的句子开始",
       items:[
@@ -5204,28 +5215,30 @@ window.CizheLibrary.ready.then(lib=>{
       return result;
     }catch(error){meaningRequests.delete(key);throw error;}
   }
+  // 返回的 source 只给划词浮层显示「这个词是哪查来的」用（内置 / 本机词表 / 联网），
+  // 老调用方只读 text / limited，多一个字段不受影响。
   async function lookupMeaning(term) {
     const builtIn = BUILT_IN_MEANINGS[term.toLowerCase()];
-    if (builtIn) return { text: builtIn, limited: false };
+    if (builtIn) return { text: builtIn, limited: false, source: "builtin" };
     const offline=await offlineMeaning(term);
-    if(offline || !onlineMeanings() || !lib.active) return {text:offline,limited:false};
+    if(offline || !onlineMeanings() || !lib.active) return {text:offline,limited:false,source:offline?"local":""};
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
     try {
       const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(term)}&langpair=en%7Czh-CN`;
       const response=await fetch(url,{signal:controller.signal,referrerPolicy:"no-referrer",credentials:"omit"});
-      if (response.status === 429) return { text: "", limited: true };
-      if (!response.ok) return { text: "", limited: false };
+      if (response.status === 429) return { text: "", limited: true, source: "limited" };
+      if (!response.ok) return { text: "", limited: false, source: "" };
       const data = await response.json();
-      if (Number(data?.responseStatus) === 429) return { text: "", limited: true };
+      if (Number(data?.responseStatus) === 429) return { text: "", limited: true, source: "limited" };
       const translated = String(data?.responseData?.translatedText || "").trim();
       if (!translated || translated.toLowerCase() === term.toLowerCase()) {
-        return { text: "", limited: false };
+        return { text: "", limited: false, source: "" };
       }
-      return { text: decodeHtml(translated).slice(0, 120), limited: false };
+      return { text: decodeHtml(translated).slice(0, 120), limited: false, source: "online" };
     } catch {
-      return { text: "", limited: false };
+      return { text: "", limited: false, source: "" };
     } finally {
       clearTimeout(timeout);
     }
@@ -6114,6 +6127,9 @@ window.CizheLibrary.ready.then(lib=>{
 
 
   function videoItemKey(item) {
+    if (item.kind === "selection") {
+      return `sel|${normalizeBookTerm(item.term)}|${item.pageUrl || item.source}|${normalizeBookTerm(item.sentence).slice(0, 80)}`;
+    }
     return `${normalizeBookTerm(item.term)}|${item.videoId || ""}|${Math.round(Number(item.at) || 0)}`;
   }
 
@@ -6135,6 +6151,8 @@ window.CizheLibrary.ready.then(lib=>{
 
   function sanitizeVideoItem(raw) {
     if (!raw || typeof raw !== "object") return null;
+    // 划词（扩展在普通网页上选的词）走同一条投递通道，但字段和来源都不一样
+    if (raw.kind === "selection") return sanitizeSelectionItem(raw);
     const term = String(raw.term || "").trim().replace(/\s+/g, " ");
     if (!VIDEO_TERM_RE.test(term)) return null;
     const at = Number(raw.at);
@@ -6148,6 +6166,26 @@ window.CizheLibrary.ready.then(lib=>{
       mode: raw.mode === "scan" ? "scan" : "click",
       // 整集扫词时同一个词可能出现很多次，次数是「值不值得收」最有用的信号。
       count: Number.isFinite(raw.count) && raw.count > 1 ? Math.min(Math.round(raw.count), 999) : 1
+    };
+  }
+
+  // 划词条目：{ kind:"selection", term, sentence, meaning, source:"划词 · 站点名", pageUrl }
+  // 来源必须带「划词 · 」前缀（没有就补上），生词卡按来源分组时才能和视频、词书分开。
+  function sanitizeSelectionItem(raw) {
+    const term = String(raw.term || "").trim().replace(/\s+/g, " ");
+    if (!SELECTION_TERM_RE.test(term)) return null;
+    const site = String(raw.site || "").trim().slice(0, 60);
+    let source = String(raw.source || "").trim().slice(0, 80);
+    if (!source) source = site ? `划词 · ${site}` : "划词 · 网页";
+    if (!/^划词/.test(source)) source = `划词 · ${source.replace(/^·\s*/, "")}`;
+    return {
+      id: String(raw.id || makeId()).slice(0, 64),
+      kind: "selection",
+      term,
+      sentence: String(raw.sentence || "").replace(/\s+/g, " ").trim().slice(0, 240),
+      meaning: String(raw.meaning || "").replace(/\s+/g, " ").trim().slice(0, 120),
+      source,
+      pageUrl: String(raw.pageUrl || "").trim().slice(0, 500)
     };
   }
 
@@ -6236,18 +6274,35 @@ window.CizheLibrary.ready.then(lib=>{
     const empty={added:[],queued:[],skipped:[]};
     if(!list.length || !lib.active) return empty;
     await refreshWords();
-    const {ack,inserted}=await lib.change((words,tx,record)=>{
+    const {ack,inserted,selectionAdded=0}=await lib.change((words,tx,record)=>{
       const ack={added:[],queued:[],skipped:[]},inserted=[];
       const seen=new Set(record.seen || loadVideoSeen()),pending=[...(record.pending || loadVideoPending())];
       const exact=new Map(words.map(w=>[normalizeBookTerm(w.term),w]));
       const lemmas=new Map(exact);
       for (const [key,word] of exact) for(const lemma of videoLemmaCandidates(key)) if(!lemmas.has(lemma)) lemmas.set(lemma,word);
-      let changed=false;
+      let changed=false, selectionAdded=0;
       for (const raw of list) {
         const item=sanitizeVideoItem(raw);
         if(!item){ack.skipped.push({id:String(raw?.id || ""),reason:"invalid"});continue;}
         const token=videoItemKey(item), key=normalizeBookTerm(item.term),reply={id:item.id,term:item.term};
         const duplicate=lemmas.get(key) || videoLemmaCandidates(key).map(x=>lemmas.get(x)).find(Boolean);
+        if(item.kind==="selection") {
+          // 扩展里点的是「添加到生词卡」：直接入库，不进视频那种待选区，也不记 seen
+          // （用户删掉这个词之后，在同一句里再划一次还能收回来）。
+          if(duplicate?.status==="deleted") {ack.skipped.push({...reply,reason:"removed"});continue;}
+          const ctx=learn.clip({text:item.sentence,meaning:item.meaning,source:item.source,surface:item.term,createdAt:new Date().toISOString()});
+          if(duplicate) {
+            if(ctx && learn.append(duplicate,ctx)!=="same"){
+              duplicate.updatedAt=lib.dateAfter(duplicate);changed=true;ack.added.push(reply);selectionAdded+=1;
+            } else ack.skipped.push({...reply,reason:"known"});
+          } else {
+            const word=normalizeWord({id:makeId(),term:item.term,meaning:item.meaning,context:item.sentence,contexts:ctx?[ctx]:[],source:item.source,
+              category:SELECTION_CATEGORY,status:"active",createdAt:new Date().toISOString()});
+            words.push(word);lemmas.set(key,word);inserted.push(word.id);changed=true;
+            ack.added.push(reply);selectionAdded+=1;
+          }
+          continue;
+        }
         if(seen.has(token)) {ack.skipped.push({...reply,reason:"dup"});continue;}
         if(duplicate?.status==="deleted") {ack.skipped.push({...reply,reason:"removed"});continue;}
         if(item.mode==="click" || options.auto===true) {
@@ -6270,13 +6325,17 @@ window.CizheLibrary.ready.then(lib=>{
         }
         seen.add(token);
       }
-      return {words,pending,seen:[...seen].slice(-VIDEO_SEEN_LIMIT),queueOnly:!changed,ack,inserted};
+      return {words,pending,seen:[...seen].slice(-VIDEO_SEEN_LIMIT),queueOnly:!changed,ack,inserted,selectionAdded};
     },{origin:"video"});
     if(ack.added.length) {
-      ensureCategory(VIDEO_CATEGORY);
+      const selectionCount=Math.min(selectionAdded,ack.added.length), videoCount=ack.added.length-selectionCount;
+      if(videoCount) ensureCategory(VIDEO_CATEGORY);
+      if(selectionCount) ensureCategory(SELECTION_CATEGORY);
       const fresh=inserted.map(getWordById).filter(Boolean);
       hydrateMissingMeanings(fresh);
-      showToast(`已收 ${ack.added.length} 条视频原句`);
+      if(videoCount && selectionCount) showToast(`已收 ${videoCount} 条视频原句 · ${selectionCount} 条划词`);
+      else if(selectionCount) showToast(`已收 ${selectionCount} 条划词`);
+      else showToast(`已收 ${videoCount} 条视频原句`);
     }
     return ack;
   }
@@ -6426,6 +6485,83 @@ window.CizheLibrary.ready.then(lib=>{
     } catch (error) {
       // 扩展那一侧已经走掉（关标签页）就没人接，静默。
     }
+  }
+
+  // ---------- 划词翻译（主站 v64）：选中英文词/短语 → 就地弹译文 → 一键进生词卡 ----------
+  // 触发与浮层在 vendor/selection-translate.js（阅读器和扩展用同一套思路）；
+  // 这里只回答三件事：怎么查（translateWord：内置释义 → 本机词表 → 用户开过才查 MyMemory）、
+  // 库里有没有（和视频取词共用 findVideoDuplicate，词形还原一致）、怎么存（saveWords 这一条写库路）。
+  const SELECTION_SOURCE = "划词 · 网页";
+
+  function selectionHost() {
+    return {
+      root: document.body,
+      source: SELECTION_SOURCE,
+      sourceLabels: { builtin: "内置释义", local: "本机词表", online: "联网 · MyMemory" },
+      ignore(node) {
+        // 输入框、弹窗、引导层、提示条里划词不弹：那里本来就有自己的按钮和选区用途
+        return Boolean(node.closest && node.closest(
+          "input, textarea, select, [contenteditable='true'], dialog, [role='dialog'], .edit-dialog,"
+          + " .cz-tour-card, .cz-tour-blocker, #videoCaptureBar, #videoGuideBar, .toast"
+        ));
+      },
+      missNote() {
+        return onlineMeanings()
+          ? "本机词表没收录，联网也没查到"
+          : "本机词表没收录 · 可先收下，稍后在生词卡里补释义";
+      },
+      lookup: (term) => translateWord(term),
+      exists(term) {
+        const word = findVideoDuplicate(term);
+        if (!word) return null;
+        return { status: word.status === "deleted" ? "deleted" : word.status === "known" ? "known" : "active" };
+      },
+      add: addSelectionWord,
+      onOpen() { setView("study"); }
+    };
+  }
+
+  function installSelectionTranslate() {
+    if (!window.CizheSelection) return;
+    window.CizheSelection.mount(selectionHost());
+  }
+
+  // 把划词收到的词写进词库。返回 { added, merged?, restored?, reason? } 给浮层改按钮文案。
+  async function addSelectionWord({ term, meaning, context, source }) {
+    await refreshWords();
+    const now = new Date().toISOString();
+    const existing = findVideoDuplicate(term);
+    if (existing) {
+      if (existing.status === "deleted" || existing.status === "known") {
+        existing.status = "active";
+        existing.statusChangedAt = existing.updatedAt = lib.dateAfter(existing);
+        if (!existing.meaning && meaning) existing.meaning = meaning;
+        if (!await saveWords()) return { added: false, reason: "error" };
+        return { added: true, restored: true, word: existing };
+      }
+      const ctx = learn.clip({ text: context, meaning, source, surface: term, createdAt: now });
+      const action = ctx ? learn.append(existing, ctx) : "same";
+      if (action === "same") return { added: false, reason: "known", word: existing };
+      existing.updatedAt = lib.dateAfter(existing);
+      if (!existing.meaning && meaning) existing.meaning = meaning;
+      if (!await saveWords()) return { added: false, reason: "error" };
+      return { added: true, merged: true, word: existing };
+    }
+    const ctx = learn.clip({ text: context, meaning, source, surface: term, createdAt: now });
+    const word = normalizeWord({
+      id: makeId(),
+      term,
+      meaning: meaning || "",
+      context: context || "",
+      contexts: ctx ? [ctx] : [],
+      source,
+      category: ensureCategory("划词"),
+      status: "active",
+      createdAt: now
+    });
+    state.words.push(word);
+    if (!await saveWords()) return { added: false, reason: "error" };
+    return { added: true, word };
   }
 
   // 扩展与站点之间只走 window.postMessage：不需要后端，也不跨域。
@@ -7976,6 +8112,8 @@ window.CizheLibrary.ready.then(lib=>{
     bindStudyUi();bindContextEditor();
     // 视频扩展的通道和取词入口：先装上，之后由扩展发消息推动。
     installVideoBridge();
+    // 划词翻译：选中英文词/短语就地弹译文，可一键进生词卡（首页自己的文字也能划）。
+    installSelectionTranslate();
     elements.videoCaptureOpen?.addEventListener("click", openVideoPending);
     elements.videoCaptureDismiss?.addEventListener("click", discardVideoPending);
 

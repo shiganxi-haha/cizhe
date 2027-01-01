@@ -1,22 +1,24 @@
 // 遮词 · home · 离线文件列表
 const APP = "home";
-const VERSION = "63";
+const VERSION = "64";
 const SHELL = [
   "./index.html",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-180.png",
-  "./styles.css?v=63",
-  "./vendor/recall.css?v=63",
-  "./study.css?v=63",
-  "./vendor/supabase.js?v=63",
-  "./cloud.config.js?v=63",
-  "./vendor/cloud-adapter.js?v=63",
-  "./vendor/learning.js?v=63",
-  "./vendor/library.js?v=63",
-  "./vendor/recall.js?v=63",
-  "./app.js?v=63",
-  "./vendor/onboard.js?v=63",
+  "./styles.css?v=64",
+  "./vendor/recall.css?v=64",
+  "./study.css?v=64",
+  "./vendor/selection-translate.css?v=64",
+  "./vendor/supabase.js?v=64",
+  "./cloud.config.js?v=64",
+  "./vendor/cloud-adapter.js?v=64",
+  "./vendor/learning.js?v=64",
+  "./vendor/library.js?v=64",
+  "./vendor/recall.js?v=64",
+  "./vendor/selection-translate.js?v=64",
+  "./app.js?v=64",
+  "./vendor/onboard.js?v=64",
   "./guide.html",
   "./icon-512.png"
 ];

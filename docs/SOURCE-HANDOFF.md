@@ -1,6 +1,6 @@
 # 遮词源码与交接说明
 
-首页 v63，阅读器 v101，浏览器扩展仍为 3.7.3。静态 HTML、CSS 和 JavaScript。无打包步骤。运行、导入和回退见[站点 README](../README.md)。
+首页 v64，阅读器 v102，浏览器扩展 3.7.4。静态 HTML、CSS 和 JavaScript。无打包步骤。运行、导入和回退见[站点 README](../README.md)。
 
 ## 主要入口
 
@@ -9,6 +9,7 @@
 | `index.html`、`app.js` | 生词卡、词汇、词书、导入、归档、词库快照和视频消息 |
 | `study.css` | 收起筛选、手机单卡、归档和导入页面的响应式布局 |
 | `vendor/learning.js` | 语境、词形边界、短语遮挡、本机词表、复习时间和视频地址 |
+| `vendor/selection-translate.js`、`selection-translate.css` | 两页共用的划词翻译内核：触发时机、选区浮层定位、加入生词卡的按钮状态（不碰存储，查词与写库由宿主注入） |
 | `vendor/recall.js` 与 `recall.css` | 两页共用的原句练习、示例、提示、对照和撤销 |
 | `vendor/library.js` | 按当前账号选库、迁移、字段合并、跨页更新及事务 |
 | `reader/index.html`、`app.js` 与 `reading.css` | 阅读、原句定位、手动收词、段落练习、完整备份与替换前副本 |
@@ -26,6 +27,20 @@
 - 词条保留 `context`、`source`、`meaning` 等旧字段。`contexts` 存不同原句、句中义、来源、选中词形与位置、文档段落或视频定位。`review` 记录上次结果、提示、间隔、下次到期时间和语境索引。`updatedAt` 参与冲突处理；掌握状态不随一次自评自动改变。
 - `collectBackupData` 使用同一只读事务读取完整备份。大文件导出为同组多个 JSON。`parseBackupFiles` 校验分卷归属和完整性。`restoreAll` 按模式在单一读写事务中更新词库、文档、附件、译文、问答、批注、概览、阅读记录和待发变更。非空库替换前的资料保留在 `readingPrefs["beforeReplace.v1"]`，可从完整备份对话框恢复或删除。事务失败不保留部分结果。
 - 关闭旧版页面后再升级。旧版不认识 v8 的数据库和新字段。回退应先另存两份新版备份，并在独立来源试恢复，不要直接降级覆盖正在使用的浏览器数据库。
+
+## 划词翻译（v64）
+
+```text
+选中英文词/短语（松开鼠标或键盘选区停稳）→ 内核在选区旁弹浮层 → 宿主查词
+  → 点「＋ 生词卡」→ 宿主写库（首页 saveWords / 阅读器 captureWords / 扩展队列 → 站点 ingest）
+```
+
+- 内核 `vendor/selection-translate.js`：`CizheSelection.mount(host)`。只认英文、1–6 个词、≤80 字符，整句拖选不弹；`ignore(node)` 排除输入框、弹窗、引导层、译文栏。浮层定位 `placePopover` 默认贴选区下方，下面放不下翻到上方，左右夹在视口内。同一页只留一个实例。
+- 宿主接口：`lookup(term, info)` 返回 `{text, source}`；`exists(term)` 同步返回 `{status}`（`active` / `known` / `deleted`）；`add(payload)` 返回 `{added, merged?, restored?, reason?}`；`locate(range, term)` 可返回 `{context, meta}` 覆盖默认截句；`source` 可为字符串或函数；`onOpen` 是「去生词卡」的跳转。`info` = `{term, context, source, meta}`。
+- 首页宿主在 `app.js` 的 `installSelectionTranslate()` / `addSelectionWord()`：查词走 `translateWord`（`lookupMeaning` 现在额外返回 `source`: `builtin` / `local` / `online`），写库走 `state.words` + `saveWords()`，来源 `划词 · 网页`，分类 `划词`；和视频取词共用 `findVideoDuplicate`（词形还原）。
+- 阅读器宿主在 `reader/app.js` 的 `installSelectionTranslate()` 及助手 `selectionIgnored` / `selectionBlockContext` / `selectionExists` / `selectionLookup` / `addSelectionWord`：上下文用 `sentenceAt`（`meta` 带 `blockId` / `start` / `end` / `quoteAt`），写库走 `newReaderWord` + `captureWords`，来源 `划词 · <文档名>`，并在 `category` 记 `划词`。查词：`learn.dictionary` → 用户勾过 `cizhe.consent.mymemory.v1` 才查 MyMemory。
+- 扩展（`cizhe-video` 3.7.4）：`selection-core.js`（内核拷贝，与站点 `vendor/selection-translate.js` 同源）+ `selection.js`（宿主）+ `selection-core.css`，在全部 http/https 页面生效，但排除 YouTube、遮词站点、`127.0.0.1:8791`，并且页面已挂站点版划词（含 `selection-translate.css`）时自动退出。后台 `cizheSelLookup` 查 MyMemory 并缓存到 `cizhe.sel.cache.v1`（30 天 / 400 条），`cizheSelAdd` 把条目（`kind:"selection"`）并入 `cizhe.queue.v1` 并尝试立刻 `cizheRelay` 给站点页，`cizheOpenSite` 切到或新开 `https://shiganxi-haha.github.io/cizhe/?view=study`。站点桥 `site-bridge.js` 的 `pageReady()` 只缓存成功、不缓存失败：站点自己的脚本要等 `CizheLibrary.ready` 才挂上消息监听，刚开页第一次 `ping` 可能没人应，`flush()` 会隔 700ms 重试（最多 5 次），就绪后再灌队列。
+- 站点 `ingestVideoItems` 按 `kind === "selection"` 分流：`sanitizeSelectionItem` 校验（`SELECTION_TERM_RE`：≤6 个词）→ 直接入库（不进待选区、不记 `seen`，删掉后可再收），分类 `划词`，来源带 `划词 · ` 前缀；同词再次收到时追加原句。`selectionAdded` 由 `lib.change` 的返回值带出（回调里声明、外面解构），不要在外层直接引用回调内的变量。
 
 ## 联网边界
 
@@ -69,8 +84,8 @@
 
 | 页面 | 资源版本 | 缓存名 |
 | --- | --- | --- |
-| 首页与教程 | `?v=63` | `cizhe:home:<编码后的作用域路径>:v63` |
-| 阅读器 | `?v=101`，共用词库与练习资源使用 `?v=63` | `cizhe:reader:<编码后的作用域路径>:v101` |
+| 首页与教程 | `?v=64` | `cizhe:home:<编码后的作用域路径>:v64` |
+| 阅读器 | `?v=102`，共用词库与练习资源使用 `?v=63`，划词插件使用 `?v=64` | `cizhe:reader:<编码后的作用域路径>:v102` |
 
 - 修改版本时同步更新 HTML、对应 `sw.js` 中的 `VERSION` 与 `SHELL` 清单，以及首页 `CHANGELOG`。共用脚本改动需两页一起核对。检查首页、阅读器和教程的引用是否与各自缓存匹配。
 - 新缓存按应用与路径隔离。旧版无作用域缓存只在可确认归属时清理。导航在线优先，离线返回安装时预存的同页 HTML。静态路径白名单不含账号、第三方接口和带参数的文档地址。

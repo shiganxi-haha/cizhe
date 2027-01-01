@@ -12042,11 +12042,154 @@ window.CizheLibrary.ready.then(lib=>{
     }
   }
 
+  // ---------- 划词翻译（阅读器 v102）：文档里选中英文词/短语 → 就地弹译文 → 一键进生词卡 ----------
+  // 触发、定位、浮层都在 vendor/selection-translate.js（和首页同一份内核、同一套样式）；
+  // 阅读器只接两件自己的事：上下文与段落定位（sentenceAt / blockId）、写库（newReaderWord + captureWords）。
+  const SELECTION_SOURCE_PREFIX = "划词 · ";
+  const SELECTION_ONLINE_KEY = "cizhe.consent.mymemory.v1";
+
+  function selectionIgnored(el) {
+    if (!el || !el.closest) return true;
+    // 只在「原文」里生效：译文栏、查词面板、选区工具条、弹窗、输入框里都不弹
+    if (el.closest("#lookupPanel, #selectionToolbar, dialog, [role='dialog'], .cz-tour-card, .cz-tour-blocker,"
+      + " input, textarea, select, [contenteditable='true']")) return true;
+    let root = null;
+    try { root = getVisibleOriginalRoot(); } catch { root = null; }
+    return !root || !root.contains(el);
+  }
+
+  function selectionBlockContext(range, term) {
+    const node = range.commonAncestorContainer;
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    if (!el) return { context: "", meta: {} };
+    const block = el.closest("[data-block-id]");
+    let blockId = block?.dataset.blockId || "";
+    let blockText = block?.textContent || "";
+    let offset = 0;
+    if (blockId && block) {
+      try {
+        const pre = range.cloneRange();
+        pre.selectNodeContents(block);
+        pre.setEnd(range.startContainer, range.startOffset);
+        offset = Math.max(0, pre.toString().length - (blockText.length - blockText.trimStart().length));
+      } catch { offset = 0; }
+    } else if (state.document?.format === "pdf") {
+      // PDF 的文字层不在 DOM 段落里：和 updateSelectionToolbar 一样，按选区落点找段落
+      const surface = el.closest(".pdf-page-surface");
+      const rect = range.getBoundingClientRect();
+      const hit = surface ? pdfBlockAtPoint(surface, rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
+      const pdfBlock = hit ? state.blocks.find((item) => item.blockId === hit.dataset.pdfBlockId) : null;
+      if (pdfBlock) { blockId = pdfBlock.blockId; blockText = pdfBlock.text || ""; }
+    }
+    if (!blockId || !blockText) return { context: "", meta: {} };
+    const clip = sentenceAt(blockText, term, offset);
+    return {
+      context: clip.text || "",
+      meta: {
+        blockId,
+        start: Number.isInteger(clip.start) ? clip.start : undefined,
+        end: Number.isInteger(clip.end) ? clip.end : undefined,
+        quoteAt: Number.isInteger(clip.quoteAt) ? clip.quoteAt : undefined
+      }
+    };
+  }
+
+  function selectionExists(term) {
+    const word = wordEntry(term);
+    if (!word) return null;
+    return { status: word.status === "deleted" ? "deleted" : word.status === "known" ? "known" : "active" };
+  }
+
+  // 本机词表优先；用户在首页勾过「允许联网查询」时，查不到再问 MyMemory（只发这个词，不发原句）。
+  async function selectionLookup(term) {
+    let local = "";
+    try { local = await learn.dictionary(term); } catch { local = ""; }
+    if (local) return { text: local, source: "local" };
+    let consent = false;
+    try { consent = localStorage.getItem(SELECTION_ONLINE_KEY) === "yes"; } catch { consent = false; }
+    if (!consent) return { text: "", limited: false, source: "" };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(term)}&langpair=en%7Czh-CN`;
+      const response = await fetch(url, { signal: controller.signal, referrerPolicy: "no-referrer", credentials: "omit" });
+      if (response.status === 429) return { text: "", limited: true, source: "limited" };
+      if (!response.ok) return { text: "", limited: false, source: "" };
+      const data = await response.json();
+      if (Number(data?.responseStatus) === 429) return { text: "", limited: true, source: "limited" };
+      const translated = String(data?.responseData?.translatedText || "").trim();
+      if (!translated || translated.toLowerCase() === term.toLowerCase()) return { text: "", limited: false, source: "" };
+      const box = document.createElement("textarea");
+      box.innerHTML = translated;
+      return { text: box.value.slice(0, 120), limited: false, source: "online" };
+    } catch {
+      return { text: "", limited: false, source: "" };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function addSelectionWord({ term, meaning, context, meta = {} }) {
+    const existing = wordEntry(term);
+    if (existing && existing.status !== "active") {
+      await lib.change((words) => {
+        const w = words.find((row) => row.id === existing.id);
+        if (!w) throw new Error("该词已移除");
+        w.status = "active";
+        w.statusChangedAt = w.updatedAt = lib.dateAfter(w);
+        if (!w.meaning && meaning) w.meaning = meaning;
+        return { words };
+      }, { origin: "reader" });
+      showToast(`已移回生词卡 · ${term}`);
+      return { added: true, restored: true, word: existing };
+    }
+    const source = `${SELECTION_SOURCE_PREFIX}${state.document?.title || "文档"}`;
+    const word = newReaderWord({
+      term,
+      context: context || "",
+      meaning: meaning || "",
+      blockId: meta.blockId || "",
+      position: Number.isInteger(meta.start) ? { start: meta.start, end: meta.end, quoteAt: meta.quoteAt } : {},
+      source
+    });
+    word.category = "划词";
+    const [result] = await captureWords([word]);
+    if (!result) return { added: false, reason: "error" };
+    if (result.kind === "deleted") return { added: false, reason: "removed", word: result.word };
+    if (result.kind === "same") return { added: false, reason: "known", word: result.word };
+    const fresh = result.kind === "new";
+    showToast(fresh ? `已加入生词卡 · ${term}` : `已补上这句原句 · ${term}`);
+    return { added: true, merged: !fresh, word: result.word };
+  }
+
+  function installSelectionTranslate() {
+    if (!window.CizheSelection) return;
+    window.CizheSelection.mount({
+      root: document.body,
+      source: () => `${SELECTION_SOURCE_PREFIX}${state.document?.title || "文档"}`,
+      sourceLabels: { local: "本机词表", online: "联网 · MyMemory" },
+      ignore: selectionIgnored,
+      missNote() {
+        let consent = false;
+        try { consent = localStorage.getItem(SELECTION_ONLINE_KEY) === "yes"; } catch { consent = false; }
+        return consent
+          ? "本机词表没收录，联网也没查到"
+          : "本机词表没收录 · 可先收下，稍后在生词卡里补释义";
+      },
+      locate: selectionBlockContext,
+      lookup: selectionLookup,
+      exists: selectionExists,
+      add: addSelectionWord,
+      onOpen() { location.assign(new URL("../?view=study", location.href).href); }
+    });
+  }
+
   wireReader();
   applyReaderSettings();
   const apiDeepLink = new URLSearchParams(location.search).get("api") === "1";
   elements.outlineList.innerHTML = `<p class="outline-empty">导入文档后，这里会显示标题目录。</p>`;
   bindEvents();
+  installSelectionTranslate();
   syncTranslationControls();
   syncQaControls();
   syncSummaryControls();

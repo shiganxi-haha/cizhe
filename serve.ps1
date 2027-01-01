@@ -93,7 +93,7 @@ try {
 }
 
 try {
-  # The existing 3.7.3 extension permits this specific local address.
+  # The existing 3.7.4 extension permits this specific local address.
   $local = if ($Port -eq 8791) { "http://127.0.0.1:8791/" } else { "http://localhost:$Port/" }
   Write-Host "Cizhe preview: $local" -ForegroundColor Green
   if ($Lan) {
