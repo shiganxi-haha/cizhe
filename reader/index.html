@@ -50,8 +50,8 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../icon-180.png">
-  <link rel="stylesheet" href="./styles.css?v=102">
-  <link rel="stylesheet" href="./reading.css?v=102">
+  <link rel="stylesheet" href="./styles.css?v=103">
+  <link rel="stylesheet" href="./reading.css?v=103">
   <title>遮词阅读器</title>
   <style>
     /* 页面切换：生词卡 → 阅读器。
@@ -518,9 +518,19 @@
 
           <div class="lookup-content" id="lookupContent" hidden>
           <div class="lookup-heading">
-            <div>
+            <div class="lookup-title">
               <p class="eyebrow">LOOK UP</p>
               <h2 id="lookupTerm"></h2>
+              <div class="lookup-pronounce">
+                <span class="lookup-phonetic" id="lookupPhonetic" hidden></span>
+                <button type="button" class="lookup-speak" id="lookupSpeakButton" aria-label="朗读这个词">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 10v4h3l4 3V7l-4 3H5Z"></path>
+                    <path d="M15 9.5a4 4 0 0 1 0 5M17.5 7a7 7 0 0 1 0 10"></path>
+                  </svg>
+                  <span>朗读</span>
+                </button>
+              </div>
             </div>
             <button class="icon-button" id="closeLookupButton" aria-label="关闭查词结果">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1144,9 +1154,9 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../vendor/supabase.js?v=102"></script>
-  <script src="../cloud.config.js?v=102"></script>
-  <script src="../vendor/cloud-adapter.js?v=102"></script>
+  <script src="../vendor/supabase.js?v=103"></script>
+  <script src="../cloud.config.js?v=103"></script>
+  <script src="../vendor/cloud-adapter.js?v=103"></script>
   <script src="../vendor/learning.js?v=63"></script>
   <script src="../vendor/library.js?v=63"></script>
     <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -1292,9 +1302,9 @@
   </svg>
   <script src="../vendor/recall.js?v=63"></script>
   <script src="../vendor/selection-translate.js?v=64"></script>
-  <script src="./app.js?v=102"></script>
-  <script src="./sync.js?v=102"></script>
-  <script src="./onboard-steps.js?v=102"></script>
-  <script src="../vendor/onboard.js?v=102"></script>
+  <script src="./app.js?v=103"></script>
+  <script src="./sync.js?v=103"></script>
+  <script src="./onboard-steps.js?v=103"></script>
+  <script src="../vendor/onboard.js?v=103"></script>
 </body>
 </html>

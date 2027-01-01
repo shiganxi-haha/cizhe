@@ -125,6 +125,7 @@ window.CizheLibrary.ready.then(lib=>{
     api: loadApiConfig(),
     settings: loadReaderSettings(),
     lookups: loadLookupCache(),
+    lookupPhonetic: "",
     document: null,
     blocks: [],
     outline: [],
@@ -331,6 +332,8 @@ window.CizheLibrary.ready.then(lib=>{
     qaPane: document.querySelector("#qaPane"),
     summaryPane: document.querySelector("#summaryPane"),
     lookupTerm: document.querySelector("#lookupTerm"),
+    lookupPhonetic: document.querySelector("#lookupPhonetic"),
+    lookupSpeakButton: document.querySelector("#lookupSpeakButton"),
     lookupContext: document.querySelector("#lookupContext"),
     closeLookupButton: document.querySelector("#closeLookupButton"),
     openApiFromEmptyButton: document.querySelector("#openApiFromEmptyButton"),
@@ -5572,8 +5575,13 @@ window.CizheLibrary.ready.then(lib=>{
       const button=ui("offlineLookup");
       button.disabled=true;button.textContent="查询中…";
       try {
-        const meaning=await learn.dictionary(selection.term);
+        const entry=await localWordEntry(selection.term);
         if(selection!==state.selected) return;
+        if(entry.phonetic && !state.lookupPhonetic){
+          setLookupPhonetic(entry.phonetic);
+          if(state.result && typeof state.result==="object" && !state.result.phonetic) state.result.phonetic=entry.phonetic;
+        }
+        const meaning=entry.meaning;
         if(!meaning) {showToast("本机词表暂未收录，可以手动填写或先收下。");return;}
         if(old!==elements.resultMeaning.value || old && !window.confirm("用词表释义替换正在填写的内容？")) return;
         elements.resultMeaning.value=meaning;
@@ -5967,6 +5975,97 @@ window.CizheLibrary.ready.then(lib=>{
     );
   }
 
+  const LOOKUP_WORD_BOOKS = ["medical", "cet6", "cet4", "kaoyan", "gaokao"];
+  let lookupBookIndexPromise = null;
+
+  function normalizePhonetic(value) {
+    return String(value || "").trim().replace(/^[/\[\s]+/, "").replace(/[/\]\s]+$/, "").trim();
+  }
+
+  // 本机词表五本书同读：释义取第二列，音标取第三列。和 learn.dictionary 的区别是它只留了释义。
+  function lookupBookIndex() {
+    if (!lookupBookIndexPromise) {
+      lookupBookIndexPromise = (async () => {
+        const base = new URL("../data/wordbooks/", location.href);
+        const rows = await Promise.all(LOOKUP_WORD_BOOKS.map(async (file) => {
+          try {
+            const response = await fetch(new URL(file + ".txt", base));
+            return response.ok ? await response.text() : "";
+          } catch { return ""; }
+        }));
+        const index = new Map();
+        for (const content of rows) {
+          for (const line of content.split("\n")) {
+            const [rawTerm, rawMeaning, rawPhonetic] = line.split("\t");
+            const key = String(rawTerm || "").trim().toLowerCase().replace(/\s+/g, " ");
+            if (!key) continue;
+            const meaning = String(rawMeaning || "").trim();
+            const phonetic = normalizePhonetic(rawPhonetic);
+            if (!meaning && !phonetic) continue;
+            const prev = index.get(key);
+            if (!prev) index.set(key, { meaning, phonetic });
+            else {
+              if (!prev.meaning && meaning) prev.meaning = meaning;
+              if (!prev.phonetic && phonetic) prev.phonetic = phonetic;
+            }
+          }
+        }
+        return index;
+      })();
+    }
+    return lookupBookIndexPromise;
+  }
+
+  async function localWordEntry(term) {
+    try {
+      const index = await lookupBookIndex();
+      const key = String(term || "").trim().toLowerCase().replace(/\s+/g, " ");
+      return index.get(key) || { meaning: "", phonetic: "" };
+    } catch {
+      return { meaning: "", phonetic: "" };
+    }
+  }
+
+  function speak(text) {
+    const clean = String(text || "").trim();
+    if (!clean) return false;
+    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+      showToast("当前浏览器不支持朗读");
+      return false;
+    }
+    try { speechSynthesis.cancel(); } catch {}
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.lang = "en-US";
+    utterance.rate = 0.88;
+    try {
+      const voices = speechSynthesis.getVoices?.() || [];
+      const voice = voices.find((item) => /^en[-_]US\b/i.test(item.lang)) || voices.find((item) => /^en\b/i.test(item.lang));
+      if (voice) utterance.voice = voice;
+    } catch {}
+    speechSynthesis.speak(utterance);
+    return true;
+  }
+
+  function setLookupPhonetic(value, { replace = false } = {}) {
+    const next = normalizePhonetic(value);
+    if (!next) return;
+    if (state.lookupPhonetic && !replace) return;
+    state.lookupPhonetic = next;
+    if (elements.lookupPhonetic) {
+      elements.lookupPhonetic.textContent = `/${next}/`;
+      elements.lookupPhonetic.hidden = false;
+    }
+  }
+
+  function clearLookupPhonetic() {
+    state.lookupPhonetic = "";
+    if (elements.lookupPhonetic) {
+      elements.lookupPhonetic.textContent = "";
+      elements.lookupPhonetic.hidden = true;
+    }
+    elements.lookupSpeakButton?.classList.remove("is-speaking");
+  }
+
   function openLookup(term,context,blockId="",position={}) {
     const clean = String(term || "").replace(/\s+/g, " ").trim();
     if (!clean || !/[A-Za-z]/.test(clean)) {
@@ -5983,6 +6082,8 @@ window.CizheLibrary.ready.then(lib=>{
     switchReaderPanel("lookup");
     setRightPanelVisible(true);
     elements.lookupTerm.textContent = clean;
+    clearLookupPhonetic();
+    elements.lookupSpeakButton?.setAttribute("aria-label", `朗读 ${clean}`);
     elements.lookupContext.innerHTML = context
       ? highlightTermInContext(context,clean,position)
       : "没有可用的上下文。";
@@ -6005,15 +6106,20 @@ window.CizheLibrary.ready.then(lib=>{
     const saved=learn.contexts(local).find(c=>c.text===context && c.docId===state.document?.id && (!blockId || !c.blockId || c.blockId===blockId));
     state.result=saved || cached || local || {};
     fillResult(state.result);
+    setLookupPhonetic(state.result?.phonetic);
     const selection=state.selected;
-    if(!elements.resultMeaning.value && !location.protocol.startsWith("file")){
-      learn.dictionary(clean).then(meaning=>{
-        if(!meaning || state.selected!==selection || state.lookupRequestId!==lookupToken ||
-           elements.resultMeaning.value || document.activeElement===elements.resultMeaning || elements.addWordButton.disabled) return;
-        elements.resultMeaning.value=meaning;
-        reflectLookup();
-      }).catch(()=>{});
-    }
+    localWordEntry(clean).then(entry=>{
+      if(!entry || state.selected!==selection || state.lookupRequestId!==lookupToken) return;
+      if(entry.phonetic && !state.lookupPhonetic){
+        setLookupPhonetic(entry.phonetic);
+        if(state.result && typeof state.result==="object" && !state.result.phonetic) state.result.phonetic=entry.phonetic;
+      }
+      if(!entry.meaning || location.protocol.startsWith("file")) return;
+      if(elements.resultMeaning.value || document.activeElement===elements.resultMeaning || elements.addWordButton.disabled) return;
+      elements.resultMeaning.value=entry.meaning;
+      reflectLookup();
+    }).catch(()=>{});
+
     elements.generateWordButton.textContent="用 AI 补充释义与例句";
   }
 
@@ -6025,6 +6131,8 @@ window.CizheLibrary.ready.then(lib=>{
     state.selected = null;
     state.result = null;
     elements.lookupPanel.classList.remove("is-open");
+    clearLookupPhonetic();
+    try { if ("speechSynthesis" in window) speechSynthesis.cancel(); } catch {}
     elements.lookupEmpty.hidden = false;
     elements.lookupContent.hidden = true;
     elements.wordResult.hidden = true;
@@ -6059,6 +6167,7 @@ window.CizheLibrary.ready.then(lib=>{
   function readResultForm() {
     return {
       term: state.selected?.term || "",
+      phonetic: state.lookupPhonetic || "",
       meaning: elements.resultMeaning.value.trim(),
       example: elements.resultExample.value.trim(),
       exampleZh: elements.resultExampleZh.value.trim()
@@ -6086,7 +6195,7 @@ window.CizheLibrary.ready.then(lib=>{
           content: `你是面向中文母语英语学习者的词典编辑。
 根据单词或短语以及上下文，生成适合学习的中文释义和例句。
 只返回合法 JSON，不要 Markdown，不要解释：
-{"term":"原词","meaning":"简洁中文释义，含词性","example":"自然英文例句，包含目标词或正确词形","exampleZh":"例句准确中文翻译"}
+{"term":"原词","phonetic":"通用 IPA 音标，只写音标本身，不要斜杠或方括号；短语可留空","meaning":"简洁中文释义，含词性","example":"自然英文例句，包含目标词或正确词形","exampleZh":"例句准确中文翻译"}
 若选中内容是短语，把它作为一个整体解释。`
         },
         {
@@ -6099,8 +6208,11 @@ window.CizheLibrary.ready.then(lib=>{
       ], 700, state.api, state.lookupAbort.signal);
       if (requestId !== state.lookupRequestId || state.selected?.term !== selected.term) return;
       const parsed = parseModelJson(content);
+      const aiPhonetic = normalizePhonetic(parsed.phonetic);
+      if (aiPhonetic && !state.lookupPhonetic) setLookupPhonetic(aiPhonetic);
       const result = {
         term: selected.term,
+        phonetic: state.lookupPhonetic || aiPhonetic,
         meaning: String(parsed.meaning || "").trim(),
         example: String(parsed.example || "").trim(),
         exampleZh: String(parsed.exampleZh || "").trim(),
@@ -6141,10 +6253,10 @@ window.CizheLibrary.ready.then(lib=>{
       title:state.document?.title,page:block?.pageNumber || block?.pdfPage || block?.page,section:heading?.text,
       surface:match?.value,start:match?.start,end:match?.end,quoteAt:position?.quoteAt,createdAt:new Date().toISOString()});
   }
-  function newReaderWord({term,context="",meaning="",example="",exampleZh="",blockId="",tag="",source,position}){
+  function newReaderWord({term,context="",meaning="",example="",exampleZh="",phonetic="",blockId="",tag="",source,position}){
     source=source || `阅读器 · ${state.document?.title || "未命名文章"}`;
     const c=readingClip({term,context,meaning,blockId,source,position});
-    return {id:makeId(),term,context,meaning,source,example,exampleZh,tag,contexts:c?[c]:[],
+    return {id:makeId(),term,phonetic:normalizePhonetic(phonetic),context,meaning,source,example,exampleZh,tag,contexts:c?[c]:[],
       status:"active",createdAt:new Date().toISOString(),statusChangedAt:null};
   }
   async function captureWords(candidates){
@@ -11477,6 +11589,13 @@ window.CizheLibrary.ready.then(lib=>{
       openAnnotationDialog();
     });
 
+    elements.lookupSpeakButton?.addEventListener("click", () => {
+      const term = state.selected?.term;
+      if (!term) return;
+      elements.lookupSpeakButton.classList.add("is-speaking");
+      window.setTimeout(() => elements.lookupSpeakButton?.classList.remove("is-speaking"), 1200);
+      speak(term);
+    });
     elements.generateWordButton.addEventListener("click", generateLookup);
     elements.regenerateButton.addEventListener("click", generateLookup);
     elements.addWordButton.addEventListener("click", addLookupWord);
@@ -12103,7 +12222,7 @@ window.CizheLibrary.ready.then(lib=>{
   // 本机词表优先；用户在首页勾过「允许联网查询」时，查不到再问 MyMemory（只发这个词，不发原句）。
   async function selectionLookup(term) {
     let local = "";
-    try { local = await learn.dictionary(term); } catch { local = ""; }
+    try { local = (await localWordEntry(term)).meaning || ""; } catch { local = ""; }
     if (local) return { text: local, source: "local" };
     let consent = false;
     try { consent = localStorage.getItem(SELECTION_ONLINE_KEY) === "yes"; } catch { consent = false; }

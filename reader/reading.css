@@ -148,3 +148,13 @@
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
+
+/* 查词：音标与朗读 */
+.lookup-title{min-width:0}
+.lookup-pronounce{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:9px}
+.lookup-phonetic{font-family:var(--serif);font-size:16px;line-height:1.45;letter-spacing:0;color:var(--muted);overflow-wrap:anywhere}
+.lookup-speak{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:4px 11px 4px 9px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--green);font:600 13px/1.2 var(--sans);cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.lookup-speak svg{width:16px;height:16px}
+.lookup-speak:hover{border-color:var(--green);background:var(--green-soft)}
+.lookup-speak.is-speaking{border-color:var(--green);background:var(--green-soft);color:var(--green-deep)}
+@media(prefers-reduced-motion:reduce){.lookup-speak{transition:none}}

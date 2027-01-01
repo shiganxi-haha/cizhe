@@ -2,7 +2,7 @@
 
 [打开遮词](https://shiganxi-haha.github.io/cizhe/) · [阅读器](https://shiganxi-haha.github.io/cizhe/reader/) · [使用教程](https://shiganxi-haha.github.io/cizhe/guide.html)
 
-首页 v64，阅读器 v102，视频取词扩展 3.7.4。原生 HTML、CSS 和 JavaScript，无构建步骤。
+首页 v64，阅读器 v103，视频取词扩展 3.7.4。原生 HTML、CSS 和 JavaScript，无构建步骤。
 
 ## 第一次打开
 
@@ -92,6 +92,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\serve.ps1 -Lan
 ### 阅读器
 
 - 支持 TXT、Markdown、带文本层的 PDF 和 DOCX。可以点词、选短语、自己填句中义，或用 AI 补充。
+- 查词栏显示音标（本机词表第三列，AI 生成时也会补）和「朗读」按钮（浏览器英文语音）；从查词栏收下的词条会带上音标，回到生词卡也能朗读。
 - 阅读模式：原文、上下对照、左右对照、仅译文，译文按段落与句子缓存。
 - 多文档阅读首页，提供阅读进度、批注、文档搜索和汇总统计。
 - 四色高亮、备注批注、批注列表定位，本地持久化；批注可导出为 Markdown。
